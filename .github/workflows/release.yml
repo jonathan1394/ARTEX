@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: write # necesario para crear la Release
+  packages: write # necesario para publicar la imagen en ghcr.io
 
 jobs:
   # ① Exportación estática del frontend (una sola vez); el resultado se reutiliza al compilar para cada plataforma
@@ -96,7 +97,7 @@ jobs:
             dist/SHA256SUMS
           generate_release_notes: true
 
-  # ④ Imagen multiarquitectura → publicar en Docker Hub (reutiliza los binarios de Linux ya compilados en binaries;
+  # ④ Imagen multiarquitectura → publicar en GitHub Container Registry (ghcr.io) (reutiliza los binarios de Linux ya compilados en binaries;
   #    la imagen solo instala herramientas y copia el binario; en arm64 solo se emula la capa de apt, así que es mucho más rápido)
   docker:
     needs: binaries
@@ -115,12 +116,13 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/metadata-action@v5
         id: meta
         with:
-          images: autumn27/artex
+          images: ghcr.io/jonathan1394/artex
           tags: |
             type=ref,event=tag
             type=raw,value=latest

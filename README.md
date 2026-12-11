@@ -78,7 +78,7 @@ After installation, open **http://localhost:8787** (first visit go to `/setup` t
 git clone https://github.com/jonathan1394/ARTEX.git
 cd ARTEX
 cp .env.example .env          # fill POSTGRES_PASSWORD, optional ANTHROPIC_API_KEY
-docker compose up -d          # pulls autumn27/artex image + postgres
+docker compose up -d          # pulls ghcr.io/jonathan1394/artex image + postgres
 # → http://localhost:8787
 ```
 The image includes common tools (ripgrep, curl, vim, npm, nmap…). `./skills` and `./data` are mounted for persistence.

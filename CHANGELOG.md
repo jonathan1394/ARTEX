@@ -4,6 +4,15 @@ Los cambios importantes de este proyecto se registran en este archivo; el format
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-11
+
+### Versión en español
+
+- **Interfaz, documentación y comentarios en español latino**: se tradujeron los textos y comentarios en chino del código, los README y los scripts.
+- **Actualización desde el panel apunta a `jonathan1394/ARTEX`**: el panel busca las versiones nuevas en este repositorio.
+- **La imagen se publica en `ghcr.io/jonathan1394/artex`**: el flujo de publicación usa GitHub Container Registry en vez de Docker Hub.
+
+
 ### Intercepción
 
 #### Funciones nuevas
