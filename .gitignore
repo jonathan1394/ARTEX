@@ -16,7 +16,7 @@ web/tsconfig.tsbuildinfo
 web/next-env.d.ts
 *.local
 
-# development tools
+# herramientas de desarrollo
 .playwright-mcp/
 .playwright-cli/
 .idea/
@@ -24,19 +24,19 @@ web/next-env.d.ts
 *.swp
 *.swo
 
-# docs
+# documentación
 /docs/
 
-# os
+# sistema operativo
 .DS_Store
 Thumbs.db
 
-# claude code local state
+# estado local de claude code
 .claude/
 
-# 内嵌前端的单二进制产物
+# Binario único con el frontend incluido
 /artex
-# 一键更新在可执行文件旁留下的中间产物（暂存件 / 备份 / 失败版本 / 升级标记）
+# Archivos intermedios que la actualización en un clic deja junto al ejecutable (temporal / copia / versión fallida / marca)
 /artex.new
 /artex.new.sha256
 /artex.old
@@ -45,16 +45,16 @@ Thumbs.db
 /server/webui/dist/
 /dist/
 
-# JWT 签名密钥（运行时生成，存项目根，绝不提交）
+# Clave de firma JWT (se genera al ejecutar, en la raíz del proyecto; nunca se sube)
 /jwt.key
 
-# Docker 部署生成的本地环境（含密码/密钥，不提交）
+# Entorno local generado por el despliegue con Docker (contiene contraseñas/claves; no se sube)
 .env
 
-# 调度器运行/模拟产生的事件日志（测试产物，不提交）
+# Logs de eventos de ejecuciones/simulaciones del planificador (resultado de pruebas; no se suben)
 *-events.csv
 
-# bench 基准测试相关（本地产物，不提交）
+# Archivos del benchmark (generados en local; no se suben)
 /bench/
 /Dockerfile.bench
 /Dockerfile.bench.v2

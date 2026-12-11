@@ -6,9 +6,9 @@ import { ExplorationGraph } from "@/components/exploration-graph";
 import { api } from "@/lib/api";
 import type { Edge, TaskNode } from "@/lib/types";
 
-// FindingLineageView renders the exploration sub-graph from the task's initial
-// node down to this finding's node — the same 攻击链路图 canvas as the task graph,
-// scoped to just this finding's lineage.
+// FindingLineageView muestra el subgrafo de exploración desde el nodo inicial de la tarea hasta
+// el nodo de este hallazgo: el mismo lienzo de la cadena de ataque que usa el grafo de la tarea,
+// limitado solo al linaje de este hallazgo.
 export function FindingLineageView({ findingId }: { findingId: string }) {
   const [nodes, setNodes] = React.useState<TaskNode[]>([]);
   const [edges, setEdges] = React.useState<Edge[]>([]);
@@ -35,7 +35,8 @@ export function FindingLineageView({ findingId }: { findingId: string }) {
   if (loaded && nodes.length === 0) {
     return (
       <p className="text-muted-foreground p-6 text-sm">
-        No link to display (vulnerability not linked to an exploration node or its task was deleted).
+        No hay cadena que mostrar (la vulnerabilidad no está asociada a un nodo de exploración o su tarea fue
+        eliminada).
       </p>
     );
   }
@@ -45,7 +46,7 @@ export function FindingLineageView({ findingId }: { findingId: string }) {
       nodes={nodes}
       edges={edges}
       className="h-[68vh]"
-      emptyHint={loaded ? "No link" : "Loading...…"}
+      emptyHint={loaded ? "Sin cadena" : "Cargando…"}
     />
   );
 }

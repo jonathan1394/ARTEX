@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// DBLog is one persisted backend log row from the server_logs table.
+// DBLog es una fila persistida del log del backend en la tabla server_logs.
 type DBLog struct {
 	ID        int64
 	CreatedAt time.Time
@@ -14,7 +14,7 @@ type DBLog struct {
 	Text      string
 }
 
-// InsertLog appends one log line and returns its auto-assigned id.
+// InsertLog agrega una línea de log y devuelve su id asignado automáticamente.
 func (d *DB) InsertLog(level, tag, text string) (int64, error) {
 	var id int64
 	err := d.QueryRowContext(context.Background(),
@@ -24,7 +24,7 @@ func (d *DB) InsertLog(level, tag, text string) (int64, error) {
 	return id, err
 }
 
-// RecentLogs returns the most recent limit rows, oldest-first.
+// RecentLogs devuelve las limit filas más recientes, de la más antigua a la más nueva.
 func (d *DB) RecentLogs(limit int) ([]*DBLog, error) {
 	rows, err := d.QueryContext(context.Background(),
 		`SELECT id, created_at, level, tag, text
@@ -43,14 +43,14 @@ func (d *DB) RecentLogs(limit int) ([]*DBLog, error) {
 		}
 		out = append(out, l)
 	}
-	// Reverse to oldest-first
+	// Invierte el orden para dejar primero las más antiguas
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
 	}
 	return out, nil
 }
 
-// ListLogsBefore returns up to limit rows with id < beforeID, oldest-first.
+// ListLogsBefore devuelve hasta limit filas con id < beforeID, de la más antigua a la más nueva.
 func (d *DB) ListLogsBefore(beforeID int64, limit int) ([]*DBLog, error) {
 	rows, err := d.QueryContext(context.Background(),
 		`SELECT id, created_at, level, tag, text
@@ -70,7 +70,7 @@ func (d *DB) ListLogsBefore(beforeID int64, limit int) ([]*DBLog, error) {
 		}
 		out = append(out, l)
 	}
-	// Reverse to oldest-first
+	// Invierte el orden para dejar primero las más antiguas
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
 	}

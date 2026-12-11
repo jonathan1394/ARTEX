@@ -1,13 +1,13 @@
 export const mentionKinds = [
-  { kind: "finding", label: "Vulnerability", alias: "finding" },
-  { kind: "asset", label: "Asset", alias: "asset" },
-  { kind: "company", label: "Enterprise", alias: "company" },
+  { kind: "finding", label: "Vulnerabilidad", alias: "finding" },
+  { kind: "asset", label: "Activo", alias: "asset" },
+  { kind: "company", label: "Empresa", alias: "company" },
   { kind: "endpoint", label: "API", alias: "api" },
   { kind: "ip", label: "IP", alias: "ip" },
-  { kind: "app", label: "Application", alias: "app" },
-  { kind: "root_domain", label: "Domain", alias: "domain" },
-  { kind: "subdomain", label: "Subdomain", alias: "subdomain" },
-  { kind: "service", label: "Service", alias: "service" },
+  { kind: "app", label: "Aplicación", alias: "app" },
+  { kind: "root_domain", label: "Dominio", alias: "domain" },
+  { kind: "subdomain", label: "Subdominio", alias: "subdomain" },
+  { kind: "service", label: "Servicio", alias: "service" },
 ] as const;
 
 export type MentionKind = (typeof mentionKinds)[number]["kind"];
@@ -43,20 +43,22 @@ export function mentionSearch(query: string) {
 }
 
 export function mentionToken(item: ChatMention) {
-  const kind = mentionKinds.find((entry) => entry.kind === item.kind)?.label ?? "Asset";
+  const kind = mentionKinds.find((entry) => entry.kind === item.kind)?.label ?? "Activo";
   const label = item.label
-    .replace(/[[\]]/g, (char) => (char === "[" ? "（" : "）"))
+    .replace(/[[\]]/g, (char) => (char === "[" ? "(" : ")"))
     .replace(/\s+/g, " ")
     .slice(0, 100);
   return `@[${kind}#${item.id} ${label}]`;
 }
 
 export function selectedMentions(value: string) {
-  return [...value.matchAll(/@\[(Vulnerability|Asset|Enterprise|API|IP|Application|Domain|Subdomain|Service)#([0-9]+)(?: ([^\]\r\n]*))?\]/g)].map(
-    (match) => ({
-      token: match[0],
-      label: `${match[1]} #${match[2]}${match[3] ? ` · ${match[3]}` : ""}`,
-      start: match.index,
-    }),
-  );
+  return [
+    ...value.matchAll(
+      /@\[(Vulnerabilidad|Activo|Empresa|API|IP|Aplicación|Dominio|Subdominio|Servicio|Vulnerability|Asset|Enterprise|Application|Domain|Subdomain|Service)#([0-9]+)(?: ([^\]\r\n]*))?\]/g,
+    ),
+  ].map((match) => ({
+    token: match[0],
+    label: `${match[1]} #${match[2]}${match[3] ? ` · ${match[3]}` : ""}`,
+    start: match.index,
+  }));
 }

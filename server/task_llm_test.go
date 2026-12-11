@@ -41,8 +41,8 @@ func (p *scriptedLLMProvider) Complete(ctx context.Context, req llm.CompletionRe
 	return accumulateStreamForTest(ctx, p.Stream, req)
 }
 
-// accumulateStreamForTest drains a mock's Stream to satisfy the non-streaming
-// Complete method.
+// accumulateStreamForTest consume por completo el Stream de un mock para cumplir con el método
+// Complete, sin streaming.
 func accumulateStreamForTest(ctx context.Context, stream func(context.Context, llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error], req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
 	acc := llm.NewAccumulator()
 	for ev, err := range stream(ctx, req) {
@@ -54,17 +54,17 @@ func accumulateStreamForTest(ctx context.Context, stream func(context.Context, l
 	return acc.Message(), acc.StopReason, acc.Usage, nil
 }
 
-// withZeroRetryBackoff sets the same-provider retry backoff to zero for the
-// duration of a (serial) test and returns a restore func for defer.
+// withZeroRetryBackoff pone en cero la espera de reintento con el mismo proveedor mientras
+// dura una prueba (en serie) y devuelve una función de restauración para defer.
 func withZeroRetryBackoff() func() {
 	prev := sameProviderRetryBackoff
 	sameProviderRetryBackoff = func(int) time.Duration { return 0 }
 	return func() { sameProviderRetryBackoff = prev }
 }
 
-// flakyThenOKProvider fails its first failCount stream attempts pre-commit
-// (emitting only a non-committing SEMessageStart before the error, mirroring a
-// gateway that returns 200 then drops), then serves okEvents.
+// flakyThenOKProvider falla en sus primeros failCount intentos de stream antes de la confirmación
+// (solo emite un SEMessageStart, que no confirma, antes del error, como un
+// gateway que devuelve 200 y luego corta) y después entrega okEvents.
 type flakyThenOKProvider struct {
 	failCount int
 	failErr   error
@@ -339,8 +339,8 @@ func TestTaskLLMStreamRetriesStalePreStreamFailureAgainstReplacementChain(t *tes
 }
 
 func TestTaskLLMStreamDoesNotSwitchForOrdinaryErrors(t *testing.T) {
-	// Not parallel: overrides the package-level backoff so the retryable cases
-	// don't sleep. Serial tests never overlap the parallel batch, so this is safe.
+	// No es paralela: cambia la espera progresiva a nivel de paquete para que los casos reintentables
+	// no duerman. Las pruebas en serie nunca se superponen con el grupo paralelo, así que es seguro.
 	defer withZeroRetryBackoff()()
 	tests := []string{
 		"openai: status 429: rate limit exceeded",
@@ -455,13 +455,13 @@ func TestTaskLLMRuntimeErrorSkipsWorkerReplay(t *testing.T) {
 	}
 }
 
-// A transient pre-commit stream failure (200-then-drop / overloaded / 5xx) is
-// retried on the SAME provider, without switching profiles, and succeeds once the
-// blip clears — instead of surfacing as a model_error.
+// Un fallo transitorio del stream previo a la confirmación (200 y corte / overloaded / 5xx) se
+// reintenta en el MISMO proveedor, sin cambiar de perfil, y tiene éxito cuando pasa el
+// problema, en vez de aparecer como model_error.
 func TestTaskLLMStreamRetriesTransientPreCommitOnSameProvider(t *testing.T) {
 	defer withZeroRetryBackoff()()
 	provider := &flakyThenOKProvider{
-		failCount: 2, // fail twice, succeed on the 3rd attempt (initial + 2 retries)
+		failCount: 2, // falla dos veces y tiene éxito en el 3.er intento (el inicial + 2 reintentos)
 		failErr:   errors.New("anthropic: overloaded_error"),
 		okEvents:  []llm.StreamEvent{{Type: llm.SEMessageStart}, {Type: llm.SETextDelta, Text: "ok"}},
 	}
@@ -490,12 +490,12 @@ func TestTaskLLMStreamRetriesTransientPreCommitOnSameProvider(t *testing.T) {
 	}
 }
 
-// Once retries are exhausted, the transient error is surfaced (becoming a
-// model_error upstream) after exactly sameProviderStreamRetries+1 attempts.
+// Cuando se agotan los reintentos, el error transitorio se devuelve (y aguas arriba se convierte en
+// model_error) después de exactamente sameProviderStreamRetries+1 intentos.
 func TestTaskLLMStreamSurfacesTransientAfterRetriesExhausted(t *testing.T) {
 	defer withZeroRetryBackoff()()
 	provider := &flakyThenOKProvider{
-		failCount: 99, // never recovers
+		failCount: 99, // nunca se recupera
 		failErr:   errors.New("dial tcp: connection reset by peer"),
 	}
 	hooks := taskLLMStreamHooks{
@@ -515,8 +515,8 @@ func TestTaskLLMStreamSurfacesTransientAfterRetriesExhausted(t *testing.T) {
 	}
 }
 
-// A deterministic 4xx rejection is NOT retried on the same provider — replaying
-// the identical request everywhere fails the same way.
+// Un rechazo determinista 4xx NO se reintenta en el mismo proveedor: repetir
+// la misma solicitud en cualquier lugar falla de la misma manera.
 func TestTaskLLMStreamDoesNotRetryDeterministicRejection(t *testing.T) {
 	defer withZeroRetryBackoff()()
 	provider := &flakyThenOKProvider{
@@ -571,12 +571,12 @@ func TestResolvedTaskStatusKeepsExhaustedStartedTaskRunning(t *testing.T) {
 	}
 }
 
-// A role with no Agent binding falls through to the task chain, then to global —
-// and an exhausted chain stays a hard stop instead of silently borrowing global.
+// Un rol sin vínculo de agente pasa a la cadena de la tarea y luego al global;
+// una cadena agotada sigue siendo un alto definitivo, en vez de usar el global en silencio.
 func TestTaskRuntimeAvailableUnboundRoleFollowsChainThenGlobal(t *testing.T) {
 	t.Parallel()
-	// A nil pg means effectiveProfileForAgent finds no binding for any role, so
-	// every role here resolves through the chain/global levels.
+	// Con pg nil, effectiveProfileForAgent no encuentra un vínculo para ningún rol, así que
+	// aquí todos los roles se resuelven en los niveles de cadena/global.
 	s := &Server{m: &Manager{}}
 	task := &Task{ID: "7"}
 
@@ -685,8 +685,8 @@ func TestProfileDeleteRestoresQuotaBlockedIntentWhenFallbackAvailable(t *testing
 		t.Fatal(err)
 	}
 
-	// Removing the final explicit entry restores the legacy/global fallback. The
-	// post-delete sync must reopen only quota-blocked work without unpausing it.
+	// Quitar la última entrada explícita restaura el respaldo anterior/global. La sincronización
+	// posterior al borrado solo debe reabrir el trabajo bloqueado por cuota, sin quitarle la pausa.
 	if err := m.pg.DeleteProfile(profileID); err != nil {
 		t.Fatal(err)
 	}

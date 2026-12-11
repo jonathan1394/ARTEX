@@ -28,8 +28,8 @@ type SSStatus = {
 type Dimension = "project" | "task";
 
 const ASSET_TYPES: { key: string; label: string }[] = [
-  { key: "subdomain", label: "Subdomain" },
-  { key: "service", label: "Service" },
+  { key: "subdomain", label: "Subdominio" },
+  { key: "service", label: "Servicio" },
   { key: "app", label: "App" },
 ];
 
@@ -37,8 +37,8 @@ export default function AssetSyncPage() {
   return (
     <div className="p-4 md:p-6">
       <div className="mb-4">
-        <h1 className="font-semibold text-xl">Asset Sync</h1>
-        <p className="text-muted-foreground text-sm">Sync assets from external data source</p>
+        <h1 className="font-semibold text-xl">Sincronización de activos</h1>
+        <p className="text-muted-foreground text-sm">Sincroniza activos desde una fuente de datos externa</p>
       </div>
       <Tabs defaultValue="scopesentry">
         <TabsList>
@@ -61,7 +61,7 @@ function ScopeSentryPanel() {
     api
       .ssStatus()
       .then(setStatus)
-      .catch((e) => toast.error(`Failed to read data source status: ${e.message}`))
+      .catch((e) => toast.error(`No se pudo leer el estado de la fuente de datos: ${e.message}`))
       .finally(() => setLoadingStatus(false));
   }, []);
 
@@ -79,7 +79,7 @@ function ScopeSentryPanel() {
       ) : (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground text-sm">
-            Once the data source is ready, select a project/task to sync.
+            Cuando la fuente de datos esté lista, elige un proyecto o tarea para sincronizar.
           </CardContent>
         </Card>
       )}
@@ -87,7 +87,7 @@ function ScopeSentryPanel() {
   );
 }
 
-// ── 数据源状态卡 ─────────────────────────────────────────────────────────────
+// ── Tarjeta de estado de la fuente de datos ──────────────────────────────────
 
 function DataSourceCard({
   status,
@@ -110,25 +110,29 @@ function DataSourceCard({
     setBusy(true);
     try {
       await api.ssDatasource({});
-      toast.success("ScopeSentry data source created, please enter address and key");
+      toast.success("Fuente de datos ScopeSentry creada; ingresa la dirección y la clave");
       onChanged();
     } catch (e) {
-      toast.error(`Creation failed: ${(e as Error).message}`);
+      toast.error(`No se pudo crear: ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
   };
 
   const save = async () => {
-    if (!url.trim()) return toast.error("Please enter MCP address");
+    if (!url.trim()) return toast.error("Ingresa la dirección MCP");
     setBusy(true);
     try {
       const r = await api.ssDatasource({ url: url.trim(), api_key: apiKey.trim() });
-      toast.success(r.enabled ? "Saved and enabled data source" : "Saved (enable conditions not yet met)");
+      toast.success(
+        r.enabled
+          ? "Fuente de datos guardada y activada"
+          : "Guardado (aún no se cumplen las condiciones para activarla)",
+      );
       setApiKey("");
       onChanged();
     } catch (e) {
-      toast.error(`Save failed: ${(e as Error).message}`);
+      toast.error(`No se pudo guardar: ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -138,40 +142,43 @@ function DataSourceCard({
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-base">
-          <PlugZapIcon className="size-4" /> Data source status
+          <PlugZapIcon className="size-4" /> Estado de la fuente de datos
           <StatusBadge status={status} loading={loading} />
         </CardTitle>
         <Button variant="ghost" size="sm" onClick={onChanged} disabled={loading}>
-          <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} /> Refresh
+          <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} /> Actualizar
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
         {!status?.exists ? (
           <div className="flex items-center justify-between gap-4">
             <p className="text-muted-foreground text-sm">
-              ScopeSentry data source not created. After creation a placeholder MCP will be added (address/key empty, not enabled).
+              La fuente de datos ScopeSentry no existe. Al crearla se agrega un MCP de marcador (dirección/clave vacías,
+              sin activar).
             </p>
             <Button onClick={create} disabled={busy}>
-              Create data source
+              Crear fuente de datos
             </Button>
           </div>
         ) : (
           <>
             {!status.configured && (
               <p className="text-amber-600 text-sm dark:text-amber-500">
-                Data source created but not configured. Fill in MCP address and API Key to enable.
+                Fuente de datos creada pero sin configurar. Completa la dirección MCP y la API Key para activarla.
               </p>
             )}
             {status.configured && !status.enabled && (
-              <p className="text-amber-600 text-sm dark:text-amber-500">Data source configured but not enabled; will auto-enable after saving.</p>
+              <p className="text-amber-600 text-sm dark:text-amber-500">
+                Fuente de datos configurada pero sin activar; se activará al guardar.
+              </p>
             )}
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-1.5">
-                <Label>MCP Address</Label>
+                <Label>Dirección MCP</Label>
                 <Input placeholder="http://<Host>:8082/mcp" value={url} onChange={(e) => setUrl(e.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label>API Key (X-API-Key, Leave blank to keep original value)</Label>
+                <Label>API Key (X-API-Key; déjala vacía para conservar la actual)</Label>
                 <Input
                   type="password"
                   placeholder="ssk_..."
@@ -182,10 +189,10 @@ function DataSourceCard({
             </div>
             <div className="flex items-center gap-2">
               <Button onClick={save} disabled={busy}>
-                Save and enable
+                Guardar y activar
               </Button>
               {status.enabled && status.tools.length > 0 && (
-                <span className="text-muted-foreground text-xs">Found {status.tools.length} tools</span>
+                <span className="text-muted-foreground text-xs">{status.tools.length} herramientas encontradas</span>
               )}
             </div>
           </>
@@ -196,24 +203,24 @@ function DataSourceCard({
 }
 
 function StatusBadge({ status, loading }: { status: SSStatus | null; loading: boolean }) {
-  if (loading || !status) return <Badge variant="secondary">Detecting…</Badge>;
-  if (!status.exists) return <Badge variant="destructive">Not created</Badge>;
-  if (!status.configured) return <Badge variant="outline">Not configured</Badge>;
-  if (!status.enabled) return <Badge variant="outline">Not enabled</Badge>;
+  if (loading || !status) return <Badge variant="secondary">Detectando…</Badge>;
+  if (!status.exists) return <Badge variant="destructive">Sin crear</Badge>;
+  if (!status.configured) return <Badge variant="outline">Sin configurar</Badge>;
+  if (!status.enabled) return <Badge variant="outline">Sin activar</Badge>;
   if (status.reachable)
     return (
       <Badge className="bg-emerald-600 hover:bg-emerald-600">
-        <CheckCircle2Icon className="mr-1 size-3" /> Connected
+        <CheckCircle2Icon className="mr-1 size-3" /> Conectado
       </Badge>
     );
   return (
     <Badge variant="destructive">
-      <AlertCircleIcon className="mr-1 size-3" /> Unreachable
+      <AlertCircleIcon className="mr-1 size-3" /> Sin conexión
     </Badge>
   );
 }
 
-// ── 同步工作区（项目 / 任务维度）────────────────────────────────────────────────
+// ── Área de trabajo de sincronización (dimensión proyecto / tarea) ────────────
 
 function SyncWorkbench() {
   const [dimension, setDimension] = React.useState<Dimension>("project");
@@ -241,7 +248,7 @@ function SyncWorkbench() {
       dimension === "project"
         ? api.ssProjects(page, 50, search).then((r) => setProjects(r.projects))
         : api.ssTasks(page, 50, search).then(setTasks);
-    fn.catch((e) => toast.error(`Failed to load list: ${e.message}`)).finally(() => setLoading(false));
+    fn.catch((e) => toast.error(`No se pudo cargar la lista: ${e.message}`)).finally(() => setLoading(false));
   }, [dimension, page, search]);
 
   React.useEffect(() => {
@@ -266,8 +273,9 @@ function SyncWorkbench() {
   const chosenTypes = ASSET_TYPES.filter((t) => assetTypes[t.key]).map((t) => t.key);
 
   const runSync = async () => {
-    if (selected.size === 0) return toast.error(`Please select at least one${dimension === "project" ? "Project" : "Task"}`);
-    if (chosenTypes.length === 0) return toast.error("Please select at least one asset type");
+    if (selected.size === 0)
+      return toast.error(`Selecciona al menos un elemento: ${dimension === "project" ? "Proyecto" : "Tarea"}`);
+    if (chosenTypes.length === 0) return toast.error("Selecciona al menos un tipo de activo");
     setSyncing(true);
     setResult(null);
     try {
@@ -279,9 +287,9 @@ function SyncWorkbench() {
       });
       setResult(r);
       const total = Object.values(r.synced ?? {}).reduce((a, b) => a + b, 0);
-      toast.success(`Sync completed, total imported ${total} assets`);
+      toast.success(`Sincronización completa, ${total} activos importados`);
     } catch (e) {
-      toast.error(`Sync failed: ${(e as Error).message}`);
+      toast.error(`Error de sincronización: ${(e as Error).message}`);
     } finally {
       setSyncing(false);
     }
@@ -292,7 +300,7 @@ function SyncWorkbench() {
       return (
         <TableRow>
           <TableCell colSpan={4} className="py-8 text-center text-muted-foreground text-sm">
-            Loading...…
+            Cargando…
           </TableCell>
         </TableRow>
       );
@@ -301,7 +309,7 @@ function SyncWorkbench() {
       return (
         <TableRow>
           <TableCell colSpan={4} className="py-8 text-center text-muted-foreground text-sm">
-            No data
+            Sin datos
           </TableCell>
         </TableRow>
       );
@@ -337,10 +345,10 @@ function SyncWorkbench() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Select data sync</CardTitle>
+        <CardTitle className="text-base">Elegir datos a sincronizar</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {/* 维度切换 */}
+        {/* Cambio de dimensión */}
         <Tabs
           value={dimension}
           onValueChange={(v) => {
@@ -349,14 +357,14 @@ function SyncWorkbench() {
           }}
         >
           <TabsList>
-            <TabsTrigger value="project">Project dimension</TabsTrigger>
-            <TabsTrigger value="task">Task dimension</TabsTrigger>
+            <TabsTrigger value="project">Por proyecto</TabsTrigger>
+            <TabsTrigger value="task">Por tarea</TabsTrigger>
           </TabsList>
         </Tabs>
 
-        {/* 资产类型 + 选项 */}
+        {/* Tipo de activo + opciones */}
         <div className="flex flex-wrap items-center gap-4">
-          <span className="font-medium text-sm">Sync assets: </span>
+          <span className="font-medium text-sm">Activos a sincronizar: </span>
           {ASSET_TYPES.map((t) => (
             <label key={t.key} htmlFor={`at-${t.key}`} className="flex items-center gap-1.5 text-sm">
               <Checkbox
@@ -370,18 +378,18 @@ function SyncWorkbench() {
           {dimension === "project" && (
             <label htmlFor="create-company" className="flex items-center gap-1.5 text-sm">
               <Checkbox id="create-company" checked={createCompany} onCheckedChange={(c) => setCreateCompany(!!c)} />
-              Create enterprise per project and write asset scope
+              Crear una empresa por proyecto y registrar el alcance de activos
             </label>
           )}
         </div>
 
-        {/* 搜索 + 操作 */}
+        {/* Búsqueda + acciones */}
         <div className="flex items-center gap-2">
           <div className="relative max-w-xs flex-1">
             <SearchIcon className="absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="pl-8"
-              placeholder={dimension === "project" ? "Search project name" : "Search task name"}
+              placeholder={dimension === "project" ? "Buscar nombre de proyecto" : "Buscar nombre de tarea"}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
@@ -396,13 +404,13 @@ function SyncWorkbench() {
             <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} />
           </Button>
           <div className="flex-1" />
-          <span className="text-muted-foreground text-xs">Selected {selected.size}</span>
+          <span className="text-muted-foreground text-xs">{selected.size} seleccionados</span>
           <Button onClick={runSync} disabled={syncing || selected.size === 0}>
-            <DownloadIcon className={syncing ? "size-4 animate-pulse" : "size-4"} /> Sync selected
+            <DownloadIcon className={syncing ? "size-4 animate-pulse" : "size-4"} /> Sincronizar selección
           </Button>
         </div>
 
-        {/* 列表 */}
+        {/* Lista */}
         <div className="rounded-md border">
           <Table>
             <TableHeader>
@@ -410,16 +418,16 @@ function SyncWorkbench() {
                 <TableHead className="w-10">
                   <Checkbox checked={rows.length > 0 && selected.size === rows.length} onCheckedChange={toggleAll} />
                 </TableHead>
-                <TableHead>{dimension === "project" ? "Project name" : "Task name"}</TableHead>
+                <TableHead>{dimension === "project" ? "Nombre del proyecto" : "Nombre de la tarea"}</TableHead>
                 {dimension === "project" ? (
                   <>
-                    <TableHead>Tag</TableHead>
-                    <TableHead className="text-right">Asset count</TableHead>
+                    <TableHead>Etiqueta</TableHead>
+                    <TableHead className="text-right">Cantidad de activos</TableHead>
                   </>
                 ) : (
                   <>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Time</TableHead>
+                    <TableHead>Estado</TableHead>
+                    <TableHead>Hora</TableHead>
                   </>
                 )}
               </TableRow>
@@ -428,23 +436,23 @@ function SyncWorkbench() {
           </Table>
         </div>
 
-        {/* 分页 */}
+        {/* Paginación */}
         <div className="flex items-center justify-end gap-2">
           <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>
-            Previous page
+            Página anterior
           </Button>
-          <span className="text-muted-foreground text-xs">Page {page} Page</span>
+          <span className="text-muted-foreground text-xs">Página {page}</span>
           <Button
             variant="outline"
             size="sm"
             disabled={rows.length < 50 || loading}
             onClick={() => setPage((p) => p + 1)}
           >
-            Next page
+            Página siguiente
           </Button>
         </div>
 
-        {/* 结果 */}
+        {/* Resultados */}
         {result && <SyncResult result={result} />}
       </CardContent>
     </Card>
@@ -453,7 +461,7 @@ function SyncWorkbench() {
 
 function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>> }) {
   const synced = result.synced ?? {};
-  const labels: Record<string, string> = { subdomain: "Subdomain", service: "Service", app: "App", ip: "IP" };
+  const labels: Record<string, string> = { subdomain: "Subdominio", service: "Servicio", app: "App", ip: "IP" };
   return (
     <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm">
       <div className="flex flex-wrap gap-3">
@@ -464,7 +472,7 @@ function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>>
         ))}
       </div>
       {result.companies && result.companies.length > 0 && (
-        <p className="text-muted-foreground">Created/updated enterprises: {result.companies.join(", ")}</p>
+        <p className="text-muted-foreground">Empresas creadas/actualizadas: {result.companies.join(", ")}</p>
       )}
       {result.warnings && result.warnings.length > 0 && (
         <ul className="list-inside list-disc text-amber-600 dark:text-amber-500">
@@ -478,7 +486,7 @@ function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>>
           {result.errors.slice(0, 20).map((em) => (
             <li key={em}>{em}</li>
           ))}
-          {result.errors.length > 20 && <li>…Total {result.errors.length} errors</li>}
+          {result.errors.length > 20 && <li>…{result.errors.length} errores en total</li>}
         </ul>
       )}
     </div>

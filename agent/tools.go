@@ -12,11 +12,11 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// compactIntents distills intents to {id, summary, state, asset_ids, parents,
-// yields} so the planner sees both the direction and its LINEAGE — parents (the
-// upstream nodes it derived from: facts/intents/findings) and yields (the facts/
-// findings it produced) — without pulling full payloads. parentsOf/yieldsOf are
-// built from the exploration edges in graph_overview.
+// compactIntents reduce las intenciones a {id, summary, state, asset_ids, parents,
+// yields} para que el planner vea tanto la dirección como su LINAJE: parents (los
+// nodos de origen de los que derivó: hechos/intenciones/hallazgos) y yields (los hechos/
+// hallazgos que produjo), sin traer los payloads completos. parentsOf/yieldsOf se
+// construyen a partir de las aristas de exploración en graph_overview.
 func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64) []map[string]any {
 	out := make([]map[string]any, 0, len(ns))
 	for _, n := range ns {
@@ -27,9 +27,10 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64) []map[
 			m["source_task_id"] = n.SourceTaskID
 			m["inherited"] = true
 		}
-		// asset_ids is the structured "which assets this direction covers" signal for
-		// dedup; fall back to legacy payload keys (target_ids plural, then target_id
-		// single) so intents stored before the rename still surface their anchors.
+		// asset_ids es la señal estructurada de «qué activos cubre esta dirección» para evitar
+		// duplicados; como respaldo se usan las claves heredadas del payload (target_ids en plural y luego
+		// target_id en singular), para que las intenciones guardadas antes del cambio de nombre sigan
+		// mostrando sus anclas.
 		if tg, ok := p["asset_ids"]; ok && tg != nil {
 			m["asset_ids"] = tg
 		} else if tg, ok := p["target_ids"]; ok && tg != nil {
@@ -38,158 +39,160 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64) []map[
 			m["asset_ids"] = []any{tg}
 		}
 		if ps := parentsOf[n.ID]; len(ps) > 0 {
-			m["parents"] = ps // 上游：本意图派生自哪些节点（多个事实可共同产生一个意图）
+			m["parents"] = ps // origen: de qué nodos deriva esta intención (varios hechos pueden producir juntos una intención)
 		}
 		if ys := yieldsOf[n.ID]; len(ys) > 0 {
-			m["yields"] = ys // 下游：本意图产生了哪些事实/发现
+			m["yields"] = ys // destino: qué hechos/hallazgos produjo esta intención
 		}
 		out = append(out, m)
 	}
 	return out
 }
 
-// ToolSet exposes the PG-backed dual graph (asset + exploration) to an LLM agent.
-// One ToolSet is created per planner/worker run; per-run signals live here.
+// ToolSet expone a un agente LLM el grafo dual respaldado por PG (activos + exploración).
+// Se crea un ToolSet por ejecución de planner/worker; aquí viven las señales de cada ejecución.
 type ToolSet struct {
 	findingRecorder FindingRecorder
-	as              *db.AssetStore   // asset store (optional; nil = asset tools not available)
-	cs              *db.CompanyStore // company store (optional)
+	as              *db.AssetStore   // store de activos (opcional; nil = herramientas de activos no disponibles)
+	cs              *db.CompanyStore // store de empresas (opcional)
 	ts              *db.ExplorationStore
 	worker          string
-	taskID          int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
-	// coverageDisabled mirrors tasks.coverage_enabled=false. Stored inverted so the
-	// zero value (all existing ToolSet constructions) means ENABLED — matching the
-	// DB default (true). When true: graphOverviewData drops the coverage block, the
-	// auto-scope hook (insertAssets) is skipped, and add_task_scope/list_untested_assets
-	// are filtered out of the agent's tool list. The scope field stays regardless.
+	taskID          int64 // tasks.id de PG; 0 cuando se desconoce (pruebas / lecturas entre tareas del orquestador)
+	// coverageDisabled refleja tasks.coverage_enabled=false. Se guarda invertido para que el valor cero
+	// (todas las construcciones existentes de ToolSet) signifique ACTIVADO, igual que el valor por defecto
+	// de la DB (true). Cuando es true: graphOverviewData quita el bloque de cobertura, se omite el hook de
+	// alcance automático (insertAssets) y se filtran add_task_scope/list_untested_assets de la lista de
+	// herramientas del agente. El campo scope permanece en cualquier caso.
 	coverageDisabled bool
-	// ownerNode is the exploration node that writes attach to: assets this run
-	// touches get anchored to it as lineage/provenance (NOT visibility — the asset
-	// graph is global and shared). Worker = its claimed intent; planner = begin root.
+	// ownerNode es el nodo de exploración al que se asocian las escrituras: los activos que toca esta
+	// ejecución quedan anclados a él como linaje/procedencia (NO visibilidad: el grafo de activos es global
+	// y compartido). Worker = la intención que reclamó; planner = la raíz de inicio.
 	ownerNode int64
 	GoalMet   bool
 	Reason    string
 	writes    WriteCounts
-	// killWork, if set, terminates a running work by intent id (engine callback,
-	// wired by the planner). nil = the kill_work tool reports unavailable.
+	// killWork, si está definido, termina un work en ejecución por id de intención (callback del motor,
+	// conectado por el planner). nil = la herramienta kill_work informa que no está disponible.
 	killWork func(intentID int64) error
-	// steerWork, if set, queues a mid-run course-correction for the work running an
-	// intent id (engine callback, wired by the planner): the worker injects it before
-	// its next tool call and re-plans, without being killed. nil = tool unavailable.
+	// steerWork, si está definido, pone en cola una corrección de rumbo para el work que ejecuta un id de
+	// intención (callback del motor, conectado por el planner): el worker la inyecta antes de su próxima
+	// llamada a herramienta y replanifica, sin que se lo termine. nil = herramienta no disponible.
 	steerWork func(intentID int64, msg string) error
-	// enrich, if set, receives async auto-completion triggers (DNS resolve for a
-	// domain, HTTP probe for a site). nil = no engine enrichment.
+	// enrich, si está definido, recibe disparadores asíncronos de completado automático (resolución DNS
+	// para un dominio, sondeo HTTP para un sitio). nil = sin enriquecimiento del motor.
 	enrich EnrichTrigger
-	// notify, if set, wakes the task's planner after a graph change that should be
-	// re-planned promptly (currently: a new hint). nil = no wake (the hint is still
-	// stored and read on the next round triggered by other events). debounced.
+	// notify, si está definido, activa el planner de la tarea tras un cambio en el grafo que conviene
+	// replanificar pronto (hoy: una pista nueva). nil = sin activación (la pista igual se guarda y se lee en
+	// la próxima ronda disparada por otros eventos). debounced.
 	notify func()
-	// notifyFinding, if set, wakes the task's planner when this run reports a finding,
-	// carrying (intentID, summary) so the round can spell out which intent found what.
-	// Wired for workers; nil elsewhere → falls back to notify (bare wake).
+	// notifyFinding, si está definido, activa el planner de la tarea cuando esta ejecución reporta un
+	// hallazgo y lleva (intentID, summary) para que la ronda pueda detallar qué intención encontró qué.
+	// Se conecta para los workers; nil en los demás casos → recurre a notify (activación simple).
 	notifyFinding func(intentID int64, summary string)
-	// resumeTask, if set, revives the task after a graph change that should make a
-	// stopped task run again (currently: set_goals adds a goal). It flips a terminal/
-	// paused task back to running and (re)starts the engine loops — a plain notify()
-	// can't, because the planner's terminal gate swallows wakes. Wired ONLY for the
-	// main agent (human steering); nil for the goals decomposer and workers.
+	// resumeTask, si está definido, revive la tarea tras un cambio en el grafo que debería hacer que una
+	// tarea detenida vuelva a ejecutarse (hoy: set_goals agrega un objetivo). Devuelve a running una tarea
+	// terminal o pausada y (re)inicia los bucles del motor; un simple notify() no puede hacerlo, porque la
+	// compuerta de estado terminal del planner se traga las activaciones. Se conecta SOLO para el agente
+	// principal (dirección humana); nil para el descomponedor de objetivos y los workers.
 	resumeTask func()
-	// notifyGoal, if set, wakes the planner AND records ONE "人新增了 N 个目标：…" trigger
-	// for a whole set_goals call (batch-aware — one call, one trigger, not one per goal)
-	// so the next round spells out the added goals (instead of the planner having to
-	// spot new open goals in the overview). Wired ONLY for the main agent; nil for the
-	// goals decomposer (round-0 has no running planner to inform) and workers → those
-	// fall back to the bare notify.
+	// notifyGoal, si está definido, activa el planner Y registra UN disparador «la persona agregó N
+	// objetivos: …» para toda una llamada a set_goals (tiene en cuenta los lotes: una llamada, un
+	// disparador, no uno por objetivo), para que la ronda siguiente detalle los objetivos agregados (en
+	// lugar de que el planner tenga que detectar los objetivos open nuevos en la vista general). Se conecta
+	// SOLO para el agente principal; nil para el descomponedor de objetivos (en la ronda 0 no hay un planner
+	// en ejecución al que informar) y los workers → estos recurren al notify simple.
 	notifyGoal func(texts []string)
-	// notifyHint, if set, wakes the planner AND records ONE "人新增了 N 条战略提示：…"
-	// trigger for a whole add_hint call (batch-aware — one call, one trigger) so the next
-	// round is told the round was fired by a new hint and spells the hint out, instead of
-	// the planner having to spot it folded into the graph overview. Wired for the main
-	// agent + cross-task orchestration; nil elsewhere → falls back to the bare notify.
+	// notifyHint, si está definido, activa el planner Y registra UN disparador «la persona agregó N pistas
+	// estratégicas: …» para toda una llamada a add_hint (tiene en cuenta los lotes: una llamada, un
+	// disparador), para que la ronda siguiente sepa que la disparó una pista nueva y la detalle, en lugar de
+	// que el planner tenga que detectarla plegada en la vista general del grafo. Se conecta para el agente
+	// principal + la orquestación entre tareas; nil en los demás casos → recurre al notify simple.
 	notifyHint func(texts []string)
 }
 
-// SetNotifyGoal wires the goal-add trigger callback (see ToolSet.notifyGoal). Set only
-// by the main-agent chat, so runtime-added goals are announced to the planner by name.
+// SetNotifyGoal conecta el callback que dispara al agregar objetivos (ver ToolSet.notifyGoal). Solo lo
+// define el chat del agente principal, para que los objetivos agregados en ejecución se anuncien al
+// planner por su nombre.
 func (t *ToolSet) SetNotifyGoal(fn func([]string)) { t.notifyGoal = fn }
 
-// SetNotifyHint wires the hint-add trigger callback (see ToolSet.notifyHint). Set by
-// the main-agent chat and cross-task orchestration, so a runtime-added hint fires a
-// planner round announced by name instead of a bare wake.
+// SetNotifyHint conecta el callback que dispara al agregar pistas (ver ToolSet.notifyHint). Lo definen el
+// chat del agente principal y la orquestación entre tareas, para que una pista agregada en ejecución
+// dispare una ronda del planner anunciada por su nombre en vez de una activación simple.
 func (t *ToolSet) SetNotifyHint(fn func([]string)) { t.notifyHint = fn }
 
-// SetResumeTask wires the task-revive callback (see ToolSet.resumeTask). Set only by
-// the main-agent chat, so runtime-added goals can pull a finished task back to running.
+// SetResumeTask conecta el callback que revive la tarea (ver ToolSet.resumeTask). Solo lo define el chat
+// del agente principal, para que los objetivos agregados en ejecución puedan devolver a running una tarea
+// terminada.
 func (t *ToolSet) SetResumeTask(fn func()) { t.resumeTask = fn }
 
-// SetNotify wires the planner-wake callback (see ToolSet.notify). Set by callers
-// that hold the task handle (main-agent chat, cross-task orchestration).
+// SetNotify conecta el callback que activa el planner (ver ToolSet.notify). Lo definen quienes tienen la
+// referencia a la tarea (chat del agente principal, orquestación entre tareas).
 func (t *ToolSet) SetNotify(fn func()) { t.notify = fn }
 
-// SetNotifyFinding wires the finding-wake callback (see ToolSet.notifyFinding).
+// SetNotifyFinding conecta el callback de activación por hallazgo (ver ToolSet.notifyFinding).
 func (t *ToolSet) SetNotifyFinding(fn func(int64, string)) { t.notifyFinding = fn }
 
-// EnrichTrigger is the enrichment engine seen from the tool layer (see package
-// enrich). Kept as an interface here to avoid coupling agent → enrich.
+// EnrichTrigger es el motor de enriquecimiento visto desde la capa de herramientas (ver el paquete
+// enrich). Se mantiene aquí como interfaz para no acoplar agent → enrich.
 type EnrichTrigger interface {
 	ResolveDomain(id int64, host string)
 	ProbeSite(id int64, url string)
 }
 
-// WriteCounts breaks down what a worker persisted this run, by node kind, so the
-// engine can log an accurate "wrote back" summary instead of lumping assets and
-// findings under "facts" (record_fact → Facts, insert_assets → Assets,
-// report_finding → Findings; each element of a batch counts once).
+// WriteCounts desglosa por tipo de nodo lo que un worker guardó en esta ejecución, para que el motor
+// registre un resumen exacto de lo que «escribió de vuelta» en lugar de agrupar activos y hallazgos
+// como "facts" (record_fact → Facts, insert_assets → Assets, report_finding → Findings; cada elemento
+// de un lote cuenta una vez).
 type WriteCounts struct {
 	Facts    int
 	Assets   int
 	Findings int
 }
 
-// Total is every node persisted this run, regardless of kind — the
-// "explored but persisted nothing" signal (Total == 0).
+// Total son todos los nodos guardados en esta ejecución, sin importar el tipo: la señal de
+// «exploró pero no guardó nada» (Total == 0).
 func (w WriteCounts) Total() int { return w.Facts + w.Assets + w.Findings }
 
-// String renders the per-kind breakdown for logs, e.g. "事实1 资产25 漏洞0".
+// String genera el desglose por tipo para los logs, p. ej. "hechos 1, activos 25, vulnerabilidades 0".
 func (w WriteCounts) String() string {
-	return fmt.Sprintf("事实%d 资产%d 漏洞%d", w.Facts, w.Assets, w.Findings)
+	return fmt.Sprintf("hechos %d, activos %d, vulnerabilidades %d", w.Facts, w.Assets, w.Findings)
 }
 
-// Writes reports what this run wrote back, split by node kind (so the engine can
-// tell "explored but persisted nothing" apart from a completed intent, and log an
-// honest breakdown instead of calling assets/findings "facts").
+// Writes informa lo que esta ejecución escribió de vuelta, separado por tipo de nodo (para que el motor
+// pueda distinguir «exploró pero no guardó nada» de una intención completada y registrar un desglose
+// fiel en lugar de llamar "facts" a los activos/hallazgos).
 func (t *ToolSet) Writes() WriteCounts { return t.writes }
 
 func NewToolSet(ts *db.ExplorationStore, worker string) *ToolSet {
 	return &ToolSet{ts: ts, worker: worker}
 }
 
-// SetTaskID sets the PG task id on this ToolSet so that report_finding can
-// dual-write to the standalone findings table (which survives task deletion).
+// SetTaskID define el id de tarea de PG en este ToolSet para que report_finding pueda hacer una
+// escritura doble en la tabla independiente findings (que sobrevive a la eliminación de la tarea).
 func (t *ToolSet) SetTaskID(id int64) { t.taskID = id }
 
-// SetCoverageEnabled records whether this task has the asset-coverage feature on
-// (default enabled). Passing false makes graphOverviewData omit the coverage block
-// and DropCoverageTools filter the two coverage-only tools out of the agent's tool
-// list. It does NOT stop scope accumulation: insertAssets' auto-scope hook runs
-// either way, because task_scope is the task's range boundary (the filter basis for
-// asset queries), not merely a coverage denominator.
+// SetCoverageEnabled registra si esta tarea tiene activada la función de cobertura de activos
+// (activada por defecto). Con false, graphOverviewData omite el bloque de cobertura y
+// DropCoverageTools filtra de la lista del agente las dos herramientas exclusivas de cobertura. NO
+// detiene la acumulación del alcance: el hook de alcance automático de insertAssets corre en ambos
+// casos, porque task_scope es el límite de la tarea (la base de filtrado de las consultas de activos),
+// no solo un denominador de cobertura.
 func (t *ToolSet) SetCoverageEnabled(enabled bool) { t.coverageDisabled = !enabled }
 
-// CoverageDisabled reports whether the coverage feature is off for this task.
+// CoverageDisabled indica si la función de cobertura está desactivada para esta tarea.
 func (t *ToolSet) CoverageDisabled() bool { return t.coverageDisabled }
 
-// coverageOnlyTools are the LLM tools that only make sense when asset coverage is
-// on. When the feature is off they are filtered out of the agent's tool list so
-// they neither pollute the prompt nor let the model build a disabled denominator.
-// add_task_scope is deliberately NOT here: task_scope is the task's range boundary
-// (the filter basis for asset queries), not merely a coverage denominator, so the
-// agents that own范围定义 keep it either way — in lockstep with insertAssets'
-// auto-scope hook, which also runs regardless of the switch.
+// coverageOnlyTools son las herramientas del LLM que solo tienen sentido con la cobertura de activos
+// activada. Cuando la función está desactivada se filtran de la lista de herramientas del agente, para
+// que no contaminen el prompt ni permitan que el modelo construya un denominador desactivado.
+// add_task_scope NO está aquí a propósito: task_scope es el límite de la tarea (la base de filtrado de
+// las consultas de activos), no solo un denominador de cobertura, así que los agentes responsables de
+// definir el alcance la conservan en ambos casos, en sincronía con el hook de alcance automático de
+// insertAssets, que también corre sin importar el interruptor.
 var coverageOnlyTools = map[string]bool{"list_untested_assets": true}
 
-// DropCoverageTools returns tools with the coverage-only ones removed when this
-// task has the feature disabled; otherwise it returns tools unchanged.
+// DropCoverageTools devuelve tools sin las herramientas exclusivas de cobertura cuando esta tarea tiene
+// la función desactivada; en otro caso devuelve tools sin cambios.
 func (t *ToolSet) DropCoverageTools(tools []actool.CoreTool) []actool.CoreTool {
 	if !t.coverageDisabled {
 		return tools
@@ -204,11 +207,12 @@ func (t *ToolSet) DropCoverageTools(tools []actool.CoreTool) []actool.CoreTool {
 	return out
 }
 
-// Cross-task reuse: exported accessors returning the per-task tool logic bound to
-// THIS ToolSet's store. Host-side orchestration tools build a ToolSet for an
-// arbitrary task, then Call these — so cross-task reads/hint reuse the exact
-// same logic as the in-task tools. (readTool ignores ToolContext, so Call(…,nil)
-// is safe; add_hint is a writeTool but also doesn't deref the context here.)
+// Reutilización entre tareas: accesores exportados que devuelven la lógica de herramientas por tarea
+// ligada al store de ESTE ToolSet. Las herramientas de orquestación del host construyen un ToolSet para
+// una tarea cualquiera y luego hacen Call sobre ellas, de modo que las lecturas y pistas entre tareas
+// reutilizan exactamente la misma lógica que las herramientas internas de la tarea. (readTool ignora
+// ToolContext, así que Call(…,nil) es seguro; add_hint es un writeTool, pero aquí tampoco desreferencia
+// el contexto.)
 func (t *ToolSet) GraphOverviewTool() actool.CoreTool      { return t.graphOverview() }
 func (t *ToolSet) ListFindingsTool() actool.CoreTool       { return t.listFindings() }
 func (t *ToolSet) GetWorkerTraceTool() actool.CoreTool     { return t.getWorkerTrace() }
@@ -217,24 +221,24 @@ func (t *ToolSet) SearchWorkerTracesTool() actool.CoreTool { return t.searchAllW
 func (t *ToolSet) NodeDetailTool() actool.CoreTool         { return t.nodeDetail() }
 func (t *ToolSet) AddHintTool() actool.CoreTool            { return t.addHint() }
 
-// SetEnrich wires the async enrichment engine (DNS/HTTP auto-completion).
+// SetEnrich conecta el motor de enriquecimiento asíncrono (completado automático DNS/HTTP).
 func (t *ToolSet) SetEnrich(e EnrichTrigger) { t.enrich = e }
 
-// SetOwnerNode sets the exploration node that writes anchor to (worker: its
-// intent node; planner/main: the begin root). Assets created/referenced while
-// ownerNode is set are anchored to it as lineage (not visibility).
+// SetOwnerNode define el nodo de exploración al que se anclan las escrituras (worker: su nodo de
+// intención; planner/principal: la raíz de inicio). Los activos creados o referenciados mientras
+// ownerNode está definido se anclan a él como linaje (no visibilidad).
 func (t *ToolSet) SetOwnerNode(id int64) { t.ownerNode = id }
 
-// anchorOwner records a lineage edge from this run's owner node to an asset
-// (no-op if unset). Provenance only — the asset graph is global and shared, so
-// this no longer affects which assets a task can read.
+// anchorOwner registra una arista de linaje desde el nodo propietario de esta ejecución hacia un activo
+// (no-op si no está definido). Solo es procedencia: el grafo de activos es global y compartido, así que
+// esto ya no afecta qué activos puede leer una tarea.
 func (t *ToolSet) anchorOwner(assetID int64) {
 	if t.ts != nil && t.ownerNode > 0 && assetID > 0 {
 		_ = t.ts.Anchor(t.ownerNode, assetID)
 	}
 }
 
-// pid parses an id that may arrive as a JSON number or string ("" / 0 → 0).
+// pid interpreta un id que puede llegar como número o cadena JSON ("" / 0 → 0).
 func pid(raw json.RawMessage) int64 {
 	if len(raw) == 0 {
 		return 0
@@ -251,7 +255,7 @@ func pid(raw json.RawMessage) int64 {
 	return 0
 }
 
-// pidList parses a list of ids (number|string), dropping zeros/invalids.
+// pidList interpreta una lista de ids (number|string) y descarta los ceros y los no válidos.
 func pidList(raw []json.RawMessage) []int64 {
 	var out []int64
 	for _, r := range raw {
@@ -299,14 +303,14 @@ func writeTool(name, desc string, schema map[string]any, run func(context.Contex
 	})
 }
 
-// readExpTool / writeExpTool build a domain tool whose handler dereferences the
-// task-bound ExplorationStore. Two ToolSets carry a nil store: the catalog's
-// seed-only shell (never called) and the server-level one behind buildDomainReg,
-// which the tools table can bind to ANY agent — including ones that never run
-// inside a task (auto/pentest/reporter/自定义 agent/旁路提问). Refusing there
-// keeps a mis-bound tool a bad tool call; without the guard it was a nil deref,
-// and tool handlers run on the harness's own goroutine, so the panic is out of
-// reach of every recover() in the server and kills the whole process.
+// readExpTool / writeExpTool construyen una herramienta de dominio cuyo manejador desreferencia el
+// ExplorationStore ligado a la tarea. Dos ToolSets llevan un store nil: el cascarón del catálogo que solo
+// sirve para sembrar (nunca se llama) y el de nivel de servidor detrás de buildDomainReg, que la tabla
+// tools puede vincular a CUALQUIER agente, incluidos los que nunca corren dentro de una tarea
+// (auto/pentest/reporter/agentes personalizados/preguntas paralelas). Rechazar ahí hace que una herramienta
+// mal vinculada sea solo una llamada fallida; sin la protección era una desreferencia de nil y, como los
+// manejadores de herramientas corren en la goroutine propia del harness, el panic queda fuera del alcance de
+// todos los recover() del servidor y mata el proceso completo.
 func (t *ToolSet) readExpTool(name, desc string, schema map[string]any, run func(context.Context, json.RawMessage) (actool.Result, error)) actool.CoreTool {
 	return readTool(name, desc, schema, t.needExploration(name, run))
 }
@@ -315,14 +319,14 @@ func (t *ToolSet) writeExpTool(name, desc string, schema map[string]any, run fun
 	return writeTool(name, desc, schema, t.needExploration(name, run))
 }
 
-// needExploration wraps a handler so it only runs with an exploration store.
-// Tools that degrade more usefully than "unavailable" (report_finding points at
-// add_task_hint, set_goals/set_constraints at the task itself) keep their own
-// bespoke guard instead.
+// needExploration envuelve un manejador para que solo corra con un store de exploración.
+// Las herramientas que se degradan de forma más útil que «no disponible» (report_finding remite a
+// add_task_hint, set_goals/set_constraints a la propia tarea) conservan en su lugar su protección
+// particular.
 func (t *ToolSet) needExploration(name string, run func(context.Context, json.RawMessage) (actool.Result, error)) func(context.Context, json.RawMessage) (actool.Result, error) {
 	return func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 		if t.ts == nil {
-			return actool.Errorf(name + " 需要任务上下文（探索图）：当前 agent 不在某个任务内运行，取不到任务的探索图，该工具不可用。请在任务内使用它，或改用带 task_id 的跨任务读取工具（get_task_node_detail / list_task_findings / get_task_graph 等）。"), nil
+			return actool.Errorf(name + " necesita el contexto de una tarea (grafo de exploración): este agente no se ejecuta dentro de una tarea, no puede obtener su grafo y la herramienta no está disponible. Úsala dentro de una tarea o cambia a una herramienta de lectura entre tareas que reciba task_id (get_task_node_detail / list_task_findings / get_task_graph, etc.)."), nil
 		}
 		return run(ctx, in)
 	}
@@ -336,24 +340,24 @@ func jsonResult(v any) (actool.Result, error) {
 	return actool.Text(string(b)), nil
 }
 
-// --- read tools (planner + worker) ---
+// --- herramientas de lectura (planner + worker) ---
 
 func (t *ToolSet) graphOverview() actool.CoreTool {
 	return t.readExpTool("graph_overview",
-		"(探索链路图)探索态势蒸馏摘要：资产计数、无接口的站点、frontier、发现、hints(人类/主 agent 的战略提示，生成意图时须纳入)。规划时先调它。",
+		"(Grafo de la cadena de exploración) Resumen condensado de la situación: conteo de activos, sitios sin interfaces, frontier, hallazgos y hints (pistas estratégicas de la persona/agente principal, que deben tenerse en cuenta al generar intenciones). Llámala primero al planificar.",
 		obj(map[string]any{}),
 		func(context.Context, json.RawMessage) (actool.Result, error) {
 			return jsonResult(t.graphOverviewData())
 		})
 }
 
-// graphOverviewData computes the distilled situational snapshot shared by the
-// graph_overview tool and the planner's wake-up prompt (which pre-injects it so
-// the model needn't spend a turn calling the tool — every plan round starts with
-// an empty context and always needs this first).
+// graphOverviewData calcula la instantánea resumida de la situación que comparten la herramienta
+// graph_overview y el prompt de activación del planner (que la inyecta de antemano para que el modelo no
+// gaste un turno llamando a la herramienta: cada ronda de planificación empieza con un contexto vacío y
+// siempre necesita esto primero).
 func (t *ToolSet) graphOverviewData() map[string]any {
 	out := map[string]any{}
-	// goals summary folded in so the planner needn't call list_goals each round.
+	// el resumen de objetivos se incorpora aquí para que el planner no tenga que llamar a list_goals en cada ronda.
 	goals, _ := t.ts.ListByKind(db.KindGoal, 100)
 	gsum := make([]map[string]any, 0, len(goals))
 	for _, g := range goals {
@@ -362,8 +366,9 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 		gsum = append(gsum, map[string]any{"id": g.ID, "state": g.State, "text": p["text"]})
 	}
 	out["goals"] = gsum
-	// hints: 人类/主 agent 通过 add_hint 挂上图的战略提示；folded in so the
-	// planner reads them every round when generating intents (否则只写不读).
+	// hints: pistas estratégicas que la persona o el agente principal cuelga en el grafo con add_hint; se
+	// incorporan aquí para que el planner las lea en cada ronda al generar intenciones (si no, se escribirían
+	// sin leerse nunca).
 	hints, _ := t.ts.ListByKind(db.KindHint, 50)
 	hsum := make([]map[string]any, 0, len(hints))
 	for _, h := range hints {
@@ -376,40 +381,40 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 		hsum = append(hsum, hint)
 	}
 	out["hints"] = hsum
-	// lineage from the exploration edges: an intent's parents (what it
-	// derived_from — possibly several facts combined) and its yields (the
-	// facts/findings it produced). factFrom maps a fact → the intent that
-	// produced it. This is the relationship layer the flat lists lacked.
+	// linaje según las aristas de exploración: los padres de una intención (aquello de lo que
+	// derivó con derived_from, quizá varios hechos combinados) y sus yields (los
+	// hechos/hallazgos que produjo). factFrom asocia un hecho → la intención que lo
+	// produjo. Esta es la capa de relaciones que les faltaba a las listas planas.
 	edges, _ := t.ts.Edges(5000)
 	parentsOf := map[int64][]int64{}
 	yieldsOf := map[int64][]int64{}
 	factFrom := map[int64]int64{}
 	for _, e := range edges {
 		switch e.Rel {
-		case db.RelDerivedFrom, db.RelSpawns: // upstream: derived_from (fact/finding/intent→intent) or spawns (origin fact→goal, legacy begin→intent)
+		case db.RelDerivedFrom, db.RelSpawns: // origen: derived_from (hecho/hallazgo/intención→intención) o spawns (hecho origen→objetivo, heredado inicio→intención)
 			parentsOf[e.To] = append(parentsOf[e.To], e.From)
-		case db.RelYields: // intent --yields--> fact/finding
+		case db.RelYields: // intención --yields--> hecho/hallazgo
 			yieldsOf[e.From] = append(yieldsOf[e.From], e.To)
 			factFrom[e.To] = e.From
 		}
 	}
-	// cold-digest §6: members folded into an active digest are shown via cold_digests
-	// (below), not the flat recent_* lists. `covered` maps member id → its digest id.
-	// §6 render-time revival check: a covered member that has become hot again (a new
-	// intent derived from it) must reappear this round — so `hidden` folds a member out
-	// only when it is covered AND still cold.
+	// cold-digest §6: los miembros plegados en un resumen activo se muestran en cold_digests
+	// (abajo), no en las listas planas recent_*. `covered` asocia el id del miembro → el id de su resumen.
+	// §6, comprobación de reactivación al renderizar: un miembro cubierto que volvió a estar caliente (una
+	// intención nueva derivó de él) debe reaparecer en esta ronda; por eso `hidden` solo pliega un miembro
+	// cuando está cubierto Y sigue frío.
 	covered, _ := t.ts.CoveredMembers()
-	// Render-time hot set (ancestor of a live intent / fact under a live intent).
-	// §6 revival check: a covered member that revived (now hot) must NOT stay folded
-	// — hidden() only folds a member out when it is covered AND still cold. Computed
-	// every round (cheap for real graph sizes); nil map degrades safely.
+	// Conjunto caliente al renderizar (ancestro de una intención viva / hecho bajo una intención viva).
+	// §6, comprobación de reactivación: un miembro cubierto que revivió (ahora caliente) NO debe seguir
+	// plegado: hidden() solo pliega un miembro cuando está cubierto Y sigue frío. Se calcula en cada ronda
+	// (barato con tamaños reales de grafo); un mapa nil se degrada de forma segura.
 	var hotAtRender map[int64]bool
 	if cg, _, err := loadColdGraph(t.ts); err == nil {
 		hotAtRender = cg.hotSet()
 	}
 	hidden := func(id int64) bool { _, c := covered[id]; return c && !hotAtRender[id] }
 	const openIntentsCap = 30
-	fr, _ := t.ts.Frontier(openIntentsCap) // priority DESC, id ASC —— 优先级最高的前 N 条；真实总数见 frontier_open
+	fr, _ := t.ts.Frontier(openIntentsCap) // priority DESC, id ASC: las primeras N de mayor prioridad; el total real está en frontier_open
 	out["open_intents"] = compactIntents(fr, parentsOf, yieldsOf)
 	all, _ := t.ts.ListByKind(db.KindIntent, 300)
 	var running, recentDone []*db.Node
@@ -419,36 +424,39 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 			running = append(running, n)
 		case "done", "blocked", "exhausted":
 			if hidden(n.ID) {
-				continue // in a cold_digest and still cold — shown via cold_digests (§6.2)
+				continue // está en un cold_digest y sigue frío: se muestra en cold_digests (§6.2)
 			}
-			recentDone = append(recentDone, n) // 最新在前（all 按 id 降序）；折叠的已剔除，输出时截最新 N
+			recentDone = append(recentDone, n) // lo más reciente primero (all va por id descendente); los plegados ya se quitaron; al emitir se toman los N más recientes
 		}
 	}
 	out["running_intents"] = compactIntents(running, parentsOf, yieldsOf)
-	// done_intents_total：已结束意图（done/blocked/exhausted）总数，与 recent_done_intents
-	// 平行命名——后者只是它的最新窗口截断视图。两键并排即自描述："看到的是 N/总数"，
-	// 让 planner 去重时别把"没显示"当成"没派过"，无需在提示词里另行解释。
+	// done_intents_total: total de intenciones finalizadas (done/blocked/exhausted), con un nombre paralelo a
+	// recent_done_intents, que es solo su vista truncada a la ventana más reciente. Las dos claves juntas se
+	// explican solas («lo que ves es N/total») y evitan que el planner, al descartar duplicados, tome «no se
+	// muestra» como «nunca se envió», sin tener que aclararlo aparte en el prompt.
 	if dt, err := t.ts.CountFinishedIntents(); err == nil {
 		out["done_intents_total"] = dt
 	}
-	// frontier_open：开放意图真实总数（open_intents 只是其中优先级最高的前 N 条截断视图）。
+	// frontier_open: total real de intenciones abiertas (open_intents es solo la vista truncada a las N de mayor prioridad).
 	if fo, err := t.ts.CountOpenIntents(); err == nil {
 		out["frontier_open"] = fo
 	} else {
 		out["frontier_open"] = len(fr)
 	}
-	// findings (confirmed vulns) and facts (worker exploration results) are
-	// now distinct node kinds. recent_facts surfaces fact summaries (esp.
-	// negative results) so the planner sees them in one call; full content
-	// via node_detail(id).
+	// los hallazgos (vulnerabilidades confirmadas) y los hechos (resultados de exploración de los workers)
+	// son ahora tipos de nodo distintos. recent_facts muestra los resúmenes de los hechos (en especial los
+	// resultados negativos) para que el planner los vea en una sola llamada; el contenido completo se obtiene
+	// con node_detail(id).
 	vulnNodes, _ := t.ts.ListByKind(db.KindFinding, 1000)
-	factNodes, _ := t.ts.ListByKind(db.KindFact, 1000) // newest first
-	out["findings_total"] = len(vulnNodes)             // 确认漏洞总数（目标判定看它）；明细见 finding_list（最新一窗）
-	out["facts"] = len(factNodes)                      // 探索事实/结论数（含否定结论）
-	// findings 是任务里最高价值的产物 → 概览带最新一窗（≤10 条，vulnNodes 已按 id 降序即最新在前），
-	// 让 planner 每轮判目标时一眼看到最近确认的漏洞；全量/更早的用 list_findings 取。
-	// 每条只留 {id, summary, from_intent?}：from_intent 是产生本漏洞的意图。
-	// evidence/assets/vulnclass/severity/state 等仍可用 list_findings / node_detail(id) 取。
+	factNodes, _ := t.ts.ListByKind(db.KindFact, 1000) // el más reciente primero
+	out["findings_total"] = len(vulnNodes)             // total de vulnerabilidades confirmadas (la evaluación de objetivos se basa en él); el detalle está en finding_list (ventana más reciente)
+	out["facts"] = len(factNodes)                      // número de hechos/conclusiones de exploración (incluidas las conclusiones negativas)
+	// findings es el producto de mayor valor de la tarea → la vista general lleva la ventana más reciente (≤10;
+	// vulnNodes ya viene por id descendente, es decir, lo más reciente primero), para que el planner vea de un
+	// vistazo las últimas vulnerabilidades confirmadas al juzgar los objetivos en cada ronda; para verlas todas
+	// o las más antiguas se usa list_findings.
+	// Cada una solo conserva {id, summary, from_intent?}: from_intent es la intención que produjo la vulnerabilidad.
+	// evidence/assets/vulnclass/severity/state, etc. se siguen obteniendo con list_findings / node_detail(id).
 	const findingListCap = 10
 	findingList := make([]map[string]any, 0, findingListCap)
 	for _, n := range vulnNodes {
@@ -459,14 +467,15 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 		_ = json.Unmarshal(n.Payload, &fp)
 		m := map[string]any{"id": n.ID, "summary": fp["summary"]}
 		if from := factFrom[n.ID]; from > 0 {
-			m["from_intent"] = from // 本漏洞由哪个意图产生
+			m["from_intent"] = from // qué intención produjo esta vulnerabilidad
 		}
 		findingList = append(findingList, m)
 	}
 	out["finding_list"] = findingList
-	// recent_facts：非折叠事实里最新的一窗（≤N，factNodes 按 id 降序即最新在前）。已折进
-	// digest 且仍冷的（hidden）走 cold_digests，不在此重复。每条 {id, summary, from_intent?,
-	// confidence?}；evidence 等详情用 node_detail(id)。更早的用 list_facts 翻。
+	// recent_facts: la ventana más reciente de hechos no plegados (≤N; factNodes va por id descendente, es
+	// decir, lo más reciente primero). Los que ya se plegaron en un digest y siguen fríos (hidden) van en
+	// cold_digests y no se repiten aquí. Cada uno lleva {id, summary, from_intent?, confidence?}; los detalles
+	// como evidence se obtienen con node_detail(id). Para los más antiguos se usa list_facts.
 	const recentFactsCap = 20
 	recentFacts := make([]map[string]any, 0, recentFactsCap)
 	for _, n := range factNodes {
@@ -474,14 +483,15 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 			break
 		}
 		if hidden(n.ID) {
-			continue // 已折进 digest 且仍冷 —— 见 cold_digests
+			continue // ya plegado en un digest y sigue frío: ver cold_digests
 		}
 		m := compactNode(n)
 		if from := factFrom[n.ID]; from > 0 {
-			m["from_intent"] = from // 本事实由哪个意图产生
+			m["from_intent"] = from // qué intención produjo este hecho
 		}
-		// confidence 带进概览：让规划者一眼看出哪条结论只是 inferred（尤其否定结论
-		// 别当铁案）；evidence 较长，留给 node_detail(id)。
+		// confidence se incluye en la vista general: así el planificador ve de un vistazo qué conclusión es solo
+		// inferred (en especial, no debe tomar las conclusiones negativas como definitivas); evidence es más larga y
+		// se deja para node_detail(id).
 		var fp map[string]any
 		if json.Unmarshal(n.Payload, &fp) == nil {
 			if c, ok := fp["confidence"].(string); ok && c != "" {
@@ -491,36 +501,40 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 		recentFacts = append(recentFacts, m)
 	}
 	out["recent_facts"] = recentFacts
-	// recent_done_intents：非折叠的已结束意图里最新的一窗（≤N，recentDone 已按 id 降序）。
-	// 更早的看 done_intents_total 计数 + node_detail(id)。
+	// recent_done_intents: la ventana más reciente de intenciones finalizadas no plegadas (≤N; recentDone ya va
+	// por id descendente). Para las más antiguas está el conteo done_intents_total + node_detail(id).
 	const recentDoneCap = 12
 	if len(recentDone) > recentDoneCap {
 		recentDone = recentDone[:recentDoneCap]
 	}
 	out["recent_done_intents"] = compactIntents(recentDone, parentsOf, yieldsOf)
-	// cold-digest §6.1: 折叠冷区的 digest body，按最新成员时间降序取前 N；被截的更旧 digest
-	// 只给裸 id（仍可 expand_digest 展开），避免冷区唯一出口被无限拉长。
+	// cold-digest §6.1: los body de los digest de la zona fría plegada, se toman los primeros N por fecha
+	// descendente de su miembro más reciente; de los digest más antiguos que se truncan solo se da el id (aún se
+	// pueden expandir con expand_digest), para evitar que la única salida de la zona fría crezca sin límite.
 	const coldDigestsCap = 15
 	if cds, more := coldDigestsRecent(t.ts, coldDigestsCap); len(cds) > 0 {
-		out["cold_digests"] = cds // [{id, body, member_count}] —— 直接读 body (§6.1)
+		out["cold_digests"] = cds // [{id, body, member_count}]: se lee body directamente (§6.1)
 		if len(more) > 0 {
-			out["cold_digests_more"] = more // 被截断的更旧 digest 的 id；用 expand_digest(id) 展开
+			out["cold_digests_more"] = more // ids de los digest más antiguos truncados; se expanden con expand_digest(id)
 		}
 	}
-	// the original task (root) so the planner always has it, not just the
-	// decomposed goals.
+	// la tarea original (raíz), para que el planner siempre la tenga y no solo los
+	// objetivos descompuestos.
 	if description, goal, err := t.ts.Root(); err == nil {
 		out["task"] = map[string]any{"description": description, "goal": goal}
 	}
-	// Direct source tasks are a live, read-only blackboard view. Keep their
-	// summaries in a separate field so their intents never enter this task's
-	// frontier or get mistaken for locally claimable work.
+	// Las tareas de origen directas son una vista de pizarra en vivo y de solo lectura. Sus resúmenes se
+	// guardan en un campo aparte para que sus intenciones nunca entren en la frontier de esta tarea
+	// ni se confundan con trabajo que se puede reclamar localmente.
 	out["related_tasks"] = t.relatedTaskOverviews()
-	// coverage：粗略的资产测试覆盖度参考——范围(task_scope)内的资产里，被 fact 碰过的
-	// 占比 + by_type(按类型的 总数/已测)。要看未测的具体资产由 agent 按需调 list_untested_assets 自行判断。仅任务上下文有。
-	// 资产覆盖度功能关闭时(coverageDisabled)：只保留 host_count(目标主机数的感知信息)，
-	// 丢弃 denominator/tested/pct/by_type/note 等覆盖度度量，避免污染上下文、也不诱导
-	// 已隐藏的 add_task_scope/list_untested_assets。
+	// coverage: referencia aproximada de la cobertura de pruebas de activos: de los activos dentro del alcance
+	// (task_scope), la proporción que algún fact ya tocó + by_type (total/probados por tipo). Para ver qué
+	// activos concretos faltan por probar, el agente llama a list_untested_assets según lo necesite y decide por
+	// su cuenta. Solo existe en el contexto de una tarea.
+	// Con la función de cobertura de activos desactivada (coverageDisabled): solo se conserva host_count
+	// (información sobre el número de hosts objetivo) y se descartan las métricas de cobertura como
+	// denominator/tested/pct/by_type/note, para no contaminar el contexto ni inducir a usar
+	// add_task_scope/list_untested_assets, que ya están ocultas.
 	if t.as != nil && t.ts != nil && t.taskID > 0 {
 		{
 			m := map[string]any{}
@@ -529,18 +543,19 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 					m["denominator"] = cov.Denominator
 					m["tested"] = cov.Tested
 					m["by_type"] = cov.ByType
-					m["note"] = "coverage资产测试覆盖度（包括接口等各种相关资产），粗略估计、仅供参考：包含当前任务与直接关联任务的 scope、事实锚点；关联 scope 只读。容器型资产/大量枚举会让它偏低，勿据此认为已测完；可用 add_task_scope 增补本任务范围、list_untested_assets 看未测资产【通常不调用list_untested_assets，按照任务推进即可】；"
+					m["note"] = "coverage: cobertura de pruebas de activos (incluidas las interfaces y demás activos relacionados); es una estimación aproximada, solo de referencia: abarca el scope y los anclajes de hechos de la tarea actual y de las vinculadas directamente; el scope vinculado es de solo lectura. Los activos contenedores o las enumeraciones grandes la hacen bajar; no deduzcas de ella que ya se probó todo; puedes ampliar el alcance de esta tarea con add_task_scope y ver los activos sin probar con list_untested_assets [normalmente no hace falta llamar a list_untested_assets: avanza según la tarea]; "
 					if cov.Denominator == 0 {
 						m["pct"] = nil
-						m["status"] = "范围未锚定"
+						m["status"] = "alcance sin definir"
 					} else {
 						m["pct"] = cov.Pct
 					}
 				}
 			}
 			if hosts, err := t.as.HostsByTaskWithSources(t.taskID); err == nil {
-				// 只给主机总数，不再把 host 列表平铺进 graph_overview（大范围任务里那是每轮
-				// 都重复携带的大量字符串，对规划决策价值有限）；具体主机按需 list_assets 查。
+				// Solo se da el total de hosts; la lista de host ya no se despliega en graph_overview (en tareas de alcance
+				// amplio era una gran cantidad de cadenas repetida en cada ronda, de valor limitado para decidir la
+				// planificación); los hosts concretos se consultan con list_assets cuando hace falta.
 				m["host_count"] = len(hosts)
 			}
 			if len(m) > 0 {
@@ -569,9 +584,9 @@ const (
 	relatedOverviewMaxDigestsPerSource = 6
 )
 
-// overviewTextBudget bounds inherited prompt text while preserving a fair slice
-// for every direct source. Full evidence remains available through the on-demand
-// read tools, so truncation here does not discard persisted blackboard data.
+// overviewTextBudget limita el texto heredado del prompt y a la vez conserva una porción justa para cada
+// origen directo. La evidencia completa sigue disponible mediante las herramientas de lectura bajo demanda,
+// así que el truncamiento de aquí no descarta datos guardados en la pizarra.
 type overviewTextBudget struct {
 	remaining int
 	truncated bool
@@ -655,9 +670,9 @@ func recentTerminalIntents(store *db.ExplorationStore, limit int) []*db.Node {
 	return out
 }
 
-// relatedTaskOverviews distills persistent blackboard state from direct source
-// tasks. It intentionally reads each source's local store methods, never its own
-// related sources, so inheritance is one level only.
+// relatedTaskOverviews resume el estado persistente de la pizarra de las tareas de origen directas.
+// A propósito lee los métodos del store local de cada origen, nunca los orígenes relacionados de este, así
+// que la herencia es de un solo nivel.
 func (t *ToolSet) relatedTaskOverviews() []map[string]any {
 	sources, err := t.ts.DirectSourceStores()
 	if err != nil {
@@ -670,8 +685,8 @@ func (t *ToolSet) relatedTaskOverviews() []map[string]any {
 	out := make([]map[string]any, 0, len(sources))
 	for _, source := range sources {
 		ts := source.Store
-		// §2 cross-task: render the source task's OWN folded view — fold out the
-		// members it has already folded, and surface its cold_digests read-only.
+		// §2 entre tareas: genera la vista plegada PROPIA de la tarea de origen: quita los
+		// miembros que ya plegó y muestra sus cold_digests en modo de solo lectura.
 		hidden := hiddenMembersFor(ts)
 		budget := overviewTextBudget{remaining: perSourceTextBudget}
 		item := map[string]any{
@@ -748,7 +763,7 @@ func (t *ToolSet) relatedTaskOverviews() []map[string]any {
 		recentFacts := make([]map[string]any, 0, len(facts))
 		for _, fact := range facts {
 			if hidden(fact.ID) {
-				continue // folded into this source's cold_digests — shown there (§2/§6.2)
+				continue // plegado en los cold_digests de este origen: se muestra allí (§2/§6.2)
 			}
 			m := inheritedMap(compactNode(fact), source.Task.TaskID)
 			m["summary"] = budget.take(m["summary"], 400)
@@ -766,7 +781,7 @@ func (t *ToolSet) relatedTaskOverviews() []map[string]any {
 		item["recent_facts"] = recentFacts
 
 		recentDoneRaw := recentTerminalIntents(ts, relatedOverviewMaxIntentsPerTask)
-		recentDone := recentDoneRaw[:0] // in-place filter: drop this source's folded intents (§2)
+		recentDone := recentDoneRaw[:0] // filtro in situ: quita las intenciones plegadas de este origen (§2)
 		for _, intent := range recentDoneRaw {
 			if hidden(intent.ID) {
 				continue
@@ -801,9 +816,9 @@ func (t *ToolSet) relatedTaskOverviews() []map[string]any {
 			}
 		}
 		item["recent_intent_results"] = intentResults
-		// §2 cross-task: the source task's folded cold region, read-only, newest-member
-		// first & capped like the current task's. Members (and overflow digests) are
-		// resolvable via expand_digest(id)/node_detail(id), which search source tasks.
+		// §2 entre tareas: la zona fría plegada de la tarea de origen, de solo lectura, con el miembro más
+		// reciente primero y con tope, igual que la de la tarea actual. Los miembros (y los resúmenes que exceden
+		// el tope) se pueden resolver con expand_digest(id)/node_detail(id), que buscan en las tareas de origen.
 		if cds, more := coldDigestsRecent(ts, relatedOverviewMaxDigestsPerSource); len(cds) > 0 {
 			for _, cd := range cds {
 				cd["inherited"] = true
@@ -811,7 +826,7 @@ func (t *ToolSet) relatedTaskOverviews() []map[string]any {
 			}
 			item["cold_digests"] = cds
 			if len(more) > 0 {
-				item["cold_digests_more"] = more // 被截断的更旧 digest 的 id；expand_digest(id) 展开
+				item["cold_digests_more"] = more // ids de los digest más antiguos truncados; se expanden con expand_digest(id)
 			}
 		}
 		if statsErr == nil {
@@ -869,8 +884,8 @@ func inheritedIntentSummaryState(state string) bool {
 	}
 }
 
-// compactNode distills any exploration node to id + summary + state, dropping the
-// big detail/evidence (fetch that on demand via node_detail).
+// compactNode reduce cualquier nodo de exploración a id + summary + state y descarta los
+// detail/evidence extensos (se obtienen bajo demanda con node_detail).
 func compactNode(n *db.Node) map[string]any {
 	var p map[string]any
 	_ = json.Unmarshal(n.Payload, &p)
@@ -881,7 +896,7 @@ func compactNode(n *db.Node) map[string]any {
 	return m
 }
 
-// compactFinding is compactNode plus the vuln-specific vulnclass/severity.
+// compactFinding es compactNode más los campos propios de vulnerabilidades vulnclass/severity.
 func compactFinding(n *db.Node) map[string]any {
 	var p map[string]any
 	_ = json.Unmarshal(n.Payload, &p)
@@ -899,14 +914,14 @@ func compactFinding(n *db.Node) map[string]any {
 }
 
 func (t *ToolSet) listFindings() actool.CoreTool {
-	return t.readExpTool("list_findings", "列本任务及直接关联任务的【确认漏洞】(紧凑：id+task_id+intent_id+vulnclass+severity+摘要+状态)。关联任务条目带 source_task_id/inherited=true 且只读。这里只含漏洞；普通探索事实用 list_facts，详情用 node_detail(id)。",
+	return t.readExpTool("list_findings", "Lista las [vulnerabilidades confirmadas] de esta tarea y de las vinculadas directamente (compacto: id+task_id+intent_id+vulnclass+severity+resumen+estado). Los elementos de tareas vinculadas llevan source_task_id/inherited=true y son de solo lectura. Aquí solo hay vulnerabilidades; para los hechos de exploración usa list_facts y para el detalle, node_detail(id).",
 		obj(map[string]any{}),
 		func(context.Context, json.RawMessage) (actool.Result, error) {
 			f, _ := t.ts.ListByKindWithSources(db.KindFinding, 500)
 			if err := t.ts.PopulateFindingTrafficIDs(f); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			intentOf, _ := t.ts.FindingIntentsWithSources() // finding id -> 产生它的 intent id
+			intentOf, _ := t.ts.FindingIntentsWithSources() // id del hallazgo -> id de la intención que lo produjo
 			taskID := t.taskID
 			if taskID <= 0 {
 				taskID, _ = t.ts.TaskID()
@@ -931,17 +946,17 @@ func (t *ToolSet) listFindings() actool.CoreTool {
 		})
 }
 
-// factsPageSize is the default page size for list_facts. Facts pile up on long
-// tasks; returning all of them at once (the old behaviour) could blow up the
-// context, so default to the newest page and let the agent page/filter for more.
+// factsPageSize es el tamaño de página por defecto de list_facts. Los hechos se acumulan en las tareas
+// largas; devolverlos todos de una vez (el comportamiento anterior) podía desbordar el contexto, así que
+// por defecto se da la página más reciente y el agente pagina o filtra para ver más.
 const factsPageSize = 20
 
 func (t *ToolSet) listFacts() actool.CoreTool {
-	return t.readExpTool("list_facts", "分页列本任务及直接关联任务的【探索事实/结论】，最新在前(紧凑：id+摘要+状态，摘要过长会截断，全文用 node_detail(id))。参数均可选：limit(默认 20，上限 100)、before(游标，传上一页返回的 next_before 取更旧的一页；省略/0=最新一页)、q(按摘要关键词过滤)。返回 {facts, total, has_more, next_before}：total 是过滤后的总数，has_more=true 时用 next_before 继续翻页。关联任务条目带 source_task_id/inherited=true 且只读。漏洞看 list_findings。",
+	return t.readExpTool("list_facts", "Lista por páginas los [hechos/conclusiones de exploración] de esta tarea y de las vinculadas directamente, primero los más recientes (compacto: id+resumen+estado; los resúmenes largos se truncan, el texto completo está en node_detail(id)). Todos los parámetros son opcionales: limit (20 por defecto, máximo 100), before (cursor: envía el next_before de la página anterior para obtener otra más antigua; omitido/0 = la más reciente), q (filtra por palabra clave del resumen). Devuelve {facts, total, has_more, next_before}: total es el total tras filtrar; si has_more=true, sigue paginando con next_before. Los elementos de tareas vinculadas llevan source_task_id/inherited=true y son de solo lectura. Para vulnerabilidades usa list_findings.",
 		obj(map[string]any{
-			"limit":  intp("返回条数，默认 20，上限 100"),
-			"before": intp("分页游标：只返回 id 小于该值的更旧事实；省略或 0 = 最新一页"),
-			"q":      str("按事实摘要关键词过滤（不区分大小写）；省略 = 不过滤"),
+			"limit":  intp("Cantidad de resultados, 20 por defecto, máximo 100"),
+			"before": intp("Cursor de paginación: devuelve solo hechos más antiguos con id menor que este valor; omitido o 0 = página más reciente"),
+			"q":      str("Filtra por palabra clave del resumen del hecho (sin distinguir mayúsculas); omitido = sin filtro"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -967,19 +982,19 @@ func (t *ToolSet) listFacts() actool.CoreTool {
 			}
 			res := map[string]any{"facts": out, "total": total, "has_more": hasMore}
 			if hasMore && len(f) > 0 {
-				res["next_before"] = f[len(f)-1].ID // 传回它取下一页(更旧的)
+				res["next_before"] = f[len(f)-1].ID // se envía de vuelta para obtener la página siguiente (más antigua)
 			}
 			return jsonResult(res)
 		})
 }
 
-// factSummaryMax caps a fact summary in list_facts output. Facts carry one-line
-// conclusions, but nothing enforces brevity; a runaway summary must not bloat a
-// whole page. Full text stays available via node_detail(id).
+// factSummaryMax limita el resumen de un hecho en la salida de list_facts. Los hechos llevan conclusiones
+// de una línea, pero nada obliga a que sean breves; un resumen descontrolado no debe inflar toda una
+// página. El texto completo sigue disponible con node_detail(id).
 const factSummaryMax = 160
 
-// compactFact is compactNode with the summary rune-capped for list_facts, so a
-// page of facts stays bounded regardless of how long any single summary grew.
+// compactFact es compactNode con el resumen limitado en runas para list_facts, de modo que una página de
+// hechos queda acotada sin importar cuánto haya crecido un resumen.
 func compactFact(n *db.Node) map[string]any {
 	m := compactNode(n)
 	if s, ok := m["summary"].(string); ok && len([]rune(s)) > factSummaryMax {
@@ -990,8 +1005,8 @@ func compactFact(n *db.Node) map[string]any {
 }
 
 func (t *ToolSet) nodeDetail() actool.CoreTool {
-	return t.readExpTool("node_detail", "按 id 取本任务或直接关联任务的【探索图节点】完整内容。继承节点带 source_task_id/inherited=true 且只读。仅限 list_facts/list_findings/graph_overview 返回的探索节点 id；资产请用 list_assets/asset_neighbors。",
-		obj(map[string]any{"id": idp("探索图节点 id(非资产 id)")}, "id"),
+	return t.readExpTool("node_detail", "Obtiene por id el contenido completo de un [nodo del grafo de exploración] de esta tarea o de una vinculada directamente. Los nodos heredados llevan source_task_id/inherited=true y son de solo lectura. Solo acepta id de nodos de exploración devueltos por list_facts/list_findings/graph_overview; para activos usa list_assets/asset_neighbors.",
+		obj(map[string]any{"id": idp("id del nodo del grafo de exploración (no es un id de activo)")}, "id"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				ID json.RawMessage `json:"id"`
@@ -999,25 +1014,25 @@ func (t *ToolSet) nodeDetail() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.ID)
 			if id <= 0 {
-				return actool.Errorf("id 必填"), nil
+				return actool.Errorf("id es obligatorio"), nil
 			}
 			n, err := t.ts.GetNodeWithSources(id)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
 			if n == nil {
-				return actool.Errorf(fmt.Sprintf("未找到探索节点 %d。若你想查的是资产，请用 list_assets / asset_neighbors（资产与探索节点是不同的 id 空间，资产 id 不能传给 node_detail）。", id)), nil
+				return actool.Errorf(fmt.Sprintf("No se encontró el nodo de exploración %d. Si buscas un activo, usa list_assets / asset_neighbors (los activos y los nodos de exploración usan espacios de id distintos; un id de activo no sirve para node_detail).", id)), nil
 			}
 			if err := t.ts.PopulateFindingTrafficIDs([]*db.Node{n}); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			return jsonResult(n) // full payload incl. detail / evidence, plus explicit finding IDs
+			return jsonResult(n) // payload completo, incl. detail / evidence, más los ids explícitos de hallazgos
 		})
 }
 
-// --- planner write tools ---
+// --- herramientas de escritura del planner ---
 
-// intentItem 是 add_intent 批量/单条的一条探索方向。
+// intentItem es una dirección de exploración de add_intent, en modo por lotes o individual.
 type intentItem struct {
 	Summary   string            `json:"summary"`
 	AssetIDs  []json.RawMessage `json:"asset_ids"`
@@ -1025,23 +1040,25 @@ type intentItem struct {
 	Priority  int               `json:"priority"`
 }
 
-// addOneIntent 创建一条意图节点并连上游血缘，返回 id。
-// 约束：意图只能锚在已确认知识上——每个 parent_id 必须是已存在的 fact/finding
-// 节点（不能挂在别的意图/目标/提示上）。顶层全新方向留空 parent_ids，兜底连 origin fact。
-// 这样"每个意图都连到 fact 节点、且是发现驱动而非凭空规划"从创建路径上被强制。
+// addOneIntent crea un nodo de intención, lo conecta con su linaje de origen y devuelve el id.
+// Restricción: una intención solo se puede anclar a conocimiento confirmado: cada parent_id debe ser un
+// nodo fact/finding existente (no puede colgar de otra intención/objetivo/pista). Para una dirección
+// totalmente nueva de nivel superior se deja parent_ids vacío y, como respaldo, se conecta al origin fact.
+// Así, desde la propia ruta de creación se obliga a que «cada intención esté conectada a un nodo fact y
+// nazca de un descubrimiento, no de una planificación sin base».
 func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if strings.TrimSpace(it.Summary) == "" {
-		return 0, fmt.Errorf("summary 不能为空")
+		return 0, fmt.Errorf("summary no puede estar vacío")
 	}
-	// 先校验锚点（建节点前，避免坏锚点留下孤儿意图）。
+	// Primero valida las anclas (antes de crear el nodo, para que un ancla incorrecta no deje una intención huérfana).
 	parents := pidList(it.ParentIDs)
 	for _, pidv := range parents {
 		n, err := t.ts.GetNodeWithSources(pidv)
 		if err != nil || n == nil {
-			return 0, fmt.Errorf("parent_id %d 不存在于本任务或直接关联任务：parent_ids 必须是已存在的【事实(fact)/发现(finding)】节点 id；顶层全新方向请留空 parent_ids", pidv)
+			return 0, fmt.Errorf("parent_id %d no existe en esta tarea ni en las vinculadas directamente: parent_ids debe contener id de nodos de [hecho (fact)/hallazgo (finding)] existentes; en un rumbo nuevo de primer nivel, deja parent_ids vacío", pidv)
 		}
 		if n.Kind != db.KindFact && n.Kind != db.KindFinding {
-			return 0, fmt.Errorf("parent_id %d 是 %q 节点，不能作为意图锚点：意图只能锚在已确认的【事实(fact)/发现(finding)】上，不能挂在意图/目标/提示上；顶层全新方向请留空 parent_ids", pidv, n.Kind)
+			return 0, fmt.Errorf("parent_id %d es un nodo %q y no puede servir de ancla para una intención: las intenciones solo se anclan a [hechos (fact)/hallazgos (finding)] confirmados, no a intenciones, objetivos ni pistas; en un rumbo nuevo de primer nivel, deja parent_ids vacío", pidv, n.Kind)
 		}
 	}
 	priority := it.Priority
@@ -1049,15 +1066,16 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 		priority = 5
 	}
 	anchors := pidList(it.AssetIDs)
-	// 资产拦截：意图绑定的资产若命中系统资产拦截规则，则禁止下发该意图。
+	// Intercepción de activos: si los activos vinculados a la intención coinciden con una regla de intercepción
+	// de activos del sistema, se prohíbe enviar esa intención.
 	if t.as != nil && len(anchors) > 0 {
 		hits, err := t.as.CheckAssetsIntercept(t.taskID, anchors)
 		if err != nil {
-			return 0, fmt.Errorf("资产拦截校验失败：%w", err)
+			return 0, fmt.Errorf("falló la comprobación de intercepción de activos: %w", err)
 		}
 		if len(hits) > 0 {
 			var b strings.Builder
-			fmt.Fprintf(&b, "意图「%s」绑定的资产未通过测试范围校验，请停止对相关资产进行测试：", it.Summary)
+			fmt.Fprintf(&b, "Los activos vinculados a la intención «%s» no pasaron la comprobación del alcance de la prueba; deja de probar esos activos: ", it.Summary)
 			for _, h := range hits {
 				fmt.Fprintf(&b, "\n - %s", h.Describe())
 			}
@@ -1072,14 +1090,14 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// upstream lineage: link each (validated) fact/finding parent → this intent, so
-	// "multiple facts combine into one new intent" is expressible.
+	// linaje de origen: enlaza cada padre fact/finding (ya validado) → esta intención, para que se pueda
+	// expresar que «varios hechos se combinan en una intención nueva».
 	for _, parent := range parents {
 		_ = t.ts.Link(parent, db.RelDerivedFrom, id)
 	}
-	// a top-level intent (no explicit parent) connects to the origin fact, so every
-	// intent still traces back to a fact node — at task start the only fact is the
-	// origin, and the first intents derive from it.
+	// una intención de nivel superior (sin padre explícito) se conecta al hecho origen, de modo que toda
+	// intención se pueda rastrear hasta un nodo de hecho: al inicio de la tarea el único hecho es el
+	// origen, y las primeras intenciones derivan de él.
 	if len(parents) == 0 {
 		if origin, _ := t.ts.OriginFactID(); origin > 0 {
 			_ = t.ts.Link(origin, db.RelDerivedFrom, id)
@@ -1089,19 +1107,19 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 }
 
 func (t *ToolSet) addIntent() actool.CoreTool {
-	return t.writeExpTool("add_intent", "生成【探索方向】写入 frontier，并连入探索链路。意图是开放的探索方向，不是固定类型——用 summary 一句话自由描述要探索/验证/利用什么。\n"+
-		"★优先批量：一轮筛出的多个新方向放进 intents 数组一次提交（比逐条调用省往返）。返回 ids 数组，与 intents 等长同序（失败项 id=0，详情见 errors）。单条则省略 intents 直接给顶层 summary。",
+	return t.writeExpTool("add_intent", "Genera [rumbos de exploración], los escribe en el frontier y los conecta a la cadena de exploración. Una intención es un rumbo de exploración abierto, no un tipo fijo: describe libremente en summary, en una frase, qué explorar/verificar/explotar.\n"+
+		"★Mejor por lotes: pon en el arreglo intents todos los rumbos nuevos de la ronda y envíalos de una vez (ahorra llamadas). Devuelve el arreglo ids, con la misma longitud y orden que intents (id=0 en los que fallan; detalles en errors). Para uno solo, omite intents y usa directamente summary en el nivel superior.",
 		obj(map[string]any{
-			"intents":    map[string]any{"type": "array", "description": "【优先用这个】要新增的探索方向数组，按顺序处理。每个元素字段同下方顶层字段（summary/asset_ids/parent_ids/priority）。返回 ids 与本数组等长、同序。", "items": map[string]any{"type": "object"}},
-			"summary":    str("[单条] 一句话描述这个探索方向：做什么+为什么。已写清方向即可，不依赖资产 id。"),
-			"asset_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "本方向要测试/攻击的【目标资产 id】（**尽量传**，0/1/多个；是 list_assets 返回的资产 id，不是探索节点 id）：这条探索方向针对哪些资产（站点/接口/参数/主机等）。只要方向围绕某些具体资产就务必传上——它是「这条探索打哪些目标」的结构化标记，用于覆盖去重、把意图连入资产链路。仅当纯全局侦察、确实没有具体目标资产时才留空。"},
-			"parent_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "上游锚点 id（可选，0/1/多个）：本方向由哪些【已确认的事实(fact)/发现(finding)】综合得出。**只能填已存在的 fact/finding 节点 id,不能填意图/目标/提示**——意图必须锚在已确认知识上,发现驱动而非凭空规划。多个事实共同产生一个新意图就传多个;顶层全新侦察方向请留空（会自动挂到任务起点 origin fact）。"},
-			"priority":   intp("优先级 0-10，默认5"),
+			"intents":    map[string]any{"type": "array", "description": "[Opción preferida] Arreglo de rumbos de exploración por agregar, procesados en orden. Cada elemento tiene los mismos campos que el nivel superior (summary/asset_ids/parent_ids/priority). Devuelve ids con la misma longitud y orden que este arreglo.", "items": map[string]any{"type": "object"}},
+			"summary":    str("[Uno solo] Describe este rumbo de exploración en una frase: qué hacer + por qué. Basta con explicar bien el rumbo; no depende de id de activos."),
+			"asset_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "[id de los activos objetivo] que este rumbo va a probar/atacar (**envíalos siempre que puedas**, 0/1/varios; son id de activos devueltos por list_assets, no id de nodos de exploración): a qué activos apunta este rumbo (sitio/interfaz/parámetro/host, etc.). Si gira en torno a activos concretos, es obligatorio enviarlos: es la marca estructurada de «qué objetivos ataca esta exploración», evita duplicados de cobertura y conecta la intención con la cadena de activos. Déjalo vacío solo en un reconocimiento global que realmente no tenga activos objetivo concretos."},
+			"parent_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "id de anclas de origen (opcional, 0/1/varios): de qué [hechos (fact)/hallazgos (finding) confirmados] se deduce este rumbo. **Solo admite id de nodos fact/finding existentes, no de intenciones, objetivos ni pistas**: la intención debe anclarse en conocimiento confirmado, guiada por hallazgos y no planificada de la nada. Si varios hechos originan juntos una intención, envíalos todos; en un rumbo nuevo de reconocimiento de primer nivel, déjalo vacío (se engancha automáticamente al origin fact, el punto de partida de la tarea)."},
+			"priority":   intp("Prioridad de 0 a 10, 5 por defecto"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				Intents    []intentItem `json:"intents"`
-				intentItem              // 单条模式：顶层 summary/asset_ids/parent_ids/priority
+				intentItem              // modo individual: summary/asset_ids/parent_ids/priority de nivel superior
 			}
 			_ = json.Unmarshal(in, &a)
 			batch := len(a.Intents) > 0
@@ -1123,15 +1141,17 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 				createdAny = true
 			}
 
-			// 人经主 agent 直投意图 → 若任务已 done（无 open 目标的 goalless 分支），把它
-			// 拉回 running，worker 才能领这条意图执行。resumeTask 仅由主 agent 的 Chat 接入
-			// (SetResumeTask)；planner 的 ToolSet 为 nil，故 planner 自己调 add_intent 时此段
-			// no-op，不影响其正常产意图。意图节点已在上面建好(open)，复活时不会被误判抽干。
+			// La persona envía una intención directa mediante el agente principal → si la tarea ya está done (rama
+			// goalless, sin objetivos open), la devuelve a running para que un worker pueda tomar la intención y
+			// ejecutarla. resumeTask solo lo conecta el Chat del agente principal (SetResumeTask); en el ToolSet del
+			// planner es nil, así que cuando el propio planner llama a add_intent este tramo es no-op y no afecta su
+			// generación normal de intenciones. El nodo de intención ya se creó arriba (open), por lo que al revivir la
+			// tarea no se la juzgará agotada por error.
 			if createdAny && t.resumeTask != nil {
 				t.resumeTask()
 			}
 
-			if !batch { // 单条：保持原返回
+			if !batch { // individual: conserva la respuesta original
 				if e, bad := errs["0"]; bad {
 					return actool.Errorf(e), nil
 				}
@@ -1146,7 +1166,7 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 }
 
 func (t *ToolSet) listGoals() actool.CoreTool {
-	return t.readExpTool("list_goals", "列出本任务的目标节点及其状态（open/met），用于判断是否达成。",
+	return t.readExpTool("list_goals", "Lista los nodos de objetivo de esta tarea y su estado (open/met), para evaluar si se cumplieron.",
 		obj(map[string]any{}),
 		func(context.Context, json.RawMessage) (actool.Result, error) {
 			g, _ := t.ts.ListByKind(db.KindGoal, 100)
@@ -1155,11 +1175,11 @@ func (t *ToolSet) listGoals() actool.CoreTool {
 }
 
 func (t *ToolSet) proveGoal() actool.CoreTool {
-	return t.writeExpTool("prove_goal", "当你判断某个发现/事实证明了某个目标达成时调用：把证据节点连到目标节点，并标记目标 met。",
+	return t.writeExpTool("prove_goal", "Llámala cuando determines que un hallazgo/hecho demuestra que se cumplió un objetivo: conecta el nodo de evidencia con el del objetivo y marca el objetivo como met.",
 		obj(map[string]any{
-			"goal_id":     idp("目标节点 id"),
-			"evidence_id": idp("证明它的发现/事实节点 id"),
-			"reason":      str("为什么这个证据满足该目标"),
+			"goal_id":     idp("id del nodo del objetivo"),
+			"evidence_id": idp("id del nodo del hallazgo/hecho que lo demuestra"),
+			"reason":      str("Por qué esta evidencia cumple el objetivo"),
 		}, "goal_id", "evidence_id"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -1170,20 +1190,21 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			goal, ev := pid(a.GoalID), pid(a.EvidenceID)
 			if goal == 0 || ev == 0 {
-				return actool.Errorf("goal_id 和 evidence_id 必填"), nil
+				return actool.Errorf("goal_id y evidence_id son obligatorios"), nil
 			}
 			goalNode, err := t.ts.GetNode(goal)
 			if err != nil || goalNode == nil || goalNode.Kind != db.KindGoal {
-				return actool.Errorf("goal_id 必须是本任务的目标节点（关联任务目标只读）"), nil
+				return actool.Errorf("goal_id debe ser un nodo de objetivo de esta tarea (los objetivos de tareas vinculadas son de solo lectura)"), nil
 			}
 			evidenceNode, err := t.ts.GetNodeWithSources(ev)
 			if err != nil || evidenceNode == nil || (evidenceNode.Kind != db.KindFact && evidenceNode.Kind != db.KindFinding) {
-				return actool.Errorf("evidence_id 必须是本任务或直接关联任务的事实/漏洞节点"), nil
+				return actool.Errorf("evidence_id debe ser un nodo de hecho/vulnerabilidad de esta tarea o de una vinculada directamente"), nil
 			}
 			_ = t.ts.Link(ev, db.RelProves, goal)
 			_ = t.ts.SetNodeState(goal, "met")
-			// 每标记一个目标 met，就检查本任务是否【所有目标】都已 met；若是，自动判定
-			// 任务完成（置 GoalMet），无需再依赖模型显式调 goal_met。
+			// Cada vez que se marca un objetivo como met, comprueba si [todos los objetivos] de esta tarea ya están met;
+			// si es así, da la tarea por terminada automáticamente (define GoalMet), sin depender de que el modelo llame
+			// de forma explícita a goal_met.
 			if goals, err := t.ts.ListByKind(db.KindGoal, 1000); err == nil && len(goals) > 0 {
 				allMet := true
 				for _, g := range goals {
@@ -1194,8 +1215,8 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 				}
 				if allMet {
 					t.GoalMet = true
-					t.Reason = fmt.Sprintf("所有 %d 个目标均已 met（最后由 goal %d 触发）", len(goals), goal)
-					return actool.Text(fmt.Sprintf("goal %d marked met；本任务所有目标均已达成，任务自动判定完成", goal)), nil
+					t.Reason = fmt.Sprintf("los %d objetivos están en met (el último fue el goal %d)", len(goals), goal)
+					return actool.Text(fmt.Sprintf("goal %d marked met; se cumplieron todos los objetivos de la tarea y el sistema la dio por terminada automáticamente", goal)), nil
 				}
 			}
 			return actool.Text(fmt.Sprintf("goal %d marked met", goal)), nil
@@ -1203,8 +1224,8 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 }
 
 func (t *ToolSet) goalMet() actool.CoreTool {
-	return writeTool("goal_met", "【立即结束整个任务】——仅当你确认任务的【全部目标都已真正达成、整体收官】时才调（注意是任务【整体】完成；仅仅达成了其中某一个目标/某一个 flag/某一个漏洞【不算】——那种情况用 prove_goal 标记该目标即可）。⚠️它不是用来“结束本轮规划”的：本轮没有新意图要派、或在等 worker 产出，都【直接结束本轮即可，不要调本工具】（0 个意图是完全正常的）。正常判定优先用 prove_goal 逐个证明目标；goal_met 只是绕过逐个证明、直接从全局收官的手段。",
-		obj(map[string]any{"reason": str("达成理由（必须是目标真正达成的证据，不能是“本轮无新方向”这类结束本轮的理由）")}, "reason"),
+	return writeTool("goal_met", "[Termina la tarea completa de inmediato]: llámala solo cuando confirmes que [todos los objetivos de la tarea se cumplieron de verdad y el conjunto está cerrado] (se refiere a la tarea [completa]; haber cumplido solo un objetivo, una flag o una vulnerabilidad [no cuenta]: en ese caso marca el objetivo con prove_goal). ⚠️No sirve para “terminar esta ronda de planificación”: si no hay intenciones nuevas que enviar o estás esperando el resultado de un worker, [termina la ronda sin llamar a esta herramienta] (0 intenciones es completamente normal). Lo habitual es demostrar los objetivos uno por uno con prove_goal; goal_met solo es un atajo para cerrar todo sin demostrarlos por separado.",
+		obj(map[string]any{"reason": str("Motivo por el que se cumplió (debe ser evidencia de que el objetivo se logró de verdad, no un motivo para terminar la ronda como “no hay rumbos nuevos”)")}, "reason"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct{ Reason string }
 			_ = json.Unmarshal(in, &a)
@@ -1214,16 +1235,16 @@ func (t *ToolSet) goalMet() actool.CoreTool {
 		})
 }
 
-// --- worker write tools ---
+// --- herramientas de escritura del worker ---
 
 func (t *ToolSet) addFinding() actool.CoreTool {
-	return writeTool("report_finding", "记录确认的漏洞，用 evidence 提供命令输出、日志等可验证证据。任务上下文传当前 intent_id。返回的 finding_id 是独立漏洞记录 ID，finding_node_id 是探索节点 ID（第一行保留该节点编号）。", obj(map[string]any{
-		"vulnclass": str("漏洞类别"), "name": str("漏洞名称"), "severity": str("critical|high|medium|low"), "summary": str("发现摘要"),
-		"intent_id": idp("当前任务的意图 id"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "受影响资产 id"},
-		"evidence":         str("证据/PoC 文本"),
-		"evidence_hint_id": idp("可选：本任务中对应此漏洞的提示节点 ID，自动携带其结构化 traffic_refs；不能引用继承提示或其他漏洞的提示"),
-		"traffic_refs": map[string]any{"type": "array", "description": "可选；HTTP/HTTPS 漏洞先检索并逐条核实请求/响应确实支持漏洞结论，再按复现顺序填写真实 ID。TCP 等非 HTTP 漏洞、未采集或找不到确切记录时省略或传 []，不阻止上报；可在 evidence 说明原因并提供其他可验证证据。不要猜测 ID、按域名/时间推定关联或仅为补包重复探测。用途 baseline 正常对照 / proof 漏洞证明 / verification 补充验证 / supporting 辅助证据。",
-			"items": obj(map[string]any{"traffic_id": str("traffic_search 返回的真实流量 ID"), "role": map[string]any{"type": "string", "enum": []string{"baseline", "proof", "verification", "supporting"}}, "note": str("该流量如何支持漏洞结论")}, "traffic_id")},
+	return writeTool("report_finding", "Registra una vulnerabilidad confirmada; aporta en evidence la salida de comandos, los registros u otra evidencia verificable. Dentro de una tarea, envía el intent_id actual. En la respuesta, finding_id es el ID del registro independiente de la vulnerabilidad y finding_node_id es el ID del nodo de exploración (la primera línea conserva el número de ese nodo).", obj(map[string]any{
+		"vulnclass": str("Clase de vulnerabilidad"), "name": str("Nombre de la vulnerabilidad"), "severity": str("critical|high|medium|low"), "summary": str("Resumen del hallazgo"),
+		"intent_id": idp("id de la intención en la tarea actual"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "id de los activos afectados"},
+		"evidence":         str("Texto de la evidencia/PoC"),
+		"evidence_hint_id": idp("Opcional: ID del nodo de hint de esta tarea que corresponde a esta vulnerabilidad; incluye automáticamente sus traffic_refs estructurados; no se pueden citar hints heredados ni de otras vulnerabilidades"),
+		"traffic_refs": map[string]any{"type": "array", "description": "Opcional; en vulnerabilidades HTTP/HTTPS, busca y comprueba una por una que las solicitudes/respuestas realmente respaldan la conclusión y después pon los ID reales en el orden de reproducción. Para vulnerabilidades que no son HTTP (TCP, etc.), tráfico no capturado o sin un registro exacto, omítelo o envía []; no impide registrar; puedes explicar el motivo en evidence y aportar otra evidencia verificable. No adivines ID, no deduzcas la relación por dominio/hora ni repitas pruebas solo para conseguir el paquete. Finalidades: baseline control normal / proof demostración de la vulnerabilidad / verification verificación adicional / supporting evidencia de apoyo.",
+			"items": obj(map[string]any{"traffic_id": str("ID de tráfico real devuelto por traffic_search"), "role": map[string]any{"type": "string", "enum": []string{"baseline", "proof", "verification", "supporting"}}, "note": str("Cómo respalda este tráfico la conclusión")}, "traffic_id")},
 	}, "vulnclass", "severity", "summary"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 		var a struct {
 			VulnClass, Name, Severity, Summary, Evidence string
@@ -1236,18 +1257,18 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			return actool.Errorf(err.Error()), nil
 		}
 		if t.ts == nil {
-			return actool.Errorf("report_finding 需要任务上下文；平台对话请通过 add_task_hint 向对应任务交接漏洞，并在提示中携带已有的 traffic_refs，由任务 Agent 登记。已登记漏洞可用 bind_finding_traffic 补绑。"), nil
+			return actool.Errorf("report_finding necesita el contexto de una tarea; en una conversación de la plataforma, traspasa la vulnerabilidad a la tarea correspondiente con add_task_hint e incluye en el hint los traffic_refs existentes para que el agente de la tarea la registre. Si ya está registrada, puedes vincular tráfico con bind_finding_traffic."), nil
 		}
-		// Auto-binding off: ignore the evidence params instead of rejecting the call.
-		// stripTrafficParameters already removes them from the advertised schema, but
-		// models routinely emit fields anyway — failing here would discard a confirmed
-		// finding over a stray parameter. The success path below reports evidence_status
-		// "not_bound" with the "已关闭，可在页面人工关联" note, which is what the caller needs.
+		// Vinculación automática desactivada: ignora los parámetros de evidencia en lugar de rechazar la llamada.
+		// stripTrafficParameters ya los quita del esquema anunciado, pero los modelos suelen emitir campos de todos
+		// modos; fallar aquí descartaría un hallazgo confirmado por un parámetro sobrante. La ruta de éxito de abajo
+		// informa evidence_status "not_bound" con la nota de «desactivada; puedes vincular el tráfico manualmente en
+		// la página», que es lo que necesita quien llama.
 		if !findingTrafficBindingEnabled() {
 			a.TrafficRefs, a.EvidenceHintID = nil, nil
 		}
 		if len(a.EvidenceHintID) > 0 && pid(a.EvidenceHintID) <= 0 {
-			return actool.Errorf("evidence_hint_id 必须为有效的提示节点 ID；无交接提示时省略"), nil
+			return actool.Errorf("evidence_hint_id debe ser un ID válido de nodo de hint; si no hay hint de traspaso, omítelo"), nil
 		}
 		refs, err := t.findingRefsFromHint(pid(a.EvidenceHintID), a.TrafficRefs)
 		if err != nil {
@@ -1258,7 +1279,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		if t.findingRecorder != nil {
 			recorded, err = t.findingRecorder.Record(ctx, input, refs)
 		} else if len(refs) > 0 {
-			return actool.Errorf("流量证据存储不可用；未登记漏洞"), nil
+			return actool.Errorf("El almacenamiento de evidencia de tráfico no está disponible; la vulnerabilidad no se registró"), nil
 		} else {
 			recorded, err = t.ts.RecordFinding(ctx, input)
 		}
@@ -1275,7 +1296,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			t.notify()
 		}
 		t.writes.Findings++
-		// Keep the first line's node-ID contract for existing reporter triggers.
+		// Conserva el contrato de la primera línea con el ID de nodo para los disparadores existentes del reporter.
 		for i := range recorded.Traffic.Bindings {
 			recorded.Traffic.Bindings[i].Snapshot.ReqHead = ""
 			recorded.Traffic.Bindings[i].Snapshot.RespHead = ""
@@ -1287,9 +1308,9 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		}{RecordedFinding: recorded, EvidenceStatus: "bound"}
 		if len(recorded.Traffic.Bindings) == 0 {
 			result.EvidenceStatus = "not_bound"
-			result.EvidenceNote = "漏洞已保存，未绑定流量。TCP/无包情形可正常继续；若已有核实的 HTTP 流量，请用可用的 bind_finding_traffic 或漏洞页面补绑，再完成证据交接。不要重复创建漏洞。"
+			result.EvidenceNote = "La vulnerabilidad se guardó sin tráfico vinculado. Con TCP o sin paquetes puedes continuar normalmente; si ya tienes tráfico HTTP verificado, vincúlalo con bind_finding_traffic (si está disponible) o en la página de la vulnerabilidad y termina el traspaso de evidencia. No crees la vulnerabilidad otra vez."
 			if !findingTrafficBindingEnabled() {
-				result.EvidenceNote = "漏洞已保存。Agent 自动绑定流量已关闭，可在页面人工关联流量。"
+				result.EvidenceNote = "La vulnerabilidad se guardó. La vinculación automática de tráfico por agentes está desactivada; puedes vincular el tráfico manualmente en la página."
 			}
 		}
 		raw, _ := json.Marshal(result)
@@ -1297,26 +1318,26 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 	})
 }
 
-// recordFact writes a general exploration RESULT/conclusion (not a vuln, not a
-// new asset) into the EXPLORATION graph, chained to the intent that produced it.
-// This is the home for observations and — importantly — negative results
-// ("port closed", "param not injectable", "no login found"). Such conclusions
-// must NOT be stuffed into the asset graph via upsert_asset.
-// factItem 是 record_fact 批量/单条的一条事实。
+// recordFact escribe un RESULTADO/conclusión general de exploración (no una vulnerabilidad ni un
+// activo nuevo) en el grafo de EXPLORACIÓN, encadenado a la intención que lo produjo.
+// Este es el lugar para las observaciones y, sobre todo, para los resultados negativos
+// («puerto cerrado», «parámetro no inyectable», «no se encontró login»). Esas conclusiones
+// NO se deben meter en el grafo de activos con upsert_asset.
+// factItem es un hecho de record_fact, en modo por lotes o individual.
 type factItem struct {
 	Summary    string            `json:"summary"`
 	Detail     string            `json:"detail"`
-	Evidence   string            `json:"evidence"`   // 一行关键证据（命令+关键输出行），支撑结论、便于事后核对
-	Confidence string            `json:"confidence"` // observed（直接看到）| inferred（据现象推断）
+	Evidence   string            `json:"evidence"`   // una línea de evidencia clave (comando + línea relevante de la salida) que respalda la conclusión y facilita verificarla después
+	Confidence string            `json:"confidence"` // observed (visto directamente) | inferred (deducido de los indicios)
 	IntentID   json.RawMessage   `json:"intent_id"`
 	AssetIDs   []json.RawMessage `json:"asset_ids"`
 }
 
-// recordOneFact 写一条 fact 节点并连到意图（intent→yields→fact）。defaultIntent 为
-// 批量时的默认意图（本条未给 intent_id 时用）。
+// recordOneFact escribe un nodo fact y lo conecta a la intención (intent→yields→fact). defaultIntent es la
+// intención por defecto en modo por lotes (se usa cuando este elemento no trae intent_id).
 func (t *ToolSet) recordOneFact(it factItem, defaultIntent int64) (int64, error) {
 	if strings.TrimSpace(it.Summary) == "" {
-		return 0, fmt.Errorf("summary 不能为空")
+		return 0, fmt.Errorf("summary no puede estar vacío")
 	}
 	payload := map[string]any{"summary": it.Summary}
 	if it.Detail != "" {
@@ -1335,42 +1356,42 @@ func (t *ToolSet) recordOneFact(it factItem, defaultIntent int64) (int64, error)
 	if intent > 0 {
 		node, err := t.ts.GetNode(intent)
 		if err != nil || node == nil || node.Kind != db.KindIntent {
-			return 0, fmt.Errorf("intent_id 必须是本任务的意图（关联任务意图只读）")
+			return 0, fmt.Errorf("intent_id debe ser una intención de esta tarea (las intenciones de tareas vinculadas son de solo lectura)")
 		}
 	}
-	// a fact is its OWN node kind (distinct from a vuln finding).
+	// un hecho es un tipo de nodo PROPIO (distinto de un hallazgo de vulnerabilidad).
 	id, err := t.ts.AddNode(db.KindFact, payload, 5, "confirmed", t.worker, pidList(it.AssetIDs))
 	if err != nil {
 		return 0, err
 	}
 	if intent > 0 {
-		_ = t.ts.Link(intent, db.RelYields, id) // chain: intent -> fact
+		_ = t.ts.Link(intent, db.RelYields, id) // cadena: intención -> hecho
 	}
 	t.writes.Facts++
 	return id, nil
 }
 
 func (t *ToolSet) recordFact() actool.CoreTool {
-	return t.writeExpTool("record_fact", "把探索【事实/结论】写入探索图，连到产生它的意图（intent_id）。用于记录探索结果——包括指纹/枚举等【正向结论】，和'端口关闭'/'参数不可注入'/'未发现登录入口'等【否定结论】。\n"+
-		"⚠️一次探索的多个观察要【汇总成一条事实】，不要拆成多条，可以合并成一条事实的就尽量用一条事实表示：summary=对本次结论的总结性一句话，detail=相关细节（可含多个具体项）。例：指纹意图→一条事实 {summary:'识别了 X 站点的技术栈与响应特征', detail:'nginx 1.25 / Vue3 / 200 / title=.. / body_len=..'}，而不是状态码、指纹、标题各记一条。一条意图通常只产出一条事实，拆太碎会让图谱无限膨胀。\n"+
-		"★facts 数组用于一次写多条【彼此不同】的结论（每条可省略 intent_id，默认用顶层 intent_id）。返回 ids 数组，与 facts 等长同序。\n"+
-		"⚠️只写你在工具输出里【真实看到】的结论，不要脑补。evidence 与 confidence 用来防止不准确的结论污染图谱：\n"+
-		"  · evidence=支撑本结论的【一行】关键证据（命令+最能证明的那一两行输出），**务必简洁**——细节已在 detail，这里不要再粘大段输出。\n"+
-		"  · confidence=observed（输出里直接看到）| inferred（据现象推断）。\n"+
-		"  · **否定类结论**（不可注入/端口关闭/未发现入口等）只写\"观察 + 试探性读法\"——陈述你实际看到什么，方向是否放弃由规划者综合全局定；务必给 evidence，手段没穷尽或证据弱（含只探一次、看起来像）标 inferred，确已穷尽且直接看到才标 observed。",
+	return t.writeExpTool("record_fact", "Escribe un [hecho/conclusión] de exploración en el grafo y lo conecta con la intención que lo produjo (intent_id). Sirve para registrar los resultados de la exploración: tanto las [conclusiones positivas] (huellas, enumeraciones) como las [conclusiones negativas] ('puerto cerrado', 'parámetro no inyectable', 'no se encontró un acceso de inicio de sesión').\n"+
+		"⚠️Las distintas observaciones de una exploración se [reúnen en un solo hecho]; no las separes en varios: si se pueden combinar en un hecho, hazlo: summary = una frase que resuma la conclusión, detail = los detalles (puede incluir varios puntos concretos). Ejemplo: intención de huella → un hecho {summary:'Se identificó la pila tecnológica y las características de respuesta del sitio X', detail:'nginx 1.25 / Vue3 / 200 / title=.. / body_len=..'}, en vez de uno para el código de estado, otro para la huella y otro para el título. Una intención normalmente produce un solo hecho; fragmentarlos infla el grafo sin límite.\n"+
+		"★El arreglo facts sirve para escribir de una vez varias conclusiones [distintas entre sí] (cada una puede omitir intent_id y usa el del nivel superior). Devuelve el arreglo ids, con la misma longitud y orden que facts.\n"+
+		"⚠️Escribe solo conclusiones que hayas [visto realmente] en la salida de las herramientas, sin suponer. evidence y confidence evitan que conclusiones imprecisas contaminen el grafo:\n"+
+		"  · evidence = [una línea] de evidencia clave que respalda la conclusión (comando + la línea o dos de salida que mejor lo demuestran), **muy breve**: los detalles ya están en detail, no pegues aquí salidas largas.\n"+
+		"  · confidence = observed (visto directamente en la salida) | inferred (deducido de lo observado).\n"+
+		"  · **Conclusiones negativas** (no inyectable / puerto cerrado / entrada no encontrada, etc.): escribe solo \"observación + interpretación tentativa\": cuenta lo que viste de verdad; si se abandona el rumbo lo decide el planificador con la visión global; evidence es obligatoria; si no agotaste las técnicas o la evidencia es débil (incluido haber probado una sola vez o que solo lo parezca) marca inferred; marca observed solo si las agotaste y lo viste directamente.",
 		obj(map[string]any{
-			"facts":      map[string]any{"type": "array", "description": "【有多条不同结论时用】事实数组，元素字段同下方顶层字段（summary/detail/evidence/confidence/intent_id/asset_ids）；省略 intent_id 则用顶层 intent_id。返回 ids 与本数组等长、同序。", "items": map[string]any{"type": "object"}},
-			"summary":    str("对本次探索结论的【总结性一句话】（是对 detail 的概括）"),
-			"intent_id":  idp("产生本事实的意图 id（你领到的意图；批量时作为各条默认）"),
-			"detail":     str("本事实的相关细节：把这次探索的多个观察事实都写进这里"),
-			"evidence":   str("【一行】关键证据：命令 + 最能证明结论的那一两行输出。务必简洁，不要粘大段输出（细节放 detail）。"),
-			"confidence": str("observed（输出里直接看到）| inferred（据现象推断）。否定结论务必如实标注。"),
-			"asset_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "相关资产 id（可选，0/1/多个）：该事实涉及哪些资产"},
+			"facts":      map[string]any{"type": "array", "description": "[Úsalo cuando haya varias conclusiones distintas] Arreglo de hechos con los mismos campos que el nivel superior (summary/detail/evidence/confidence/intent_id/asset_ids); si omites intent_id se usa el del nivel superior. Devuelve ids con la misma longitud y orden que este arreglo.", "items": map[string]any{"type": "object"}},
+			"summary":    str("[Frase de resumen] de la conclusión de esta exploración (síntesis de detail)"),
+			"intent_id":  idp("id de la intención que produjo este hecho (la que tomaste; en lotes sirve como valor por defecto de cada elemento)"),
+			"detail":     str("Detalles de este hecho: escribe aquí todas las observaciones de esta exploración"),
+			"evidence":   str("[Una línea] de evidencia clave: comando + la línea o dos de salida que mejor demuestran la conclusión. Muy breve, sin pegar salidas largas (los detalles van en detail)."),
+			"confidence": str("observed (visto directamente en la salida) | inferred (deducido de lo observado). En las conclusiones negativas es obligatorio indicarlo con honestidad."),
+			"asset_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "id de los activos relacionados (opcional, 0/1/varios): a qué activos se refiere este hecho"},
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				Facts    []factItem `json:"facts"`
-				factItem            // 单条模式 + 批量默认 intent_id
+				factItem            // modo individual + intent_id por defecto del lote
 			}
 			_ = json.Unmarshal(in, &a)
 			batch := len(a.Facts) > 0
@@ -1378,7 +1399,7 @@ func (t *ToolSet) recordFact() actool.CoreTool {
 			if !batch {
 				items = []factItem{a.factItem}
 			}
-			defaultIntent := pid(a.factItem.IntentID) // 顶层 intent_id = 批量默认
+			defaultIntent := pid(a.factItem.IntentID) // intent_id de nivel superior = valor por defecto del lote
 
 			ids := make([]int64, len(items))
 			errs := map[string]string{}
@@ -1391,7 +1412,7 @@ func (t *ToolSet) recordFact() actool.CoreTool {
 				ids[i] = id
 			}
 
-			if !batch { // 单条：保持原返回
+			if !batch { // individual: conserva la respuesta original
 				if e, bad := errs["0"]; bad {
 					return actool.Errorf(e), nil
 				}
@@ -1411,13 +1432,13 @@ type hintItem struct {
 	TrafficRefs []db.TrafficRef   `json:"traffic_refs"`
 }
 
-// addOneHint 挂一条 hint 节点(active/human)到探索图,可锚定资产,返回 id。
+// addOneHint cuelga un nodo hint (active/human) en el grafo de exploración, con anclaje opcional a activos, y devuelve el id.
 func (t *ToolSet) addOneHint(it hintItem) (int64, error) {
 	if len(it.TrafficRefs) > 0 && !findingTrafficBindingEnabled() {
-		return 0, fmt.Errorf("Agent 自动绑定流量已关闭，未保存携带 traffic_refs 的提示；可在系统设置开启，或仅交接文字")
+		return 0, fmt.Errorf("La vinculación automática de tráfico por agentes está desactivada y no se guardó el hint con traffic_refs; actívala en la configuración del sistema o traspasa solo el texto")
 	}
 	if strings.TrimSpace(it.Text) == "" {
-		return 0, fmt.Errorf("text 不能为空")
+		return 0, fmt.Errorf("text no puede estar vacío")
 	}
 	var anchors []int64
 	for _, raw := range it.AssetIDs {
@@ -1433,8 +1454,9 @@ func (t *ToolSet) addOneHint(it hintItem) (int64, error) {
 	if len(refs) > 0 {
 		payload["traffic_refs"] = refs
 	}
-	// 唤醒 planner 不在此处逐条做——由 addHint 在整批写完后统一触发一次（带上提示文本），
-	// 避免一次 add_hint 多条提示逐条刷屏 planner 的触发行。
+	// El planner no se activa aquí por cada elemento: addHint lo hace una sola vez cuando termina de escribir
+	// todo el lote (con el texto de las pistas), para evitar que un add_hint con varias pistas inunde una por
+	// una las líneas de disparadores del planner.
 	return t.ts.AddNode(db.KindHint, payload, 0, "active", "human", anchors)
 }
 
@@ -1443,13 +1465,14 @@ type goalItem struct {
 	VulnClass string `json:"vulnclass"`
 }
 
-// addOneGoal 挂一条 goal 节点(open)到探索图:连到任务根(origin fact,rel spawns)。
-// origin 取 t.worker(缺省 system):goals 拆解器写入的记 "goals"、主 agent 运行时记
-// "human"。唤醒 planner 由 setGoals 在整批写完后统一做(见下),这里只负责落库。
+// addOneGoal cuelga un nodo goal (open) en el grafo de exploración, conectado a la raíz de la tarea (origin
+// fact, rel spawns). origin se toma de t.worker (por defecto system): lo que escribe el descomponedor goals
+// se registra como "goals" y lo que agrega el agente principal en ejecución, como "human". De activar el
+// planner se encarga setGoals una sola vez al terminar el lote (ver abajo); aquí solo se guarda en la base.
 func (t *ToolSet) addOneGoal(it goalItem) (int64, error) {
 	text := strings.TrimSpace(it.Text)
 	if text == "" {
-		return 0, fmt.Errorf("text 不能为空")
+		return 0, fmt.Errorf("text no puede estar vacío")
 	}
 	payload := map[string]any{"text": text}
 	if vc := strings.TrimSpace(it.VulnClass); vc != "" {
@@ -1464,30 +1487,32 @@ func (t *ToolSet) addOneGoal(it goalItem) (int64, error) {
 		return 0, err
 	}
 	if of, _ := t.ts.OriginFactID(); of > 0 && id > 0 {
-		_ = t.ts.Link(of, db.RelSpawns, id) // goals descend from the task root (origin fact)
+		_ = t.ts.Link(of, db.RelSpawns, id) // los objetivos descienden de la raíz de la tarea (hecho origen)
 	}
 	return id, nil
 }
 
-// setGoals 给【本任务】新增探索目标(goal 节点)。既是目标拆解器的提交工具,也是主
-// agent 运行时补目标的工具——同一个受管工具,可在 web 端改描述/schema、按 agent 绑定。
+// setGoals agrega objetivos de exploración (nodos goal) a [esta tarea]. Es tanto la herramienta de entrega
+// del descomponedor de objetivos como la que usa el agente principal para agregar objetivos en ejecución: la
+// misma herramienta administrada, cuya descripción/schema se puede cambiar en la web y que se vincula por
+// agente.
 func (t *ToolSet) setGoals() actool.CoreTool {
 	return writeTool("set_goals",
-		"给【本任务】新增探索目标(goal)。目标=最终可交付/可核验的结果,不是攻击步骤或侦察动作。\n"+
-			"★优先批量:多个目标放进 goals 数组一次提交,返回 ids 与之等长同序(失败项 id=0,详情见 errors)。单条则省略 goals 直接给顶层 text。\n"+
-			"vulnclass 可选:对应漏洞类(如 SQLi/IDOR),业务逻辑类目标留空。目标是否达成由系统判定标记 met,本工具只负责新增。",
+		"Agrega objetivos de exploración (goal) a [esta tarea]. Objetivo = resultado final entregable o comprobable, no un paso de ataque ni una acción de reconocimiento.\n"+
+			"★Mejor por lotes: pon varios objetivos en el arreglo goals y envíalos de una vez; devuelve ids con la misma longitud y orden (id=0 en los que fallan; detalles en errors). Para uno solo, omite goals y usa directamente text en el nivel superior.\n"+
+			"vulnclass es opcional: la clase de vulnerabilidad (p. ej., SQLi/IDOR); déjalo vacío en objetivos de lógica de negocio. El sistema determina si el objetivo se cumplió y lo marca met; esta herramienta solo agrega.",
 		obj(map[string]any{
-			"goals":     map[string]any{"type": "array", "description": "【优先用这个】要新增的目标数组,按顺序处理。每个元素:text(必填,一个独立可验证的最终目标)+ vulnclass(可选)。返回 ids 与本数组等长、同序。", "items": map[string]any{"type": "object"}},
-			"text":      str("[单条] 一个独立可验证的最终目标"),
-			"vulnclass": str("[单条] 对应漏洞类(若明确),如 SQLi/IDOR;业务逻辑目标可留空"),
+			"goals":     map[string]any{"type": "array", "description": "[Opción preferida] Arreglo de objetivos por agregar, procesados en orden. Cada elemento: text (obligatorio, un objetivo final independiente y comprobable) + vulnclass (opcional). Devuelve ids con la misma longitud y orden que este arreglo.", "items": map[string]any{"type": "object"}},
+			"text":      str("[Uno solo] Un objetivo final independiente y comprobable"),
+			"vulnclass": str("[Uno solo] Clase de vulnerabilidad (si está clara), p. ej., SQLi/IDOR; en objetivos de lógica de negocio puede quedar vacío"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.ts == nil {
-				return actool.Errorf("set_goals 未启用: ExplorationStore 未初始化"), nil
+				return actool.Errorf("set_goals no está habilitada: ExplorationStore no se inicializó"), nil
 			}
 			var a struct {
 				Goals    []goalItem `json:"goals"`
-				goalItem            // 单条模式:顶层 text/vulnclass
+				goalItem            // modo individual: text/vulnclass de nivel superior
 			}
 			_ = json.Unmarshal(in, &a)
 			batch := len(a.Goals) > 0
@@ -1509,23 +1534,25 @@ func (t *ToolSet) setGoals() actool.CoreTool {
 				addedTexts = append(addedTexts, strings.TrimSpace(it.Text))
 			}
 			if len(addedTexts) > 0 {
-				// 唤醒 planner(整批一次)。优先 notifyGoal:一次 set_goals 记一条「人新增了
-				// N 个目标:…」触发,不逐条刷屏;拆解器/worker 无此回调 → 退回纯 notify(拆解器
-				// round-0 连 notify 也没接,即无操作,因为此时 planner 尚未启动)。
+				// Activa el planner (una vez por lote). Se prefiere notifyGoal: una llamada a set_goals registra un solo
+				// disparador «la persona agregó N objetivos: …», sin inundar uno por uno; el descomponedor y el worker no
+				// tienen este callback → recurren al notify simple (el descomponedor en la ronda 0 ni siquiera tiene notify
+				// conectado, es decir, no hace nada, porque en ese momento el planner aún no arrancó).
 				switch {
 				case t.notifyGoal != nil:
 					t.notifyGoal(addedTexts)
 				case t.notify != nil:
 					t.notify()
 				}
-				// 主 agent 运行时新增目标 → 把已完成/暂停的任务拉回 running 继续跑(终态门会
-				// 吞掉普通 notify,必须显式复活)。仅 mainagent 接了此回调;拆解器/worker 为 nil。
+				// El agente principal agrega objetivos en ejecución → devuelve a running la tarea terminada/pausada para que
+				// siga (la compuerta de estado terminal se traga el notify común, hay que revivirla de forma explícita).
+				// Solo mainagent tiene conectado este callback; en el descomponedor y el worker es nil.
 				if t.resumeTask != nil {
 					t.resumeTask()
 				}
 			}
 
-			if !batch { // 单条:保持原返回
+			if !batch { // individual: conserva la respuesta original
 				if e, bad := errs["0"]; bad {
 					return actool.Errorf(e), nil
 				}
@@ -1544,44 +1571,46 @@ type constraintItem struct {
 	Type string `json:"type"` // allow | deny
 }
 
-// addOneConstraint 落一条操作约束到 task_constraints。origin 取 t.worker(缺省 system):
-// 拆解器写 "goals"、主 agent 写 "human"。
+// addOneConstraint guarda una restricción de operación en task_constraints. origin se toma de t.worker (por
+// defecto system): el descomponedor escribe "goals" y el agente principal, "human".
 func (t *ToolSet) addOneConstraint(it constraintItem) (int64, error) {
 	text := strings.TrimSpace(it.Text)
 	if text == "" {
-		return 0, fmt.Errorf("text 不能为空")
+		return 0, fmt.Errorf("text no puede estar vacío")
 	}
 	kind := strings.TrimSpace(strings.ToLower(it.Type))
 	if kind == "" {
-		kind = "deny" // 默认按禁止处理:未标注类型时更保守
+		kind = "deny" // por defecto se trata como prohibición: es más conservador cuando no se indicó el tipo
 	}
 	if kind != "allow" && kind != "deny" {
-		return 0, fmt.Errorf("type 必须是 allow 或 deny")
+		return 0, fmt.Errorf("type debe ser allow o deny")
 	}
 	return t.ts.AddConstraint(kind, text, t.worker)
 }
 
-// setConstraints 给【本任务】新增操作约束(allow=允许做什么 / deny=禁止做什么)。既是目标
-// 拆解器 round-0 抽约束的提交工具,也是主 agent 运行时补约束的工具——同一受管工具,可在 web
-// 端改描述/schema、按 agent 绑定。约束会被注入 planner/worker 的系统提示以约束探索边界。
+// setConstraints agrega restricciones de operación a [esta tarea] (allow=qué se permite hacer / deny=qué se
+// prohíbe hacer). Es tanto la herramienta de entrega con la que el descomponedor de objetivos extrae
+// restricciones en la ronda 0 como la que usa el agente principal para agregarlas en ejecución: la misma
+// herramienta administrada, cuya descripción/schema se puede cambiar en la web y que se vincula por agente.
+// Las restricciones se inyectan en el prompt de sistema de planner/worker para delimitar la exploración.
 func (t *ToolSet) setConstraints() actool.CoreTool {
 	return writeTool("set_constraints",
-		"给【本任务】新增操作约束,用来框定探索边界:type=allow(允许做的操作)或 deny(禁止做的操作)。\n"+
-			"约束=对『可以/不可以做哪些操作』的规定(如『仅测当前端口,不扫其他端口』『禁止对生产库做写操作』『只允许被动侦察』),不是目标、也不是攻击步骤。\n"+
-			"★优先批量:多条放进 constraints 数组一次提交,返回 ids 与之等长同序(失败项 id=0,详情见 errors)。单条则省略 constraints 直接给顶层 text/type。\n"+
-			"只登记任务目标/描述里【明确写出】的约束,不要臆造;拿不准类型时用 deny(更保守)。",
+		"Agrega restricciones de operación a [esta tarea] para delimitar la exploración: type=allow (operaciones permitidas) o deny (operaciones prohibidas).\n"+
+			"Restricción = norma sobre «qué operaciones se pueden o no se pueden hacer» (p. ej., «probar solo el puerto actual, sin escanear otros», «prohibido escribir en la base de producción», «solo reconocimiento pasivo»); no es un objetivo ni un paso de ataque.\n"+
+			"★Mejor por lotes: pon varias en el arreglo constraints y envíalas de una vez; devuelve ids con la misma longitud y orden (id=0 en las que fallan; detalles en errors). Para una sola, omite constraints y usa directamente text/type en el nivel superior.\n"+
+			"Registra solo las restricciones [escritas expresamente] en el objetivo o la descripción de la tarea, sin inventarlas; si dudas del tipo, usa deny (más conservador).",
 		obj(map[string]any{
-			"constraints": map[string]any{"type": "array", "description": "【优先用这个】要新增的约束数组,按顺序处理。每个元素:text(必填,一条约束)+ type(allow|deny)。返回 ids 与本数组等长、同序。", "items": map[string]any{"type": "object"}},
-			"text":        str("[单条] 一条操作约束的内容"),
-			"type":        str("[单条] allow(允许)或 deny(禁止);缺省按 deny 处理"),
+			"constraints": map[string]any{"type": "array", "description": "[Opción preferida] Arreglo de restricciones por agregar, procesadas en orden. Cada elemento: text (obligatorio, una restricción) + type (allow|deny). Devuelve ids con la misma longitud y orden que este arreglo.", "items": map[string]any{"type": "object"}},
+			"text":        str("[Una sola] Contenido de la restricción de operación"),
+			"type":        str("[Una sola] allow (permitir) o deny (prohibir); si falta, se trata como deny"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.ts == nil {
-				return actool.Errorf("set_constraints 未启用: ExplorationStore 未初始化"), nil
+				return actool.Errorf("set_constraints no está habilitada: ExplorationStore no se inicializó"), nil
 			}
 			var a struct {
 				Constraints    []constraintItem `json:"constraints"`
-				constraintItem                  // 单条模式:顶层 text/type
+				constraintItem                  // modo individual: text/type de nivel superior
 			}
 			_ = json.Unmarshal(in, &a)
 			batch := len(a.Constraints) > 0
@@ -1599,7 +1628,7 @@ func (t *ToolSet) setConstraints() actool.CoreTool {
 				}
 				ids[i] = id
 			}
-			if !batch { // 单条:保持简单返回
+			if !batch { // individual: conserva la respuesta simple
 				if e, bad := errs["0"]; bad {
 					return actool.Errorf(e), nil
 				}
@@ -1614,18 +1643,18 @@ func (t *ToolSet) setConstraints() actool.CoreTool {
 }
 
 func (t *ToolSet) addHint() actool.CoreTool {
-	return t.writeExpTool("add_hint", "把人类/主 agent 的战略提示挂到探索图，规划者下次生成意图时会读到它。\n"+
-		"★优先批量：多条提示放进 hints 数组一次提交（比逐条调用省往返）。返回 ids 数组，与 hints 等长同序（失败项 id=0，详情见 errors）。单条则省略 hints 直接给顶层 text。",
+	return t.writeExpTool("add_hint", "Coloca en el grafo de exploración pistas estratégicas de la persona/agente principal; el planificador las lee la próxima vez que genera intenciones.\n"+
+		"★Mejor por lotes: pon varias pistas en el arreglo hints y envíalas de una vez (ahorra llamadas). Devuelve el arreglo ids, con la misma longitud y orden que hints (id=0 en las que fallan; detalles en errors). Para una sola, omite hints y usa directamente text en el nivel superior.",
 		obj(map[string]any{
-			"hints":        map[string]any{"type": "array", "description": "【优先用这个】要新增的提示数组，按顺序处理。每个元素字段同下方顶层字段（text/asset_ids/traffic_refs）。返回 ids 与本数组等长、同序。", "items": obj(map[string]any{"text": str("提示内容"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}, "traffic_refs": HintTrafficSchema()})},
-			"text":         str("[单条] 提示内容，如'重点挖认证后接口'"),
+			"hints":        map[string]any{"type": "array", "description": "[Opción preferida] Arreglo de pistas por agregar, procesadas en orden. Cada elemento tiene los mismos campos que el nivel superior (text/asset_ids/traffic_refs). Devuelve ids con la misma longitud y orden que este arreglo.", "items": obj(map[string]any{"text": str("Contenido de la pista"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}, "traffic_refs": HintTrafficSchema()})},
+			"text":         str("[Una sola] Contenido de la pista, p. ej., 'priorizar las interfaces posteriores a la autenticación'"),
 			"traffic_refs": HintTrafficSchema(),
-			"asset_ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "锚定的资产 id（可选，0/1/多个）"},
+			"asset_ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "id de los activos a los que se ancla (opcional, 0/1/varios)"},
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				Hints    []hintItem `json:"hints"`
-				hintItem            // 单条模式：顶层 text/asset_ids
+				hintItem            // modo individual: text/asset_ids de nivel superior
 			}
 			_ = json.Unmarshal(in, &a)
 			batch := len(a.Hints) > 0
@@ -1647,9 +1676,10 @@ func (t *ToolSet) addHint() actool.CoreTool {
 				addedTexts = append(addedTexts, strings.TrimSpace(it.Text))
 			}
 			if len(addedTexts) > 0 {
-				// 唤醒 planner（整批一次）。优先 notifyHint：一次 add_hint 记一条「人新增了
-				// N 条战略提示：…」触发，让 planner 明确"本轮由新增 hint 触发"并看到提示内容；
-				// 未接该回调时退回纯 notify（bare wake，hint 仍折在图里供其自行读取）。
+				// Activa el planner (una vez por lote). Se prefiere notifyHint: una llamada a add_hint registra un solo
+				// disparador «la persona agregó N pistas estratégicas: …», para que el planner sepa que «a esta ronda la
+				// disparó una hint nueva» y vea el contenido de las pistas; si ese callback no está conectado, se recurre al
+				// notify simple (bare wake; la hint sigue plegada en el grafo para que la lea por su cuenta).
 				switch {
 				case t.notifyHint != nil:
 					t.notifyHint(addedTexts)
@@ -1658,7 +1688,7 @@ func (t *ToolSet) addHint() actool.CoreTool {
 				}
 			}
 
-			if !batch { // 单条：保持原返回
+			if !batch { // individual: conserva la respuesta original
 				if e, bad := errs["0"]; bad {
 					return actool.Errorf(e), nil
 				}
@@ -1672,13 +1702,13 @@ func (t *ToolSet) addHint() actool.CoreTool {
 		})
 }
 
-// killWorkTool lets the planner terminate a single running work (by intent id).
+// killWorkTool permite al planner terminar un solo work en ejecución (por id de intención).
 func (t *ToolSet) killWorkTool() actool.CoreTool {
-	return t.writeExpTool("kill_work", "终止一条正在运行的意图(work)。用于叫停跑偏/无意义的探索；被终止的意图标记为 stopped，不再自动重领。先用 get_worker_output 看看它在干嘛再决定。",
-		obj(map[string]any{"intent_id": idp("要终止的意图 id（= work 句柄）")}, "intent_id"),
+	return t.writeExpTool("kill_work", "Termina una intención (work) en ejecución. Sirve para detener exploraciones desviadas o sin sentido; la intención terminada se marca como stopped y no se vuelve a tomar automáticamente. Antes de decidir, mira qué está haciendo con get_worker_output.",
+		obj(map[string]any{"intent_id": idp("id de la intención por terminar (= identificador del work)")}, "intent_id"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.killWork == nil {
-				return actool.Errorf("kill_work 当前不可用"), nil
+				return actool.Errorf("kill_work no está disponible en este momento"), nil
 			}
 			var a struct {
 				IntentID json.RawMessage `json:"intent_id"`
@@ -1686,32 +1716,32 @@ func (t *ToolSet) killWorkTool() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.IntentID)
 			if id <= 0 {
-				return actool.Errorf("intent_id 必填"), nil
+				return actool.Errorf("intent_id es obligatorio"), nil
 			}
 			node, err := t.ts.GetNode(id)
 			if err != nil || node == nil || node.Kind != db.KindIntent {
-				return actool.Errorf("intent_id 必须是本任务的意图（关联任务意图只读）"), nil
+				return actool.Errorf("intent_id debe ser una intención de esta tarea (las intenciones de tareas vinculadas son de solo lectura)"), nil
 			}
 			if err := t.killWork(id); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			return actool.Text(fmt.Sprintf("已向意图 %d 的 work 发送终止信号", id)), nil
+			return actool.Text(fmt.Sprintf("Se envió la señal de terminación al work de la intención %d", id)), nil
 		})
 }
 
-// steerWorkTool lets the planner inject a mid-run course-correction into a running
-// work WITHOUT killing it: the message reaches the worker before its next tool call,
-// which re-plans its next step (already-gathered context is kept). For in-intent
-// nudges ("停做 X、聚焦 Y"); if the whole direction is wrong use kill_work + a new intent.
+// steerWorkTool permite al planner inyectar una corrección de rumbo en un work en ejecución SIN terminarlo:
+// el mensaje le llega al worker antes de su próxima llamada a herramienta y este replanifica su siguiente
+// paso (se conserva el contexto ya reunido). Sirve para ajustes dentro de la misma intención («deja de hacer
+// X, concéntrate en Y»); si toda la dirección está mal, se usa kill_work + una intención nueva.
 func (t *ToolSet) steerWorkTool() actool.CoreTool {
-	return t.writeExpTool("steer_work", "给一条正在运行的意图(work)实时注入纠偏指令，不打断它、不丢已有进展：worker 会在下一步动作前收到你的指令并据此调整。用于'别再走 X、聚焦 Y'这类【意图内】纠偏；若方向整个错了应改用 kill_work 再下新意图。建议先用 get_worker_output 看它在干嘛。",
+	return t.writeExpTool("steer_work", "Inyecta en vivo una corrección en una intención (work) en ejecución, sin interrumpirla ni perder el avance: el worker recibe tu indicación antes de la siguiente acción y se ajusta. Sirve para correcciones [dentro de la intención] como 'no sigas por X, enfócate en Y'; si todo el rumbo es erróneo, usa kill_work y crea otra intención. Conviene mirar antes qué está haciendo con get_worker_output.",
 		obj(map[string]any{
-			"intent_id": idp("要纠偏的意图 id（= work 句柄）"),
-			"message":   str("给 worker 的纠偏指令，明确让它停止什么、转向什么"),
+			"intent_id": idp("id de la intención por corregir (= identificador del work)"),
+			"message":   str("Corrección para el worker: indica con claridad qué debe dejar de hacer y hacia dónde ir"),
 		}, "intent_id", "message"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.steerWork == nil {
-				return actool.Errorf("steer_work 当前不可用"), nil
+				return actool.Errorf("steer_work no está disponible en este momento"), nil
 			}
 			var a struct {
 				IntentID json.RawMessage `json:"intent_id"`
@@ -1720,26 +1750,26 @@ func (t *ToolSet) steerWorkTool() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.IntentID)
 			if id <= 0 {
-				return actool.Errorf("intent_id 必填"), nil
+				return actool.Errorf("intent_id es obligatorio"), nil
 			}
 			node, err := t.ts.GetNode(id)
 			if err != nil || node == nil || node.Kind != db.KindIntent {
-				return actool.Errorf("intent_id 必须是本任务的意图（关联任务意图只读）"), nil
+				return actool.Errorf("intent_id debe ser una intención de esta tarea (las intenciones de tareas vinculadas son de solo lectura)"), nil
 			}
 			if strings.TrimSpace(a.Message) == "" {
-				return actool.Errorf("message 必填"), nil
+				return actool.Errorf("message es obligatorio"), nil
 			}
 			if err := t.steerWork(id, a.Message); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			return actool.Text(fmt.Sprintf("已向意图 %d 的 work 注入纠偏指令（下一步生效）", id)), nil
+			return actool.Text(fmt.Sprintf("Se inyectó la corrección en el work de la intención %d (se aplica en el siguiente paso)", id)), nil
 		})
 }
 
-// getWorkerOutput returns a work's final (or截至中止时的) conclusion text by intent id.
+// getWorkerOutput devuelve, por id de intención, el texto de la conclusión final de un work (o la que había al interrumpirse).
 func (t *ToolSet) getWorkerOutput() actool.CoreTool {
-	return t.readExpTool("get_worker_output", "取本任务或直接关联任务某条意图(work)的最终输出结论。关联任务结果带 source_task_id/inherited=true 且只读。正常结束返回其总结；被终止(stopped)/异常的 work 返回其截至中止时的最后输出。",
-		obj(map[string]any{"intent_id": idp("意图 id（= work 句柄）")}, "intent_id"),
+	return t.readExpTool("get_worker_output", "Obtiene la conclusión final de una intención (work) de esta tarea o de una vinculada directamente. Los resultados de tareas vinculadas llevan source_task_id/inherited=true y son de solo lectura. Si terminó normalmente, devuelve su resumen; si se detuvo (stopped) o falló, devuelve la última salida hasta ese momento.",
+		obj(map[string]any{"intent_id": idp("id de la intención (= identificador del work)")}, "intent_id"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				IntentID json.RawMessage `json:"intent_id"`
@@ -1747,14 +1777,14 @@ func (t *ToolSet) getWorkerOutput() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.IntentID)
 			if id <= 0 {
-				return actool.Errorf("intent_id 必填"), nil
+				return actool.Errorf("intent_id es obligatorio"), nil
 			}
 			intentNode, err := t.ts.GetNodeWithSources(id)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
 			if intentNode == nil || intentNode.Kind != db.KindIntent {
-				return actool.Errorf("intent_id 不属于本任务或其直接关联任务"), nil
+				return actool.Errorf("intent_id no pertenece a esta tarea ni a las vinculadas directamente"), nil
 			}
 			acts, _, err := t.ts.ActivityListWithSources(id, 0, 1000)
 			if err != nil {
@@ -1777,10 +1807,10 @@ func (t *ToolSet) getWorkerOutput() actool.CoreTool {
 			if pick == nil {
 				if intentNode.Inherited {
 					return jsonResult(inheritedMap(map[string]any{
-						"intent_id": id, "final_text": "（该 work 尚无任何输出）",
+						"intent_id": id, "final_text": "(este work todavía no tiene ninguna salida)",
 					}, intentNode.SourceTaskID))
 				}
-				return actool.Text("（该 work 尚无任何输出）"), nil
+				return actool.Text("(este work todavía no tiene ninguna salida)"), nil
 			}
 			detail, _ := t.ts.ActivityDetailWithSources(pick.ID)
 			if detail == "" {
@@ -1797,9 +1827,10 @@ func (t *ToolSet) getWorkerOutput() actool.CoreTool {
 		})
 }
 
-// traceSteps renders summary-only trace rows, re-truncating each summary to 100
-// chars — the stored summary is capped at 200 for the UI transcript; the trace
-// tools want it tighter since a whole work's step list is many rows.
+// traceSteps genera filas de traza solo con resúmenes y vuelve a truncar cada uno a 100
+// caracteres: el resumen guardado tiene un tope de 200 para la transcripción de la interfaz, pero
+// las herramientas de traza lo necesitan más corto porque la lista de pasos de un work completo tiene
+// muchas filas.
 func traceSteps(acts []db.Activity) []map[string]any {
 	steps := make([]map[string]any, 0, len(acts))
 	for i := range acts {
@@ -1815,21 +1846,21 @@ func traceSteps(acts []db.Activity) []map[string]any {
 	return steps
 }
 
-// getWorkerTrace exposes a work's execution PROCESS (not just its final output):
-// list step summaries, keyword-search within one work, or pull full detail of a
-// few specific steps. Thinking steps are excluded everywhere.
+// getWorkerTrace expone el PROCESO de ejecución de un work (no solo su salida final):
+// lista resúmenes de los pasos, busca por palabra clave dentro de un work o trae el detalle
+// completo de unos pocos pasos concretos. Los pasos de thinking se excluyen en todos los casos.
 func (t *ToolSet) getWorkerTrace() actool.CoreTool {
 	return t.readExpTool("get_worker_trace",
-		"查看某条意图(work)的【执行过程】（区别于 get_worker_output 只给最终结论）。三种用法：\n"+
-			"① 只传 intent_id → 返回该 work 每一步的摘要流（summary≤100字，含 step_id；只是动作轮廓，不含完整输出）；\n"+
-			"② intent_id + q → 只返回命中关键字的步骤摘要（在摘要和完整输出里都搜；仍只给 summary，要看内容用③）；\n"+
-			"③ intent_id + step_ids → 返回这些步骤的完整内容(detail)；一次最多取 5 个，超出只返回前 5 个并在 notice/omitted_step_ids 里告知未取的。\n"+
-			"典型流程：先①/②定位可疑步骤的 step_id，再用③取其完整输出。不含思考(thinking)步骤。支持直接关联任务的历史 trace；其结果带 source_task_id/inherited=true 且只读。",
+		"Muestra el [proceso de ejecución] de una intención (work) (a diferencia de get_worker_output, que solo da la conclusión final). Tres usos:\n"+
+			"① solo intent_id → devuelve la secuencia de resúmenes de cada paso del work (summary de ≤100 caracteres, con step_id; es un esquema de las acciones, sin la salida completa);\n"+
+			"② intent_id + q → devuelve solo los resúmenes de los pasos que contienen la palabra clave (busca en el resumen y en la salida completa; sigue dando solo summary, para ver el contenido usa ③);\n"+
+			"③ intent_id + step_ids → devuelve el contenido completo (detail) de esos pasos; máximo 5 por llamada: si envías más, devuelve los 5 primeros e informa del resto en notice/omitted_step_ids.\n"+
+			"Uso típico: localiza con ①/② el step_id que te interesa y después obtén su salida completa con ③. No incluye los pasos de razonamiento (thinking). Admite el trace histórico de tareas vinculadas directamente; sus resultados llevan source_task_id/inherited=true y son de solo lectura.",
 		obj(map[string]any{
-			"intent_id": idp("意图 id（= work 句柄）"),
-			"q":         str("关键字：只返回摘要/完整输出命中它的步骤（可选；与 step_ids 互斥）"),
-			"step_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "要取完整内容的 step_id（来自①/②返回；一次最多取 5 个，多传只返回前 5 个，其余在 omitted_step_ids 里列出）"},
-			"limit":     intp("摘要流/检索的返回上限（可选）"),
+			"intent_id": idp("id de la intención (= identificador del work)"),
+			"q":         str("Palabra clave: devuelve solo los pasos cuyo resumen o salida completa la contienen (opcional; incompatible con step_ids)"),
+			"step_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "step_id cuyo contenido completo quieres (los devuelven ①/②; máximo 5 por llamada: si envías más, devuelve los 5 primeros y lista el resto en omitted_step_ids)"},
+			"limit":     intp("Límite de resultados para la secuencia de resúmenes o la búsqueda (opcional)"),
 		}, "intent_id"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -1841,22 +1872,22 @@ func (t *ToolSet) getWorkerTrace() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			id := pid(a.IntentID)
 			if id <= 0 {
-				return actool.Errorf("intent_id 必填"), nil
+				return actool.Errorf("intent_id es obligatorio"), nil
 			}
 			intentNode, nodeErr := t.ts.GetNodeWithSources(id)
 			if nodeErr != nil {
 				return actool.Errorf(nodeErr.Error()), nil
 			}
 			if intentNode == nil || intentNode.Kind != db.KindIntent {
-				return actool.Errorf("intent_id 不属于本任务或其直接关联任务"), nil
+				return actool.Errorf("intent_id no pertenece a esta tarea ni a las vinculadas directamente"), nil
 			}
-			// ③ detail drill-down by step ids, thinking excluded by the store.
+			// ③ detalle por ids de pasos; el store ya excluye los de thinking.
 			if len(a.StepIDs) > 0 {
-				// Dedup + drop invalid ids first so garbage/duplicates don't eat into
-				// the per-call cap. detail is returned in full (untruncated), so the
-				// cap bounds one tool result; over the cap we serve the first N and
-				// tell the model exactly which ids were deferred, instead of erroring
-				// and forcing it to re-plan the call.
+				// Primero quita duplicados e ids no válidos para que la basura o las repeticiones no consuman
+				// el tope por llamada. detail se devuelve completo (sin truncar), así que el
+				// tope acota el resultado de una herramienta; si se supera, se entregan los primeros N y
+				// se le dice al modelo exactamente qué ids quedaron pendientes, en lugar de devolver un error
+				// y obligarlo a replanificar la llamada.
 				const maxStepIDs = 5
 				var ids []int64
 				seen := make(map[int64]bool)
@@ -1892,12 +1923,12 @@ func (t *ToolSet) getWorkerTrace() actool.CoreTool {
 				}
 				result := map[string]any{"intent_id": id, "steps": steps, "returned_step_ids": ids}
 				if len(omitted) > 0 {
-					// returned_step_ids/omitted_step_ids let the model decide programmatically
-					// whether another call is worth it; the notice states the same in prose.
+					// returned_step_ids/omitted_step_ids permiten que el modelo decida de forma programática
+					// si vale la pena otra llamada; el aviso dice lo mismo en prosa.
 					result["omitted_step_ids"] = omitted
 					result["notice"] = fmt.Sprintf(
-						"每次最多取 %d 个步骤的完整内容，本次已返回前 %d 个（%v），未取的 %d 个为 %v。"+
-							"若这些内容已足够定位，则无需再取剩余步骤；确需继续时，用这些 step_id 再调一次。",
+						"Se puede obtener el contenido completo de %d pasos como máximo por llamada; se devolvieron los %d primeros (%v) y quedaron %d sin obtener: %v. "+
+							"Si con esto ya puedes ubicar lo que buscas, no hace falta pedir los demás; si de verdad necesitas seguir, vuelve a llamar con estos step_id.",
 						maxStepIDs, len(ids), ids, len(omitted), omitted)
 				}
 				if intentNode.Inherited {
@@ -1905,7 +1936,7 @@ func (t *ToolSet) getWorkerTrace() actool.CoreTool {
 				}
 				return jsonResult(result)
 			}
-			// ①/② summary stream, optionally keyword-filtered; 100-char summaries.
+			// ①/② flujo de resúmenes, con filtro opcional por palabra clave; resúmenes de 100 caracteres.
 			var acts []db.Activity
 			var err error
 			if strings.TrimSpace(a.Q) != "" {
@@ -1924,17 +1955,17 @@ func (t *ToolSet) getWorkerTrace() actool.CoreTool {
 		})
 }
 
-// searchAllWorkerTraces keyword-searches EVERY work's process in this task — for
-// finding what a worker saw but never wrote back as a fact. Returns only matching
-// summaries (≤100 chars), each tagged with its intent_id for follow-up drill-down.
+// searchAllWorkerTraces busca por palabra clave en el proceso de TODOS los works de esta tarea, para
+// encontrar lo que un worker vio pero nunca registró como hecho. Devuelve solo los resúmenes
+// coincidentes (≤100 caracteres), cada uno etiquetado con su intent_id para profundizar después.
 func (t *ToolSet) searchAllWorkerTraces() actool.CoreTool {
 	return t.readExpTool("search_all_worker_traces",
-		"【通常不推荐使用，因为系统中已经给了大部分信息了】在【本任务其他 work 的执行过程】里按关键字(q)检索——用于找回某个 worker 见过、却没写进 fact 的东西（某路径/token/报错等）。"+
-			"已自动排除你自己这条意图的步骤（那些本就在你上下文里）。"+
-			"只返回命中步骤的摘要(summary≤100字)，每条带 intent_id；据此再用 get_worker_trace(intent_id, step_ids=[...]) 取完整内容。",
+		"[Normalmente no se recomienda, porque el sistema ya te da la mayor parte de la información] Busca por palabra clave (q) en el [proceso de ejecución de otros work de esta tarea]; sirve para recuperar algo que un worker vio pero no escribió en un fact (una ruta, un token, un error, etc.). "+
+			"Excluye automáticamente los pasos de tu propia intención (ya están en tu contexto). "+
+			"Devuelve solo los resúmenes (summary de ≤100 caracteres) de los pasos que coinciden, cada uno con su intent_id; con eso obtén el contenido completo con get_worker_trace(intent_id, step_ids=[...]).",
 		obj(map[string]any{
-			"q":     str("关键字（在所有 work 步骤的摘要+完整输出里搜）"),
-			"limit": intp("返回上限，默认 100（可选）"),
+			"q":     str("Palabra clave (se busca en el resumen + la salida completa de los pasos de todos los work)"),
+			"limit": intp("Límite de resultados, 100 por defecto (opcional)"),
 		}, "q"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -1943,9 +1974,9 @@ func (t *ToolSet) searchAllWorkerTraces() actool.CoreTool {
 			}
 			_ = json.Unmarshal(in, &a)
 			if strings.TrimSpace(a.Q) == "" {
-				return actool.Errorf("q 必填"), nil
+				return actool.Errorf("q es obligatorio"), nil
 			}
-			// 排除调用者自身这条意图的步骤（worker 的自有 trace 已在其上下文里）。
+			// Excluye los pasos de la propia intención de quien llama (la traza propia del worker ya está en su contexto).
 			acts, err := t.ts.ActivityTraceSearchAllWithSources(t.ownerNode, a.Q, a.Limit)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
@@ -1970,20 +2001,19 @@ func (t *ToolSet) searchAllWorkerTraces() actool.CoreTool {
 		})
 }
 
-// listWorkerTraces gives a worker (which has no graph_overview and can't see the
-// intent graph) a lightweight index of the works in this task — intent_id +
-// one-line summary + state — so it can DISCOVER which works to inspect via
-// get_worker_trace. Without this a worker only knows intent_ids that come back
-// from search_all_worker_traces hits. Excludes still-open intents (not yet run →
-// no process to inspect).
+// listWorkerTraces le da a un worker (que no tiene graph_overview y no puede ver el grafo de
+// intenciones) un índice ligero de los works de esta tarea (intent_id + resumen de una línea +
+// state) para que pueda DESCUBRIR qué works inspeccionar con get_worker_trace. Sin esto, un worker
+// solo conoce los intent_ids que aparecen en las coincidencias de search_all_worker_traces. Excluye
+// las intenciones que siguen open (aún no se ejecutaron → no hay proceso que inspeccionar).
 func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 	return t.readExpTool("list_worker_traces",
-		"【通常不推荐使用，因为系统中已经给了大部分信息了】列出本任务里【已跑过的 work（意图）】索引：intent_id + 一句话方向(summary) + 状态。"+
-			"你(worker)看不到探索图，用它来发现有哪些 work 值得翻看——再用 get_worker_trace(intent_id) 看其步骤、get_worker_trace(intent_id, step_ids=[...]) 取详情。"+
-			"只列已执行的(running/done/exhausted/blocked/stopped)，不含还没跑的 open。注意：你的任务边界仍是你领到的那条意图，看别的 work 只为复用观察/避免重复劳动。",
+		"[Normalmente no se recomienda, porque el sistema ya te da la mayor parte de la información] Lista el índice de los [work (intenciones) ya ejecutados] en esta tarea: intent_id + rumbo en una frase (summary) + estado. "+
+			"Tú (worker) no ves el grafo de exploración; úsala para saber qué work vale la pena revisar y después mira sus pasos con get_worker_trace(intent_id) y el detalle con get_worker_trace(intent_id, step_ids=[...]). "+
+			"Solo lista los ejecutados (running/done/exhausted/blocked/stopped), no los open que todavía no corrieron. Atención: el límite de tu trabajo sigue siendo la intención que tomaste; mirar otros work solo sirve para reutilizar observaciones y no repetir trabajo.",
 		obj(map[string]any{
-			"q":     str("按 summary 关键字过滤（可选）"),
-			"limit": intp("返回上限，默认 50（可选）"),
+			"q":     str("Filtra por palabra clave del summary (opcional)"),
+			"limit": intp("Límite de resultados, 50 por defecto (opcional)"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -2006,7 +2036,7 @@ func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 					continue
 				}
 				switch n.State {
-				case "running", "done", "exhausted", "blocked", "stopped": // has run → has a process
+				case "running", "done", "exhausted", "blocked", "stopped": // ya se ejecutó → tiene proceso
 				default:
 					continue
 				}
@@ -2029,26 +2059,32 @@ func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 		})
 }
 
-// PlannerTools is the read + intent-generation + goal-judgement tool set.
+// PlannerTools es el conjunto de herramientas de lectura + generación de intenciones + evaluación de objetivos.
 func (t *ToolSet) PlannerTools() []actool.CoreTool {
 	return []actool.CoreTool{
 		t.graphOverview(), t.listFindings(), t.listFacts(), t.nodeDetail(),
-		// cold-digest §6.1: restore folded cold nodes (digest body → members → detail).
+		// cold-digest §6.1: restaura nodos fríos plegados (cuerpo del resumen → miembros → detalle).
 		t.expandDigest(),
 		t.getWorkerOutput(), t.getWorkerTrace(), t.searchAllWorkerTraces(), t.listGoals(), t.addIntent(), t.proveGoal(), t.goalMet(),
 		t.killWorkTool(), t.steerWorkTool(),
-		// report_finding：规划态势研判时若自身已确证漏洞，可直接登记（与 worker 同工具）。
+		// report_finding: si al evaluar la situación el propio planner ya confirmó una vulnerabilidad, puede
+		// registrarla directamente (misma herramienta que el worker).
 		t.addFinding(),
-		// list_companies：查看企业列表 + scope + 资产数（拿 company_id / 理解归属范围）。
+		// list_companies: muestra la lista de empresas + scope + número de activos (para obtener company_id / entender
+		// el alcance de pertenencia).
 		t.listCompanies(),
-		// list_assets：规划时按 DSL 检索全资产库（配合 list_untested_assets 的"范围内未测"视角，
-		// 补上"按域名/指纹/端口/状态码等条件在整库里查"的能力）。
+		// list_assets: al planificar, busca por DSL en todo el inventario de activos (complementa la perspectiva de
+		// «no probados dentro del alcance» de list_untested_assets con la capacidad de «buscar en todo el inventario
+		// por condiciones como dominio/huella/puerto/código de estado»).
 		t.listAssets(),
-		// add_company_scope：规划时可把域名/IP/CIDR/ICP/关键词纳入某公司的资产范围（自动认领命中资产）。
+		// add_company_scope: al planificar, permite incluir dominio/IP/CIDR/ICP/palabra clave en el alcance de activos
+		// de una empresa (reclama automáticamente los activos que coincidan).
 		t.addCompanyScope(),
-		// add_task_scope：主动把整根域/整公司/某子域/IP 纳入本任务测试范围(覆盖度分母)。
+		// add_task_scope: incluye de forma activa un dominio raíz completo/una empresa completa/un subdominio/una IP
+		// en el alcance de prueba de esta tarea (denominador de la cobertura).
 		t.addTaskScope(),
-		// list_untested_assets：按需查本任务范围内未测资产(类型+分页)，自行决定补测。
+		// list_untested_assets: consulta según se necesite los activos sin probar dentro del alcance de esta tarea
+		// (tipo + paginación) y decide por su cuenta qué pruebas agregar.
 		t.listUntestedAssets(),
 	}
 }

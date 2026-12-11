@@ -12,10 +12,10 @@ import (
 
 const FindingRetestAgentKey = "retester"
 
-var ErrRetestNotRunning = errors.New("本次复测已结束或尚未开始，请从漏洞详情发起新的复测")
+var ErrRetestNotRunning = errors.New("Esta revalidación ya terminó o todavía no empezó; inicia otra desde el detalle de la vulnerabilidad")
 
-// FindingRetest is an immutable historical test once its conversation turn ends.
-// Snapshot is only loaded for the agent, never sent with the history list.
+// FindingRetest es una prueba histórica inmutable una vez que termina su turno de conversación.
+// Snapshot solo se carga para el agente; nunca se envía con la lista del historial.
 type FindingRetest struct {
 	ID             int64           `json:"id"`
 	FindingID      int64           `json:"finding_id"`
@@ -34,8 +34,9 @@ type FindingRetest struct {
 
 const retestCols = `id, finding_id, conversation_id, status, verdict, notes, summary, evidence, error, created_at, started_at, finished_at`
 
-// ActiveFindingRetest is the small status payload polled by the findings list.
-// Finding IDs use the same string representation as the findings API.
+// ActiveFindingRetest es la pequeña carga de estado que la lista de hallazgos consulta
+// periódicamente.
+// Los ID de hallazgo usan la misma representación como cadena que la API de hallazgos.
 type ActiveFindingRetest struct {
 	ID             int64  `json:"id"`
 	FindingID      int64  `json:"finding_id,string"`
@@ -71,9 +72,10 @@ func scanRetest(row interface{ Scan(...any) error }) (*FindingRetest, error) {
 	return r, err
 }
 
-// CreateFindingRetest atomically snapshots the source, creates its conversation
-// and persists the first message. A finding row lock deduplicates simultaneous
-// clicks across clients; an existing active run is returned without dispatching.
+// CreateFindingRetest toma la instantánea del origen, crea su conversación y persiste el primer
+// mensaje, todo de forma atómica. Un bloqueo de la fila del hallazgo evita duplicados por clics
+// simultáneos desde distintos clientes; si ya existe una ejecución activa, se devuelve sin
+// despachar nada.
 func (d *DB) CreateFindingRetest(ctx context.Context, findingID int64, notes string) (*FindingRetest, *Conversation, bool, error) {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
@@ -82,7 +84,7 @@ func (d *DB) CreateFindingRetest(ctx context.Context, findingID int64, notes str
 	defer tx.Rollback()
 	var title string
 	var snapshot []byte
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(f.name,''), NULLIF(f.vulnclass,''), '未分类'),
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(f.name,''), NULLIF(f.vulnclass,''), 'Sin categoría'),
 	jsonb_build_object('finding', to_jsonb(f),
 	 'assets', COALESCE((SELECT jsonb_agg(to_jsonb(a)) FROM assets a WHERE f.asset_ids @> to_jsonb(ARRAY[a.id])), '[]'::jsonb),
 	 'constraints', COALESCE((SELECT jsonb_agg(to_jsonb(c)) FROM task_constraints c JOIN tasks t ON t.exploration_id=c.exploration_id WHERE t.id=f.task_id), '[]'::jsonb))
@@ -97,12 +99,12 @@ func (d *DB) CreateFindingRetest(ctx context.Context, findingID int64, notes str
 	if r != nil {
 		return r, nil, false, nil
 	}
-	// Keep the title within the same limit as ordinary conversations.
+	// Mantiene el título dentro del mismo límite que las conversaciones comunes.
 	if runes := []rune(title); len(runes) > 100 {
 		title = string(runes[:100])
 	}
 	c, err := scanConv(tx.QueryRowContext(ctx, `INSERT INTO conversations(agent_key,title) VALUES ($1,$2) RETURNING `+convCols,
-		FindingRetestAgentKey, fmt.Sprintf("复测 #%d · %s", findingID, title)))
+		FindingRetestAgentKey, fmt.Sprintf("Revalidación #%d · %s", findingID, title)))
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -113,7 +115,7 @@ func (d *DB) CreateFindingRetest(ctx context.Context, findingID int64, notes str
 	}
 	msg := r.InitialMessage()
 	_, err = tx.ExecContext(ctx, `INSERT INTO conversation_activities(conversation_id,worker,kind,summary,detail) VALUES ($1,$2,'user',$3,$4)`,
-		c.ID, FindingRetestAgentKey, fmt.Sprintf("请复测漏洞 #%d", findingID), msg)
+		c.ID, FindingRetestAgentKey, fmt.Sprintf("Revalida la vulnerabilidad #%d", findingID), msg)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -124,9 +126,9 @@ func (d *DB) CreateFindingRetest(ctx context.Context, findingID int64, notes str
 }
 
 func (r *FindingRetest) InitialMessage() string {
-	msg := fmt.Sprintf("请复测漏洞 #%d。先调用 get_finding_retest_context 读取本会话关联的原始证据与约束，再执行针对性验证，最后调用 record_finding_retest_result 保存结论。", r.FindingID)
+	msg := fmt.Sprintf("Revalida la vulnerabilidad #%d. Primero llama a get_finding_retest_context para leer la evidencia original y las restricciones asociadas a esta conversación, después haz una verificación dirigida y por último llama a record_finding_retest_result para guardar la conclusión.", r.FindingID)
 	if r.Notes != "" {
-		msg += "\n\n本次复测补充说明：\n" + r.Notes
+		msg += "\n\nIndicaciones adicionales de esta revalidación:\n" + r.Notes
 	}
 	return msg
 }
@@ -157,12 +159,12 @@ func (d *DB) FindingRetestForConversation(ctx context.Context, conversationID in
 	return r, err
 }
 
-// FailPendingRetestForConversation seals a conversation's unfinished retest when
-// the runner could not even load it — the retest ID is unknown on that path, so
-// the conversation ID is the only handle. Without it a transient read error
-// leaves the row 'pending' forever: the findings list keeps showing 复测中 and
-// every later 发起复测 is deduped against a run that is not happening, with only
-// a process restart (RecoverFindingRetests) able to clear it.
+// FailPendingRetestForConversation cierra la revalidación sin terminar de una conversación cuando
+// el ejecutor ni siquiera pudo cargarla: en esa ruta se desconoce el ID de la revalidación, así que
+// el ID de la conversación es la única referencia. Sin esto, un error de lectura transitorio deja
+// la fila en 'pending' para siempre: la lista de hallazgos sigue mostrando «Revalidando» y cada
+// «Iniciar revalidación» posterior se descarta como duplicado de una ejecución que no está
+// ocurriendo, y solo un reinicio del proceso (RecoverFindingRetests) puede limpiarlo.
 func (d *DB) FailPendingRetestForConversation(conversationID int64, reason string) error {
 	_, err := d.Exec(`UPDATE finding_retests SET status='failed', error=$2, finished_at=now()
 		WHERE conversation_id=$1 AND status IN ('pending','running')`, conversationID, reason)
@@ -178,18 +180,18 @@ func (d *DB) StartFindingRetest(ctx context.Context, id int64) (bool, error) {
 	return n == 1, err
 }
 
-// RecordFindingRetestResult never accepts a finding ID: ownership comes from the
-// runtime conversation. Identical retries are safe; a second verdict is refused.
+// RecordFindingRetestResult nunca acepta un ID de hallazgo: la pertenencia proviene de la
+// conversación en ejecución. Los reintentos idénticos son seguros; un segundo veredicto se rechaza.
 func (d *DB) RecordFindingRetestResult(ctx context.Context, conversationID int64, verdict, summary, evidence string) error {
 	if verdict != "reproduced" && verdict != "fixed" && verdict != "inconclusive" {
-		return errors.New("verdict 必须为 reproduced / fixed / inconclusive")
+		return errors.New("verdict debe ser reproduced / fixed / inconclusive")
 	}
 	summary, evidence = strings.TrimSpace(summary), strings.TrimSpace(evidence)
 	if summary == "" || evidence == "" {
-		return errors.New("summary 与 evidence 不能为空；无法确认时说明实际检查及阻塞原因")
+		return errors.New("summary y evidence no pueden estar vacíos; si no se puede confirmar, explica lo revisado y el motivo del bloqueo")
 	}
 	if len(summary) > 16000 || len(evidence) > 128000 {
-		return errors.New("复测结论过长（summary ≤ 16KB，evidence ≤ 128KB）")
+		return errors.New("La conclusión de la revalidación es demasiado larga (summary ≤ 16KB, evidence ≤ 128KB)")
 	}
 	res, err := d.ExecContext(ctx, `UPDATE finding_retests SET verdict=$2,summary=$3,evidence=$4
 	WHERE conversation_id=$1 AND status='running' AND (verdict='' OR (verdict=$2 AND summary=$3 AND evidence=$4))`, conversationID, verdict, summary, evidence)
@@ -204,9 +206,10 @@ func (d *DB) RecordFindingRetestResult(ctx context.Context, conversationID int64
 	return nil
 }
 
-// FinishFindingRetest seals the result. Cancellation/failure takes precedence
-// over a staged verdict so an interrupted test cannot appear successfully fixed.
-// Only a newly completed fixed verdict updates triage, in the same transaction.
+// FinishFindingRetest sella el resultado. La cancelación o el fallo tienen prioridad sobre un
+// veredicto provisional, de modo que una prueba interrumpida no pueda aparecer como corregida con
+// éxito.
+// Solo un veredicto fixed recién completado actualiza el triaje, en la misma transacción.
 func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 	if status != "completed" && status != "failed" && status != "stopped" {
 		return errors.New("invalid terminal retest status")
@@ -216,11 +219,12 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 		return err
 	}
 	defer tx.Rollback()
-	// Lock the finding before the retest, matching creation and cascading deletion.
+	// Bloquea el hallazgo antes que la revalidación, en el mismo orden que la creación y la eliminación
+	// en cascada.
 	var findingID int64
 	err = tx.QueryRow(`SELECT f.id FROM findings f WHERE f.id=(SELECT finding_id FROM finding_retests WHERE id=$1) FOR UPDATE OF f`, id).Scan(&findingID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil // Finding/retest already deleted.
+		return nil // El hallazgo o la revalidación ya se eliminó.
 	}
 	if err != nil {
 		return err
@@ -228,24 +232,27 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 	var finalStatus, verdict string
 	err = tx.QueryRow(`UPDATE finding_retests SET
 	status=CASE WHEN $2='completed' AND verdict='' THEN 'failed' ELSE $2 END,
-	error=CASE WHEN $2='completed' AND verdict='' THEN 'Agent 未保存复测结论，请查看会话后重新复测' ELSE $3 END,
+	error=CASE WHEN $2='completed' AND verdict='' THEN 'El agente no guardó la conclusión; revisa la conversación y vuelve a revalidar' ELSE $3 END,
 	finished_at=now() WHERE id=$1 AND status IN ('pending','running') RETURNING status,verdict`, id, status, reason).Scan(&finalStatus, &verdict)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil // A replay must not overwrite a later manual triage decision.
+		return nil // Una repetición no debe sobrescribir una decisión manual de triaje posterior.
 	}
 	if err != nil {
 		return err
 	}
 	if finalStatus == "completed" && verdict == "fixed" {
-		// 走带通知的版本，与人工在详情页改状态共用同一套语义。
+		// Usa la versión con notificación y comparte la misma semántica que el cambio manual de estado en
+		// la página de detalle.
 		//
-		// 此前这里是裸的 UPDATE：复测判「已修复」时状态确实变了，但配了
-		// on_status_change 的渠道完全收不到推送——状态在界面上悄悄变了，
-		// 运维要打开平台才知道。状态更新与推送事件必须一起落库，
-		// SetFindingStatusTx 内部处理了「状态没变就不登记」等细节。
-		// 用 context.Background()：本函数整条都是无 ctx 的旧风格（d.Begin()/
-		// tx.QueryRow/tx.Exec），没有可传递的取消信号，硬加一个 ctx 参数会
-		// 牵动 server 侧调用点与多处测试，超出本次改动的范围。
+		// Antes aquí había un UPDATE directo: cuando la revalidación concluía «Corregida», el estado sí
+		// cambiaba, pero los canales con on_status_change configurado no recibían ningún aviso: el estado
+		// cambiaba en silencio en la interfaz y operaciones solo se enteraba al abrir la plataforma. La
+		// actualización del estado y el evento de notificación deben persistirse juntos; SetFindingStatusTx
+		// maneja internamente detalles como «si el estado no cambió, no se registra».
+		// Se usa context.Background() porque toda esta función sigue el estilo antiguo sin ctx
+		// (d.Begin()/tx.QueryRow/tx.Exec) y no hay ninguna señal de cancelación que propagar; agregar a la
+		// fuerza un parámetro ctx afectaría los puntos de llamada en server y varias pruebas, lo que excede
+		// el alcance de este cambio.
 		if _, _, _, _, err := SetFindingStatusTx(context.Background(), tx, findingID, FindingFixed); err != nil {
 			return err
 		}
@@ -254,6 +261,6 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 }
 
 func (d *DB) RecoverFindingRetests() error {
-	_, err := d.Exec(`UPDATE finding_retests SET status='stopped', error='服务重启，复测已中断，请重新发起', finished_at=now() WHERE status IN ('pending','running')`)
+	_, err := d.Exec(`UPDATE finding_retests SET status='stopped', error='El servicio se reinició y la revalidación se interrumpió; iníciala de nuevo', finished_at=now() WHERE status IN ('pending','running')`)
 	return err
 }

@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// CommandRecord is a paired tool_use + tool_result from the activity table
-// (any tool, not just Bash). Command holds the raw tool input (JSON).
+// CommandRecord es un par tool_use + tool_result de la tabla de actividad (cualquier herramienta, no
+// solo Bash). Command contiene la entrada original de la herramienta (JSON).
 type CommandRecord struct {
 	ID        int64     `json:"id"`
 	ExpID     int64     `json:"exploration_id"`
@@ -19,9 +19,9 @@ type CommandRecord struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// commandFilter builds the WHERE clause shared by the tool-execution list and
-// its per-tool tally, so the summary always describes exactly the rows the table
-// pages through. Returns the clause, its args, and the next placeholder index.
+// commandFilter construye la cláusula WHERE que comparten la lista de ejecuciones de herramientas y su
+// recuento por herramienta, de modo que el resumen siempre describa exactamente las filas que pagina la
+// tabla. Devuelve la cláusula, sus argumentos y el índice del siguiente marcador de posición.
 func commandFilter(expID *int64, q string) (string, []any, int) {
 	where := `WHERE u.kind = 'tool_use'`
 	args := []any{}
@@ -40,16 +40,16 @@ func commandFilter(expID *int64, q string) (string, []any, int) {
 	return where, args, argN
 }
 
-// ToolStat is one tool's execution tally for the usage summary.
+// ToolStat es el recuento de ejecuciones de una herramienta para el resumen de uso.
 type ToolStat struct {
 	Tool   string `json:"tool"`
 	Total  int    `json:"total"`
 	Errors int    `json:"errors"`
 }
 
-// ToolStats counts executions grouped by tool under the same filters
-// ListCommands takes. Unpaginated on purpose: the tally describes the whole
-// filtered set, not the page currently on screen.
+// ToolStats cuenta las ejecuciones agrupadas por herramienta con los mismos filtros que recibe
+// ListCommands. No se pagina a propósito: el recuento describe todo el conjunto filtrado, no la página
+// que está en pantalla.
 func (d *DB) ToolStats(expID *int64, q string) ([]ToolStat, error) {
 	where, args, _ := commandFilter(expID, q)
 
@@ -77,9 +77,9 @@ ORDER BY total DESC, tool ASC`, args...)
 	return out, rows.Err()
 }
 
-// ListCommands returns tool executions (tool_use + paired tool_result) across all
-// explorations, with optional filtering and pagination. Covers every tool, not
-// just Bash; q matches the tool name or its input.
+// ListCommands devuelve las ejecuciones de herramientas (tool_use + su tool_result correspondiente) de
+// todas las exploraciones, con filtros y paginación opcionales. Cubre todas las herramientas, no solo
+// Bash; q coincide con el nombre de la herramienta o con su entrada.
 func (d *DB) ListCommands(expID *int64, q string, page, size int) ([]CommandRecord, int, error) {
 	if size <= 0 {
 		size = 50
@@ -91,14 +91,14 @@ func (d *DB) ListCommands(expID *int64, q string, page, size int) ([]CommandReco
 
 	where, args, argN := commandFilter(expID, q)
 
-	// count
+	// conteo
 	var total int
 	countQ := `SELECT COUNT(*) FROM activity u ` + where
 	if err := d.QueryRow(countQ, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
-	// data query: join tool_use with its tool_result
+	// consulta de datos: une tool_use con su tool_result
 	dataQ := `
 SELECT u.id, u.exploration_id, COALESCE(u.worker,''), COALESCE(u.tool,''), COALESCE(u.detail,''),
        COALESCE(r.detail,''), COALESCE(r.is_error, false), u.created_at
@@ -126,7 +126,7 @@ LIMIT $` + fmt.Sprintf("%d", argN) + ` OFFSET $` + fmt.Sprintf("%d", argN+1)
 	return out, total, rows.Err()
 }
 
-// LLMRecord is one recorded LLM API call (request + response).
+// LLMRecord es una llamada registrada a la API del LLM (solicitud + respuesta).
 type LLMRecord struct {
 	ID           int64     `json:"id"`
 	Ts           time.Time `json:"ts"`
@@ -144,11 +144,11 @@ type LLMRecord struct {
 	Error        string    `json:"error,omitempty"`
 	RequestBody  string    `json:"request_body,omitempty"`
 	ResponseBody string    `json:"response_body,omitempty"`
-	// RawRequest / RawResponse are the untouched HTTP bodies exchanged with the
-	// provider — the request as buildBody() sent it (full tool schemas included)
-	// and the raw SSE frames. RequestBody/ResponseBody above are the normalized
-	// view, which drops tool schemas and tool_use blocks entirely. Empty for
-	// records written before this was added, or when the call never reached HTTP.
+	// RawRequest / RawResponse son los cuerpos HTTP intactos intercambiados con el proveedor: la solicitud
+	// tal como la envió buildBody() (con los esquemas completos de las herramientas) y los frames SSE sin
+	// procesar. RequestBody/ResponseBody, arriba, son la vista normalizada, que descarta por completo los
+	// esquemas de las herramientas y los bloques tool_use. Están vacíos en los registros escritos antes de
+	// agregar esto o cuando la llamada nunca llegó a HTTP.
 	RawRequest  string `json:"raw_request,omitempty"`
 	RawResponse string `json:"raw_response,omitempty"`
 }
@@ -178,7 +178,7 @@ CREATE INDEX IF NOT EXISTS idx_llm_records_ts ON llm_records(ts);
 CREATE INDEX IF NOT EXISTS idx_llm_records_session ON llm_records(session_id);
 `
 
-// llmRecordsMigrate adds new columns to existing tables.
+// llmRecordsMigrate agrega columnas nuevas a tablas existentes.
 const llmRecordsMigrate = `
 ALTER TABLE llm_records ADD COLUMN IF NOT EXISTS task_id TEXT;
 ALTER TABLE llm_records ADD COLUMN IF NOT EXISTS worker TEXT;
@@ -187,7 +187,7 @@ ALTER TABLE llm_records ADD COLUMN IF NOT EXISTS raw_request TEXT;
 ALTER TABLE llm_records ADD COLUMN IF NOT EXISTS raw_response TEXT;
 `
 
-// EnsureLLMRecordsTable creates the llm_records table if it does not exist.
+// EnsureLLMRecordsTable crea la tabla llm_records si no existe.
 func (d *DB) EnsureLLMRecordsTable() error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -206,7 +206,7 @@ func (d *DB) EnsureLLMRecordsTable() error {
 	return tx.Commit()
 }
 
-// InsertLLMRecord stores one LLM call record.
+// InsertLLMRecord guarda un registro de llamada al LLM.
 func (d *DB) InsertLLMRecord(r *LLMRecord) error {
 	_, err := d.Exec(`
 INSERT INTO llm_records(model, profile_name, session_id, task_id, worker, latency_ms, input_tokens, output_tokens, cache_read, cache_write, status, error, request_body, response_body, raw_request, raw_response)
@@ -218,7 +218,7 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
 	return err
 }
 
-// ListLLMRecords returns paginated LLM records with optional filters.
+// ListLLMRecords devuelve registros del LLM paginados, con filtros opcionales.
 func (d *DB) ListLLMRecords(model, session, task string, page, size int) ([]LLMRecord, int, error) {
 	if size <= 0 {
 		size = 50
@@ -276,9 +276,9 @@ func (d *DB) ListLLMRecords(model, session, task string, page, size int) ([]LLMR
 	return out, total, rows.Err()
 }
 
-// ModelTokenStat is one model's aggregated token usage for a task, summed from the
-// llm_usage metering ledger (see db/llm_usage.go). Calls is the number of LLM calls
-// that hit this model.
+// ModelTokenStat es el uso de tokens agregado de un modelo en una tarea, sumado a partir del libro de
+// medición llm_usage (ver db/llm_usage.go). Calls es el número de llamadas al LLM que llegaron a este
+// modelo.
 type ModelTokenStat struct {
 	Model            string `json:"model"`
 	Calls            int    `json:"calls"`
@@ -288,14 +288,14 @@ type ModelTokenStat struct {
 	CacheWriteTokens int    `json:"cache_write_tokens"`
 }
 
-// LLMTask is one distinct task with its LLM-record count.
+// LLMTask es una tarea distinta con su cantidad de registros del LLM.
 type LLMTask struct {
 	TaskID string `json:"task_id"`
 	Count  int    `json:"count"`
 }
 
-// LLMTasks returns distinct non-empty task_ids with record counts, most recent
-// first — powers the LLM-records page's task picker.
+// LLMTasks devuelve los task_id distintos y no vacíos con su cantidad de registros, del más reciente al
+// más antiguo; alimenta el selector de tareas de la página de registros del LLM.
 func (d *DB) LLMTasks() ([]LLMTask, error) {
 	rows, err := d.Query(`SELECT task_id, COUNT(*) AS n FROM llm_records
 WHERE COALESCE(task_id,'') <> '' GROUP BY task_id ORDER BY MAX(id) DESC`)
@@ -314,8 +314,8 @@ WHERE COALESCE(task_id,'') <> '' GROUP BY task_id ORDER BY MAX(id) DESC`)
 	return out, rows.Err()
 }
 
-// DeleteLLMRecords removes every LLM record for one exact task_id — the same
-// match the page's task picker/filter uses. Returns rows deleted.
+// DeleteLLMRecords elimina todos los registros del LLM de un task_id exacto: la misma coincidencia que
+// usa el selector/filtro de tareas de la página. Devuelve las filas eliminadas.
 func (d *DB) DeleteLLMRecords(task string) (int64, error) {
 	res, err := d.Exec(`DELETE FROM llm_records WHERE COALESCE(task_id,'') = $1`, task)
 	if err != nil {
@@ -324,7 +324,7 @@ func (d *DB) DeleteLLMRecords(task string) (int64, error) {
 	return res.RowsAffected()
 }
 
-// GetLLMRecord returns a single LLM record with full request/response bodies.
+// GetLLMRecord devuelve un registro del LLM con los cuerpos completos de la solicitud y la respuesta.
 func (d *DB) GetLLMRecord(id int64) (*LLMRecord, error) {
 	var r LLMRecord
 	var reqBody, respBody, rawReq, rawResp sql.NullString

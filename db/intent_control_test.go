@@ -111,18 +111,18 @@ func TestCancelIntentPreservesTokenMeteringWithoutDoubleCount(t *testing.T) {
 	fallbackDay := atUTCNoon(4)
 	trailingDay := atUTCNoon(2)
 
-	// Run 1 has an authoritative result; its preceding cumulative frame must not
-	// be counted a second time or move usage to the frame's earlier date.
+	// La ejecución 1 tiene un resultado autoritativo; su trama acumulativa anterior no debe
+	// contarse una segunda vez ni mover el uso a la fecha más temprana de la trama.
 	i, o, r, w := values(100, 100, 100, 100)
 	appendUsage("usage", atUTCNoon(7), i, o, r, w)
 	i, o, r, w = values(10, 11, 12, 13)
 	appendUsage("result", authoritativeDay, i, o, r, w)
-	// Run 2 models a legacy failed result that omitted usage. Its fallback belongs
-	// to the result's date, not the cumulative frame's date.
+	// La ejecución 2 modela un resultado fallido antiguo que omitió el uso. Su valor de respaldo pertenece
+	// a la fecha del resultado, no a la fecha de la trama acumulativa.
 	i, o, r, w = values(20, 21, 22, 23)
 	appendUsage("usage", atUTCNoon(5), i, o, r, w)
 	appendUsage("result", fallbackDay, nil, nil, nil, nil)
-	// Run 3 was interrupted before a terminal result was persisted.
+	// La ejecución 3 se interrumpió antes de que se persistiera un resultado terminal.
 	i, o, r, w = values(30, 31, 32, 33)
 	appendUsage("usage", trailingDay, i, o, r, w)
 

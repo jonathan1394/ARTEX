@@ -23,9 +23,9 @@ func (s *Server) evidenceStore() *evidence.Store {
 	return evidence.New(s.m.pg, s.m.traffic, filepath.Join(s.m.dir, "evidence"))
 }
 
-// Add only new optional properties; preserve edited descriptions, existing
-// properties, agent bindings and disabled flags. The one-time flag also keeps
-// subsequent user unbinding of the evidence reader intact.
+// Agrega solo propiedades nuevas y opcionales; conserva las descripciones editadas, las propiedades
+// existentes, las vinculaciones con agentes y las marcas de deshabilitado. La marca de una sola vez
+// también mantiene intacta una desvinculación posterior del lector de evidencia hecha por el usuario.
 func (s *Server) seedFindingTrafficTools() {
 	const flag = "finding_traffic_tools_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
@@ -52,7 +52,7 @@ func (s *Server) seedFindingTrafficTools() {
 		if err = json.Unmarshal(raw, &obj); err != nil {
 			return
 		}
-		// BuiltinToolSeeds stores Schema as RawMessage; both forms marshal as JSON.
+		// BuiltinToolSeeds guarda Schema como RawMessage; ambas formas se serializan como JSON.
 		var properties map[string]json.RawMessage
 		if err = json.Unmarshal(obj["properties"], &properties); err != nil {
 			return
@@ -104,7 +104,7 @@ func evidenceError(w http.ResponseWriter, err error) {
 func (s *Server) findingTrafficAccess(w http.ResponseWriter, r *http.Request, write bool) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
-		writeErr(w, 400, "invalid finding id")
+		writeErr(w, 400, "El id de la vulnerabilidad no es válido")
 		return 0, false
 	}
 	f, err := s.m.pg.GetFinding(id)
@@ -113,22 +113,22 @@ func (s *Server) findingTrafficAccess(w http.ResponseWriter, r *http.Request, wr
 		return 0, false
 	}
 	if f == nil {
-		writeErr(w, 404, "finding not found")
+		writeErr(w, 404, "La vulnerabilidad no existe")
 		return 0, false
 	}
 	if taskID := r.URL.Query().Get("context_task"); taskID != "" {
 		task := s.m.ResolveTask(taskID)
 		if task == nil {
-			writeErr(w, 404, "context task not found")
+			writeErr(w, 404, "La tarea del contexto no existe")
 			return 0, false
 		}
 		_, inherited, allowed := findingProvenanceInTask(task, f.TaskID)
 		if !allowed {
-			writeErr(w, 404, "finding not available in task context")
+			writeErr(w, 404, "La vulnerabilidad no está disponible en el contexto de la tarea")
 			return 0, false
 		}
 		if write && inherited {
-			writeErr(w, 403, "继承漏洞只读，请在来源任务中修改")
+			writeErr(w, 403, "La vulnerabilidad heredada es de solo lectura; modifícala en la tarea de origen")
 			return 0, false
 		}
 	}
@@ -167,11 +167,11 @@ func (s *Server) bindFindingTraffic(w http.ResponseWriter, r *http.Request) {
 		Refs []db.TrafficRef `json:"traffic_refs"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
-		writeErr(w, 400, "invalid body")
+		writeErr(w, 400, "El cuerpo de la solicitud no es válido")
 		return
 	}
 	if len(body.Refs) == 0 {
-		writeErr(w, 400, "请选择流量")
+		writeErr(w, 400, "Selecciona el tráfico")
 		return
 	}
 	out, err := s.evidenceStore().Bind(r.Context(), id, body.Refs)
@@ -194,21 +194,21 @@ func (s *Server) editFindingTraffic(w http.ResponseWriter, r *http.Request) {
 		Order   []string `json:"binding_ids"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Version == nil {
-		writeErr(w, 400, "version 和有效请求体必填")
+		writeErr(w, 400, "version y un cuerpo de solicitud válido son obligatorios")
 		return
 	}
 	var order []int64
 	bindingID := int64(0)
 	if r.Method == http.MethodPut {
 		if body.Order == nil {
-			writeErr(w, 400, "binding_ids 必填")
+			writeErr(w, 400, "binding_ids es obligatorio")
 			return
 		}
 		order = []int64{}
 		for _, raw := range body.Order {
 			v, err := strconv.ParseInt(raw, 10, 64)
 			if err != nil || v <= 0 {
-				writeErr(w, 400, "invalid binding id")
+				writeErr(w, 400, "El id del vínculo no es válido")
 				return
 			}
 			order = append(order, v)
@@ -217,7 +217,7 @@ func (s *Server) editFindingTraffic(w http.ResponseWriter, r *http.Request) {
 		var err error
 		bindingID, err = strconv.ParseInt(r.PathValue("binding_id"), 10, 64)
 		if err != nil || bindingID <= 0 {
-			writeErr(w, 400, "invalid binding id")
+			writeErr(w, 400, "El id del vínculo no es válido")
 			return
 		}
 	}
@@ -240,7 +240,7 @@ type evidencePreview struct {
 
 func readEvidencePreview(store *evidence.Store, snapshot db.TrafficEvidenceSnapshot, side string, offset, length int64) (out evidencePreview, err error) {
 	if offset < 0 || length < 0 {
-		return out, errors.New("offset / length 不能为负数")
+		return out, errors.New("offset / length no pueden ser negativos")
 	}
 	if length == 0 || length > 8192 {
 		length = 8192
@@ -251,7 +251,7 @@ func readEvidencePreview(store *evidence.Store, snapshot db.TrafficEvidenceSnaps
 	}
 	defer f.Close()
 	if offset > total {
-		return out, errors.New("offset 超出正文长度")
+		return out, errors.New("offset supera la longitud del cuerpo")
 	}
 	if _, err = f.Seek(offset, io.SeekStart); err != nil {
 		return out, err
@@ -260,8 +260,8 @@ func readEvidencePreview(store *evidence.Store, snapshot db.TrafficEvidenceSnaps
 	if err != nil {
 		return out, err
 	}
-	// Leave an incomplete trailing UTF-8 rune for the next page. Explicit byte
-	// offsets are still accepted; complete downloads always retain original bytes.
+	// Deja para la página siguiente una runa UTF-8 incompleta al final. Se siguen aceptando offsets de
+	// bytes explícitos; las descargas completas siempre conservan los bytes originales.
 	if offset+int64(len(raw)) < total && len(raw) >= utf8.UTFMax {
 		start := len(raw) - 1
 		for start > 0 && raw[start]&0xc0 == 0x80 {
@@ -274,7 +274,7 @@ func readEvidencePreview(store *evidence.Store, snapshot db.TrafficEvidenceSnaps
 	out = evidencePreview{Offset: offset, Total: total, NextOffset: offset + int64(len(raw)), Truncated: offset+int64(len(raw)) < total,
 		Binary: bytes.IndexByte(raw, 0) >= 0 || (offset == 0 && !utf8.Valid(raw))}
 	if out.Binary {
-		out.Content = fmt.Sprintf("[二进制正文，%d 字节；请下载查看]", total)
+		out.Content = fmt.Sprintf("[Cuerpo binario, %d bytes; descárgalo para verlo]", total)
 	} else {
 		out.Content = string(bytes.ToValidUTF8(raw, []byte("�")))
 	}
@@ -288,7 +288,7 @@ func (s *Server) getFindingTrafficDetail(w http.ResponseWriter, r *http.Request)
 	}
 	bid, err := strconv.ParseInt(r.PathValue("binding_id"), 10, 64)
 	if err != nil || bid <= 0 {
-		writeErr(w, 400, "invalid binding id")
+		writeErr(w, 400, "El id del vínculo no es válido")
 		return
 	}
 	store := s.evidenceStore()
@@ -319,14 +319,14 @@ func (s *Server) getFindingTrafficBody(w http.ResponseWriter, r *http.Request) {
 	}
 	bid, err := strconv.ParseInt(r.PathValue("binding_id"), 10, 64)
 	if err != nil || bid <= 0 {
-		writeErr(w, 400, "invalid binding id")
+		writeErr(w, 400, "El id del vínculo no es válido")
 		return
 	}
 	side := r.URL.Query().Get("side")
 	store := s.evidenceStore()
-	// Resolve the binding under the evidence lock, then read the blob without it:
-	// both paths below are O(body size) and would otherwise stall every evidence
-	// write for as long as the client takes to receive the data.
+	// Resuelve la vinculación bajo el lock de evidencia y luego lee el blob sin él: los dos caminos de
+	// abajo son O(tamaño del cuerpo) y, de otro modo, frenarían todas las escrituras de evidencia durante
+	// el tiempo que el cliente tarde en recibir los datos.
 	b, err := store.Binding(r.Context(), id, bid)
 	if err != nil {
 		evidenceError(w, err)
@@ -366,8 +366,8 @@ func (s *Server) getFindingTrafficBody(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) toolGetFindingTraffic() actool.CoreTool {
-	return roTool("get_finding_traffic", "读取漏洞已绑定的真实流量证据，不依赖捕获开关。finding_id 使用 report_finding JSON 返回的独立漏洞记录 ID（不是第一行的探索节点 ID）。先不传 binding_id 获取清单及 version；空清单是正常情况，TCP 等非 HTTP 漏洞或未采集时仍可依据文字/命令证据编写报告，不强制绑定。有绑定时按 binding_id、side(request/response)、offset 分段读取正文。写报告时将读取的 version 作为 evidence_version 传给 update_finding_report，后者 finding_id 仍使用探索节点 ID。",
-		objSchema(map[string]any{"finding_id": strParam("独立漏洞记录 ID"), "binding_id": strParam("清单里的绑定 ID，省略则返回清单"), "side": strParam("request 或 response，默认 response"), "offset": map[string]any{"type": "integer"}, "length": map[string]any{"type": "integer"}}, "finding_id"),
+	return roTool("get_finding_traffic", "Lee la evidencia de tráfico real vinculada a una vulnerabilidad; no depende del interruptor de captura. finding_id es el ID del registro independiente de la vulnerabilidad que devuelve el JSON de report_finding (no el ID del nodo de exploración de la primera línea). Primero llámala sin binding_id para obtener la lista y la version; una lista vacía es normal: en vulnerabilidades que no son HTTP (TCP, etc.) o sin captura, el informe se puede redactar con la evidencia textual o de comandos, sin obligación de vincular. Si hay vínculos, lee el cuerpo por partes con binding_id, side(request/response) y offset. Al escribir el informe, envía la version leída como evidence_version a update_finding_report, cuyo finding_id sigue siendo el ID del nodo de exploración.",
+		objSchema(map[string]any{"finding_id": strParam("ID del registro independiente de la vulnerabilidad"), "binding_id": strParam("ID del vínculo en la lista; si se omite, devuelve la lista"), "side": strParam("request o response, response por defecto"), "offset": map[string]any{"type": "integer"}, "length": map[string]any{"type": "integer"}}, "finding_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				FindingID      json.RawMessage `json:"finding_id"`

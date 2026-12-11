@@ -10,7 +10,7 @@ import (
 )
 
 func TestDeferredSystem_NoGlobal(t *testing.T) {
-	// No global MCP names → plain single-segment system, no cache boundary.
+	// Sin nombres de MCP globales → system simple de un solo segmento, sin límite de caché.
 	sys, boundary := deferredSystem("SYS", DeferredInfo{})
 	if len(sys) != 1 || sys[0] != "SYS" || boundary != 0 {
 		t.Fatalf("expected [SYS],0 — got %v,%d", sys, boundary)
@@ -36,10 +36,11 @@ func TestDeferredSystem_WithGlobal(t *testing.T) {
 }
 
 func TestDeferredSystem_GatedNotInBlock(t *testing.T) {
-	// A skill-gated server's tools are deferred but NOT in the global block.
+	// Las herramientas de un servidor condicionado por un skill son diferidas, pero NO van en el bloque
+	// global.
 	def := DeferredInfo{
 		Deferred:    []string{"mcp__browser__navigate", "mcp__secret__do"},
-		GlobalNames: []string{"mcp__browser__navigate"}, // secret gated → excluded
+		GlobalNames: []string{"mcp__browser__navigate"}, // secret condicionado → excluido
 	}
 	sys, _ := deferredSystem("SYS", def)
 	if strings.Contains(sys[1], "mcp__secret__do") {
@@ -57,7 +58,7 @@ func TestSeedUnlockFromHistory(t *testing.T) {
 	msgs := []llm.Message{
 		{Role: llm.RoleAssistant, Content: []llm.ContentBlock{skillCall("browsing")}},
 		{Role: llm.RoleAssistant, Content: []llm.ContentBlock{
-			{Type: llm.BlockToolUse, Name: "Bash", Input: json.RawMessage(`{}`)}, // ignored
+			{Type: llm.BlockToolUse, Name: "Bash", Input: json.RawMessage(`{}`)}, // se ignora
 			skillCall("recon"),
 		}},
 	}
@@ -66,14 +67,14 @@ func TestSeedUnlockFromHistory(t *testing.T) {
 	if strings.Join(got, ",") != "browsing,recon" {
 		t.Fatalf("unlocked=%v want [browsing recon]", got)
 	}
-	seedUnlockFromHistory(msgs, nil) // nil → no-op, no panic
+	seedUnlockFromHistory(msgs, nil) // nil → no hace nada, sin panic
 }
 
-// TestUnlockGatingFlow mirrors what OnInvoke / seedUnlockFromHistory do: a gated
-// tool starts locked and becomes callable only after its skill unlocks it.
+// TestUnlockGatingFlow refleja lo que hacen OnInvoke / seedUnlockFromHistory: una herramienta
+// condicionada empieza bloqueada y solo se puede llamar después de que su skill la desbloquea.
 func TestUnlockGatingFlow(t *testing.T) {
 	serverTools := map[string][]string{"secret": {"mcp__secret__do"}}
-	unlock := actool.NewUnlockSet("mcp__browser__navigate") // global only
+	unlock := actool.NewUnlockSet("mcp__browser__navigate") // solo global
 	unlockSkill := func(name string) {
 		if name == "unlock-secret" {
 			unlock.Add(serverTools["secret"]...)

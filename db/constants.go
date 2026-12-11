@@ -1,40 +1,40 @@
 package db
 
-// Exploration node kinds (exploration_nodes.kind).
+// Tipos de nodos de exploración (exploration_nodes.kind).
 const (
-	KindBegin   = "begin"   // DEPRECATED: legacy task root; new tasks seed an origin fact (KindFact + StateOrigin) instead
-	KindGoal    = "goal"    // a task objective
-	KindIntent  = "intent"  // an exploration direction (planner-generated)
-	KindFact    = "fact"    // a worker's exploration result/conclusion (incl. negative results), tied to its intent
-	KindFinding = "finding" // a confirmed vulnerability (report_finding), distinct from a fact
+	KindBegin   = "begin"   // OBSOLETO: raíz de tarea antigua; las tareas nuevas crean en su lugar un hecho de origen (KindFact + StateOrigin)
+	KindGoal    = "goal"    // un objetivo de la tarea
+	KindIntent  = "intent"  // una dirección de exploración (generada por el planner)
+	KindFact    = "fact"    // el resultado/conclusión de la exploración de un worker (incl. resultados negativos), vinculado a su intención
+	KindFinding = "finding" // una vulnerabilidad confirmada (report_finding), distinta de un hecho
 	KindHint    = "hint"
-	KindDigest  = "digest" // a compressed fold of cold intents/facts (cold-digest-spec §1); lossless — members kept, restorable by id
+	KindDigest  = "digest" // un plegado comprimido de intenciones/hechos fríos (cold-digest-spec §1); sin pérdida: los miembros se conservan y se pueden restaurar por id
 )
 
-// Digest node states (kind='digest'). A digest is 'active' while it renders in
-// graph_overview; major compaction retires a merged-away segment to 'superseded'
-// (its covers edges repointed to the new digest) — cold-digest-spec §5.1.
+// Estados de los nodos de resumen (kind='digest'). Un resumen está 'active' mientras se muestra en
+// graph_overview; la compactación mayor retira un segmento ya fusionado y lo pasa a 'superseded' (sus
+// aristas covers se redirigen al resumen nuevo): cold-digest-spec §5.1.
 const (
 	StateDigestActive     = "active"
 	StateDigestSuperseded = "superseded"
 )
 
-// StateOrigin marks the task root fact (KindFact) seeded at task creation — the
-// exploration graph's origin. Every intent traces back to it, so "an intent must
-// connect to a fact" holds uniformly from the very first intent. Worker-produced
-// facts use state 'confirmed', so this never collides.
+// StateOrigin marca el hecho raíz de la tarea (KindFact) creado junto con ella: el origen del grafo de
+// exploración. Todas las intenciones se remontan a él, de modo que la regla «una intención debe
+// conectarse con un hecho» se cumple de manera uniforme desde la primera intención. Los hechos
+// producidos por los workers usan el estado 'confirmed', así que nunca hay colisión.
 const StateOrigin = "origin"
 
-// StateIntentDeleted marks an intent the user假删除(soft delete): it drops out of
-// the frontier and graph_overview like other terminal states, but keeps its node
-// and full lineage. The delete reason lives in exploration_nodes.delete_reason.
+// StateIntentDeleted marca una intención que el usuario borró lógicamente (soft delete): sale de la
+// frontera y de graph_overview como los demás estados terminales, pero conserva su nodo y todo su
+// linaje. El motivo del borrado está en exploration_nodes.delete_reason.
 const StateIntentDeleted = "deleted"
 
-// Exploration edge relations (exploration_edges.rel).
+// Relaciones de las aristas de exploración (exploration_edges.rel).
 const (
 	RelSpawns      = "spawns"
 	RelDerivedFrom = "derived_from"
 	RelYields      = "yields"
 	RelProves      = "proves"
-	RelCovers      = "covers" // digest --covers--> member (cold-digest-spec §1); source of truth for "which digest folds node X"
+	RelCovers      = "covers" // digest --covers--> miembro (cold-digest-spec §1); fuente de verdad de «qué resumen pliega el nodo X»
 )

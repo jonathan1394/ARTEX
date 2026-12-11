@@ -1,14 +1,14 @@
-// Proxy disabled.
-// Rename this file to `proxy.ts` to enable it.
+// Proxy desactivado.
+// Cambia el nombre de este archivo a `proxy.ts` para activarlo.
 import { type NextRequest, NextResponse } from "next/server";
 
 /**
- * Runs before requests complete.
- * Use for rewrites, redirects, or header changes.
- * Refer to Next.js Proxy docs for more examples.
+ * Se ejecuta antes de que se completen las solicitudes.
+ * Úsalo para reescrituras, redirecciones o cambios de encabezados.
+ * Consulta la documentación de Proxy de Next.js para ver más ejemplos.
  */
 export function proxy(_req: NextRequest) {
-  // Example: redirect to dashboard if user is logged in
+  // Ejemplo: redirigir al panel si el usuario ya inició sesión
   // const token = req.cookies.get("session_token")?.value;
   // if (token && req.nextUrl.pathname === "/auth/login")
   //   return NextResponse.redirect(new URL("/dashboard", req.url));
@@ -17,8 +17,8 @@ export function proxy(_req: NextRequest) {
 }
 
 /**
- * Matcher runs for all routes.
- * To skip assets or APIs, use a negative matcher from docs.
+ * El matcher se ejecuta para todas las rutas.
+ * Para omitir recursos estáticos o APIs, usa un matcher negativo de la documentación.
  */
 export const config = {
   matcher: "/:path*",

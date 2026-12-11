@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-export type Locale = "en" | "zh";
+export type Locale = "es" | "en" | "zh";
 
 export type LocaleState = {
   locale: Locale;
@@ -13,7 +13,7 @@ export type LocaleState = {
 export const useLocale = create<LocaleState>()(
   persist(
     (set, _get, api) => ({
-      locale: "en",
+      locale: "es",
       hydrated: false,
       setLocale: (locale: Locale) => set({ locale }),
       hydrate: (): Promise<void> | void => {
@@ -36,10 +36,10 @@ export const useLocale = create<LocaleState>()(
         return {
           getItem: () => null,
           setItem: () => {
-            // No-op in non-browser environments
+            // No hace nada en entornos que no son navegador
           },
           removeItem: () => {
-            // No-op in non-browser environments
+            // No hace nada en entornos que no son navegador
           },
         };
       }),

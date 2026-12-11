@@ -1,37 +1,44 @@
 import { fileURLToPath } from "node:url";
 
-// 静态导出：`NEXT_EXPORT=1 next build` 产出纯静态目录到 web/out，可直接丢进
-// nginx web 根目录运行。开发(next dev)不设该变量，保留 /api 反代与热更新。
+// Exportación estática: `NEXT_EXPORT=1 next build` genera un directorio puramente estático en web/out,
+// que se puede copiar directamente a la raíz web de nginx. En desarrollo (next dev) no se define esa
+// variable y se conservan el proxy inverso de /api y la recarga en caliente.
 const isExport = process.env.NEXT_EXPORT === "1";
-// Vercel demo：整站走 mock，无后端，无需 /api 反代。
+// Demo en Vercel: todo el sitio usa mock, sin backend ni necesidad del proxy inverso de /api.
 const isMock = process.env.NEXT_PUBLIC_MOCK === "1";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // 避免父目录的 lockfile 影响根目录推断及资源路径生成。
+  // Evita que un lockfile del directorio padre afecte la inferencia del directorio raíz y la generación de
+  // rutas de recursos.
   turbopack: { root: fileURLToPath(new URL(".", import.meta.url)) },
   reactCompiler: true,
-  // 允许从局域网 IP 访问 dev 资源（HMR），按需增删。
-  // dev 阶段放开任意 IPv4 来源访问 /_next/* 与 HMR（局域网 IP 变动也不受影响）。
-  // 注意：Next 出于安全禁止裸 "*"，需用分段通配；"*.*.*.*" 匹配任意 IPv4。
+  // Permite acceder a los recursos de dev (HMR) desde IP de la red local; agrega o quita según se
+  // necesite.
+  // En dev se permite que cualquier origen IPv4 acceda a /_next/* y HMR (tampoco afecta que cambie la IP
+  // de la red local).
+  // Atención: por seguridad Next prohíbe un "*" solo y exige comodines por segmento; "*.*.*.*" coincide
+  // con cualquier IPv4.
   allowedDevOrigins: ["*.*.*.*"],
   compiler: {
     removeConsole: process.env.NODE_ENV === "production",
   },
   ...(isExport
     ? {
-        // 纯静态导出：无 Node 运行时；图片不经优化；每个路由产出 <route>/index.html。
+        // Exportación puramente estática: sin runtime de Node; las imágenes no se optimizan; cada ruta genera
+        // <route>/index.html.
         output: "export",
         images: { unoptimized: true },
         trailingSlash: true,
       }
     : isMock
       ? {
-          // Vercel mock demo：无后端，不需要 /api 反代。
+          // Demo mock en Vercel: sin backend, no necesita el proxy inverso de /api.
           images: { unoptimized: true },
         }
       : {
-          // 开发：把 /api/* 反代到 Go 后端（默认 :8787，可用 AUTOPENTEST_API 覆盖）。
+          // Desarrollo: /api/* se redirige por proxy inverso al backend Go (por defecto :8787, se puede cambiar
+          // con AUTOPENTEST_API).
           async rewrites() {
             const backend = process.env.AUTOPENTEST_API ?? "http://localhost:8787";
             return [{ source: "/api/:path*", destination: `${backend}/api/:path*` }];

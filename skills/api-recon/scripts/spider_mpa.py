@@ -2,17 +2,18 @@
 """
 spider_mpa.py <BASE_URL> <OUTDIR> [--cookie "k=v; k2=v2"] [--max 200] [--depth 4]
 
-参考模板 — 非通用成品。执行前须按目标调整 --exclude、cookie、depth/max 等同域策略。
+Plantilla de referencia — no es un producto genérico terminado. Antes de ejecutarla hay que ajustar según el
+objetivo --exclude, la cookie, depth/max y demás políticas del mismo dominio.
 
-Fallback for NON-SPA targets (traditional server-rendered MPAs: Django/Rails/PHP/
-JSP, classic admin panels). When there is no JS endpoint bundle, the API surface
-lives in HTML <form action>, <a href>, and inline-JS ajax urls. This BFS-crawls
-the same origin and extracts:
-  - forms.txt : METHOD action  [param1, param2, ...]   (the real "endpoints")
-  - links.txt : every same-origin URL reached
-  - api_inline.txt : url-ish strings found in inline <script> / onclick (fetch/ajax)
+Respaldo para objetivos que NO son SPA (MPA tradicionales renderizadas en el servidor: Django/Rails/PHP/
+JSP, paneles de administración clásicos). Cuando no hay un bundle JS con los endpoints, la superficie de API
+está en <form action>, <a href> y las URL ajax del JS en línea del HTML. Este script recorre en anchura (BFS)
+el mismo origen y extrae:
+  - forms.txt : METHOD action  [param1, param2, ...]   (los "endpoints" reales)
+  - links.txt : todas las URL del mismo origen alcanzadas
+  - api_inline.txt : cadenas con forma de URL halladas en <script> en línea / onclick (fetch/ajax)
 
-Stdlib only. Same-origin, bounded, polite. Provide --cookie for an authed crawl.
+Solo biblioteca estándar. Mismo origen, acotado y respetuoso. Usa --cookie para un rastreo autenticado.
 """
 import sys, os, re, ssl, argparse, urllib.request, urllib.parse, time
 from html.parser import HTMLParser
@@ -51,7 +52,7 @@ class Page(HTMLParser):
         elif tag in ("input", "select", "textarea", "button") and self._cur is not None:
             n = a.get("name")
             if n: self._cur["params"].append(n)
-        # ajax-ish handlers
+        # manejadores de tipo ajax
         for v in a.values():
             for m in re.findall(r'''["'](/[^"']{2,120})["']''', v or ""):
                 if API_HINT.search(m): self.inline.append(m)
@@ -112,12 +113,12 @@ def main():
     open(os.path.join(args.outdir, "links.txt"), "w").write("\n".join(sorted(links)))
     open(os.path.join(args.outdir, "api_inline.txt"), "w").write("\n".join(sorted(inline)))
 
-    print(f"[+] crawled {n} pages (cap {args.max}, depth {args.depth})")
-    print(f"[+] forms (endpoints): {len(forms)}  -> forms.txt")
-    print(f"[+] inline ajax urls:  {len(inline)} -> api_inline.txt")
-    print(f"[+] pages reached:     {len(links)} -> links.txt")
+    print(f"[+] {n} páginas rastreadas (límite {args.max}, profundidad {args.depth})")
+    print(f"[+] formularios (endpoints): {len(forms)} -> forms.txt")
+    print(f"[+] URL ajax en línea:       {len(inline)} -> api_inline.txt")
+    print(f"[+] páginas alcanzadas:      {len(links)} -> links.txt")
     if not args.cookie:
-        print("[i] no --cookie: only public pages crawled. Pass an authed session cookie for the full surface.")
+        print("[i] sin --cookie: solo se rastrearon páginas públicas. Pasa la cookie de una sesión autenticada para cubrir toda la superficie.")
 
 if __name__ == "__main__":
     main()

@@ -11,11 +11,12 @@ import (
 	"github.com/google/uuid"
 )
 
-var ErrSideBusy = errors.New("当前会话已有旁路问题正在回答")
-var ErrSideParentGone = errors.New("旁路父会话已删除或归档")
+var ErrSideBusy = errors.New("Ya se está respondiendo una pregunta paralela en esta conversación")
+var ErrSideParentGone = errors.New("La conversación principal de la pregunta paralela se eliminó o se archivó")
 
-// Lock the real parent before the side session, also covering soft task/intent
-// deletion. A delayed checkpoint cannot recreate data after archive cleanup.
+// Bloquea el padre real antes que la sesión lateral, lo que cubre también el borrado lógico de la
+// tarea/intención. Un punto de control retrasado no puede recrear datos tras la limpieza del
+// archivado.
 func lockSideParent(ctx context.Context, tx *sql.Tx, p sidequestion.Parent) error {
 	var id int64
 	var err error
@@ -173,7 +174,7 @@ func (d *DB) StartSideRequest(ctx context.Context, s sidequestion.Snapshot, clie
 	e, err := scanSide(tx.QueryRowContext(ctx, `SELECT `+sideCols+` FROM side_question_requests WHERE session_key=$1 AND generation=$2 AND client_id=$3`, s.Parent.Key(), generation, clientID))
 	if err == nil {
 		if e.Question != question {
-			return nil, false, fmt.Errorf("同一请求 ID 不能用于不同问题")
+			return nil, false, fmt.Errorf("Un mismo ID de solicitud no se puede usar para preguntas distintas")
 		}
 		return &e, false, tx.Commit()
 	}
@@ -198,8 +199,8 @@ func (d *DB) StartSideRequest(ctx context.Context, s sidequestion.Snapshot, clie
 	return &e, true, tx.Commit()
 }
 
-// Conditional updates cannot resurrect deleted history or overwrite a terminal
-// cancellation with a late provider callback.
+// Las actualizaciones condicionales no pueden resucitar un historial eliminado ni sobrescribir una
+// cancelación terminal con un callback tardío del proveedor.
 func (d *DB) UpdateSideRequest(ctx context.Context, e sidequestion.Exchange) (bool, error) {
 	usage, err := json.Marshal(e.Usage)
 	if err != nil {
@@ -245,8 +246,9 @@ WHERE r.id=$1 AND r.generation=s.generation AND s.generation=$2 AND r.status='ru
 	return memory, err
 }
 
-// Unlike SideReplay's UI-era 20-row window, this cursor visits all unsummarized
-// successful exchanges, in bounded pages and only before the admitted request.
+// A diferencia de la ventana de 20 filas de SideReplay, de la época de la UI, este cursor recorre
+// todos los intercambios exitosos sin resumir, en páginas acotadas y solo hasta antes de la
+// solicitud admitida.
 func (d *DB) SideReplayPage(ctx context.Context, e sidequestion.Exchange, after int64) ([]sidequestion.Exchange, error) {
 	rows, err := d.QueryContext(ctx, `SELECT `+sideCols+` FROM side_question_requests WHERE session_key=$1 AND generation=$2
 AND status='completed' AND ordinal>$3 AND ordinal<$4 ORDER BY ordinal LIMIT 20`, e.SessionKey, e.Generation, after, e.Ordinal)
@@ -283,6 +285,6 @@ AND EXISTS(SELECT 1 FROM side_question_requests r WHERE r.id=$4 AND r.session_ke
 }
 
 func (d *DB) InterruptSideRequests(ctx context.Context) error {
-	_, err := d.ExecContext(ctx, `UPDATE side_question_requests SET status='interrupted',error='服务重启，回答已中断',sequence=sequence+1 WHERE status='running'`)
+	_, err := d.ExecContext(ctx, `UPDATE side_question_requests SET status='interrupted',error='El servicio se reinició y la respuesta se interrumpió',sequence=sequence+1 WHERE status='running'`)
 	return err
 }

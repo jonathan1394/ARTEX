@@ -1,10 +1,11 @@
 /**
- * Boot script that reads user preference values (theme mode, theme preset,
- * content layout, navbar style) from cookies or localStorage based on the
- * configured persistence mode.
+ * Script de arranque que lee las preferencias del usuario (modo del tema, preset
+ * del tema, diseño del contenido, estilo de la barra de navegación) desde las
+ * cookies o localStorage, según el modo de persistencia configurado.
  *
- * Runs early in <head> to apply the correct data attributes before hydration,
- * preventing layout or theme flicker and keeping RootLayout fully static.
+ * Se ejecuta al principio de <head> para aplicar los atributos data correctos antes
+ * de la hidratación, lo que evita parpadeos del diseño o del tema y mantiene
+ * RootLayout totalmente estático.
  */
 import { PREFERENCE_DEFAULTS, PREFERENCE_PERSISTENCE } from "@/lib/preferences/preferences-config";
 

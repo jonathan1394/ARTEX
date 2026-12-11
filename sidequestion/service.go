@@ -8,9 +8,9 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// SideQuestionService has no harness, tool executor, transcript writer or model
-// failover chain. Answer is one completion; Respond adds bounded preparation
-// and at most one context-overflow recovery around that completion.
+// SideQuestionService no tiene harness, ejecutor de herramientas, escritor de transcripciones ni
+// cadena de respaldo de modelos. Answer es una sola compleción; Respond agrega una preparación acotada
+// y, como máximo, una recuperación de desbordamiento de contexto alrededor de esa compleción.
 type SideQuestionService struct{ Provider llm.Provider }
 
 type Answer struct {
@@ -46,7 +46,7 @@ func (s SideQuestionService) Answer(ctx context.Context, req llm.CompletionReque
 			}
 		}
 		if err == nil && !complete {
-			err = errors.New("模型响应中断，请重新提问")
+			err = errors.New("La respuesta del modelo se interrumpió; vuelve a preguntar")
 		}
 	} else {
 		var msg llm.Message
@@ -58,9 +58,9 @@ func (s SideQuestionService) Answer(ctx context.Context, req llm.CompletionReque
 	}
 	if err == nil && strings.TrimSpace(out.Text) == "" {
 		if out.ToolUse {
-			out.Text = "当前旁路提问不能执行工具操作，请在主会话中发出操作请求。"
+			out.Text = "La pregunta paralela no puede ejecutar herramientas; solicita la operación en la conversación principal."
 		} else {
-			err = errors.New("模型没有返回回答")
+			err = errors.New("El modelo no devolvió una respuesta")
 		}
 	}
 	return out, err

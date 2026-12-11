@@ -15,9 +15,9 @@ import (
 	"github.com/Autumn-27/norma/transcript"
 )
 
-// Full chain against a real PG: Recorder → norma provider → capturing transport
-// → llm_records. The unit tests cover each hop; this proves the raw bodies
-// actually survive all the way into the row an operator opens when debugging.
+// Cadena completa contra un PG real: Recorder → proveedor de norma → transporte de captura
+// → llm_records. Las pruebas unitarias cubren cada tramo; esta demuestra que los cuerpos originales
+// llegan de verdad hasta la fila que abre un operador al depurar.
 func TestRecorderPersistsRawWireBodies(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
@@ -36,8 +36,8 @@ func TestRecorderPersistsRawWireBodies(t *testing.T) {
 		`event: content_block_delta`,
 		`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"probing"}}`,
 		``,
-		// A tool_use block: the normalized response body drops these entirely, so
-		// its presence in raw_response is the whole point of the feature.
+		// Un bloque tool_use: el cuerpo normalizado de la respuesta los descarta por completo, así que
+		// su presencia en raw_response es la razón de ser de la función.
 		`event: content_block_start`,
 		`data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_raw","name":"bash"}}`,
 		``,
@@ -66,9 +66,9 @@ func TestRecorderPersistsRawWireBodies(t *testing.T) {
 	const session = "exp999999-rawtest"
 	rec := llmrec.Wrap(inner, pg, cfg.Model, "raw-test-profile", "", "", func() bool { return true })
 
-	// Clean up whatever this test writes, whether or not it passes. Must be a
-	// defer registered after `defer m.Close()` (LIFO puts it first) — a
-	// t.Cleanup would run after the manager already closed the pool.
+	// Limpia todo lo que escriba esta prueba, pase o no. Debe ser un
+	// defer registrado después de `defer m.Close()` (por LIFO se ejecuta primero); un
+	// t.Cleanup se ejecutaría cuando el gestor ya cerró el pool.
 	defer func() {
 		if _, err := pg.Exec(`DELETE FROM llm_records WHERE session_id = $1`, session); err != nil {
 			t.Logf("cleanup: %v", err)
@@ -103,8 +103,8 @@ func TestRecorderPersistsRawWireBodies(t *testing.T) {
 	if got.RawResponse != sse {
 		t.Errorf("raw_response is not the wire bytes:\n got: %q\nwant: %q", got.RawResponse, sse)
 	}
-	// The tool call is absent from the normalized body but present in the raw one
-	// — the specific gap this feature closes.
+	// La llamada a la herramienta no está en el cuerpo normalizado, pero sí en el original:
+	// justo la carencia que resuelve esta función.
 	if strings.Contains(got.ResponseBody, "toolu_raw") {
 		t.Error("normalized body unexpectedly contains the tool_use block; test no longer proves the gap")
 	}
@@ -126,7 +126,7 @@ func TestRecorderPersistsRawWireBodies(t *testing.T) {
 	if tool, _ := tools[0].(map[string]any); tool["input_schema"] == nil {
 		t.Errorf("raw_request lost the tool schema: %v", tool)
 	}
-	// The normalized request keeps tool names only, so the schema is unique to raw.
+	// La solicitud normalizada solo conserva los nombres de las herramientas, así que el esquema aparece únicamente en la original.
 	if strings.Contains(got.RequestBody, "input_schema") {
 		t.Error("normalized request unexpectedly carries schemas; test no longer proves the gap")
 	}

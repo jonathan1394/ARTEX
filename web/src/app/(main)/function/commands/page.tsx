@@ -17,7 +17,7 @@ import type { CommandRecord, ToolStat } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function fmtTime(ts: string) {
-  return new Date(ts).toLocaleString("zh-CN", {
+  return new Date(ts).toLocaleString("es-419", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -26,22 +26,22 @@ function fmtTime(ts: string) {
   });
 }
 
-// toolInput renders a tool's raw input for display. Bash's {"command":"..."} is
-// unwrapped to the bare command; other tools show their pretty-printed JSON args.
+// toolInput muestra la entrada en bruto de una herramienta. El {"command":"..."} de Bash se reduce al
+// comando solo; las demás herramientas muestran sus argumentos JSON con formato legible.
 function toolInput(raw: string): string {
   try {
     const obj = JSON.parse(raw);
     if (obj && typeof obj.command === "string") return obj.command;
     return JSON.stringify(obj, null, 2);
   } catch {
-    /* not JSON */
+    /* no es JSON */
   }
   return raw;
 }
 
-// truncate clips a string to maxLen characters.
+// truncate recorta una cadena a maxLen caracteres.
 function truncate(s: string, maxLen: number): string {
-  const first = s.split("\n")[0]; // single-line preview
+  const first = s.split("\n")[0]; // vista previa de una sola línea
   if (first.length <= maxLen) return first;
   return first.slice(0, maxLen) + "…";
 }
@@ -60,27 +60,28 @@ export default function CommandsPage() {
   const [total, setTotal] = React.useState(0);
   const [loading, setLoading] = React.useState(false);
 
-  // 各工具调用次数。弹窗打开时才拉取（多一次聚合查询，不必每次翻页都付）。
+  // Número de llamadas por herramienta. Solo se obtiene al abrir el diálogo (es una consulta de agregación
+  // adicional; no hace falta pagarla en cada cambio de página).
   const [statsOpen, setStatsOpen] = React.useState(false);
   const [stats, setStats] = React.useState<ToolStat[]>([]);
   const [statsLoading, setStatsLoading] = React.useState(false);
 
-  // Selected execution is rendered in a right-side detail sheet.
+  // La ejecución seleccionada se muestra en un panel lateral de detalle a la derecha.
   const [selected, setSelected] = React.useState<CommandRecord | null>(null);
 
-  // Debounce search input.
+  // Aplica debounce a la entrada de búsqueda.
   React.useEffect(() => {
     const t = setTimeout(() => setQueryQ(query.trim()), 300);
     return () => clearTimeout(t);
   }, [query]);
 
-  // Reset page on filter change.
+  // Reinicia la página al cambiar los filtros.
   // biome-ignore lint/correctness/useExhaustiveDependencies: every filter change intentionally resets pagination.
   React.useEffect(() => {
     setPage(0);
   }, [queryQ, taskFilter, size]);
 
-  // Load data.
+  // Carga los datos.
   React.useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -102,7 +103,8 @@ export default function CommandsPage() {
     };
   }, [page, size, queryQ, taskFilter]);
 
-  // 统计跟随筛选条件走，和表格描述的是同一批记录（但不分页）。
+  // Las estadísticas siguen las condiciones de filtrado y describen el mismo conjunto de registros que la
+  // tabla (pero sin paginar).
   React.useEffect(() => {
     if (!statsOpen) return;
     let alive = true;
@@ -126,28 +128,28 @@ export default function CommandsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      {/* Header */}
+      {/* Encabezado */}
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <TerminalIcon className="h-5 w-5 text-muted-foreground" />
-          <h1 className="text-xl font-semibold tracking-tight">Tool execution</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Ejecución de herramientas</h1>
           <Badge variant="secondary">{total}</Badge>
         </div>
       </div>
 
-      {/* Toolbar */}
+      {/* Barra de herramientas */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative max-w-sm flex-1">
           <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search tool / parameters..."
+            placeholder="Buscar herramienta / parámetros..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="h-8 pl-8"
           />
         </div>
         <Input
-          placeholder="Task ID"
+          placeholder="ID de tarea"
           className="h-8 w-28"
           value={taskFilter}
           onChange={(e) => setTaskFilter(e.target.value.replace(/\D/g, ""))}
@@ -159,7 +161,7 @@ export default function CommandsPage() {
           <SelectContent>
             {PAGE_SIZES.map((n) => (
               <SelectItem key={n} value={String(n)}>
-                {n} / Page
+                {n} / página
               </SelectItem>
             ))}
           </SelectContent>
@@ -167,7 +169,7 @@ export default function CommandsPage() {
 
         <Button variant="outline" size="sm" className="h-8" onClick={() => setStatsOpen(true)}>
           <BarChart3Icon className="size-4" />
-          Statistics
+          Estadísticas
         </Button>
 
         <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
@@ -198,19 +200,19 @@ export default function CommandsPage() {
         </div>
       </div>
 
-      {/* History table */}
+      {/* Tabla del historial */}
       <div className="flex h-[calc(100vh-13rem)] min-h-0 flex-col">
         <Card className="flex min-h-0 flex-1 flex-col overflow-hidden py-0">
           <div className="min-h-0 flex-1 overflow-auto">
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card">
                 <TableRow>
-                  <TableHead className="w-[130px]">Time</TableHead>
-                  <TableHead className="w-[60px]">Task</TableHead>
+                  <TableHead className="w-[130px]">Hora</TableHead>
+                  <TableHead className="w-[60px]">Tarea</TableHead>
                   <TableHead className="w-[90px]">Worker</TableHead>
-                  <TableHead className="w-[110px]">Tool</TableHead>
-                  <TableHead>Input</TableHead>
-                  <TableHead className="w-[60px]">Status</TableHead>
+                  <TableHead className="w-[110px]">Herramienta</TableHead>
+                  <TableHead>Entrada</TableHead>
+                  <TableHead className="w-[60px]">Estado</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -223,7 +225,7 @@ export default function CommandsPage() {
                 ) : commands.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className="py-12 text-center text-sm text-muted-foreground">
-                      No tool execution records yet
+                      Aún no hay registros de ejecución de herramientas
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -255,11 +257,11 @@ export default function CommandsPage() {
                       <TableCell>
                         {cmd.is_error ? (
                           <Badge variant="destructive" className="text-xs">
-                            Failed
+                            Fallida
                           </Badge>
                         ) : (
                           <Badge variant="secondary" className="text-xs text-emerald-600">
-                            Success
+                            Correcta
                           </Badge>
                         )}
                       </TableCell>
@@ -272,22 +274,24 @@ export default function CommandsPage() {
         </Card>
       </div>
 
-      {/* 工具调用统计：与表格同一批记录（同筛选、不分页） */}
+      {/* Estadísticas de llamadas a herramientas: el mismo conjunto de registros que la tabla (mismos filtros, sin paginar) */}
       <Dialog open={statsOpen} onOpenChange={setStatsOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Tool Call Statistics</DialogTitle>
+            <DialogTitle>Estadísticas de llamadas a herramientas</DialogTitle>
             <DialogDescription>
-              {taskFilter || queryQ ? "All records under current filter" : "All tool execution records"}
+              {taskFilter || queryQ
+                ? "Todos los registros del filtro actual"
+                : "Todos los registros de ejecución de herramientas"}
               {stats.length > 0 && (
                 <>
-                  {" · "}
-                  <span className="tabular-nums">{stats.length}</span> tools ·{" "}
-                  <span className="tabular-nums">{statsTotal}</span> Calls
+                  {" "}
+                  · <span className="tabular-nums">{stats.length}</span> herramientas ·{" "}
+                  <span className="tabular-nums">{statsTotal}</span> llamadas
                   {statsErrors > 0 && (
                     <>
-                      {" · Failed "}
-                      <span className="tabular-nums text-red-600 dark:text-red-400">{statsErrors}</span>
+                      {" "}
+                      · Fallidas <span className="tabular-nums text-red-600 dark:text-red-400">{statsErrors}</span>
                     </>
                   )}
                 </>
@@ -300,7 +304,7 @@ export default function CommandsPage() {
               <Loader2Icon className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : stats.length === 0 ? (
-            <div className="py-10 text-center text-sm text-muted-foreground">No statistics available</div>
+            <div className="py-10 text-center text-sm text-muted-foreground">Sin estadísticas disponibles</div>
           ) : (
             <div className="-mr-2 max-h-[55vh] space-y-1 overflow-auto pr-2">
               {stats.map((s) => (
@@ -309,7 +313,9 @@ export default function CommandsPage() {
                     <div className="flex items-center gap-2">
                       <span className="truncate font-mono text-xs font-medium">{s.tool}</span>
                       {s.errors > 0 && (
-                        <span className="text-[11px] tabular-nums text-red-600 dark:text-red-400">Failed {s.errors}</span>
+                        <span className="text-[11px] tabular-nums text-red-600 dark:text-red-400">
+                          Fallidas {s.errors}
+                        </span>
                       )}
                     </div>
                     <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
@@ -337,7 +343,7 @@ export default function CommandsPage() {
           {selected && (
             <>
               <SheetHeader className="border-b px-5 py-4">
-                <SheetTitle className="pr-8">Tool Execution Details</SheetTitle>
+                <SheetTitle className="pr-8">Detalles de la ejecución</SheetTitle>
                 <SheetDescription>{fmtTime(selected.created_at)}</SheetDescription>
                 <div className="flex flex-wrap items-center gap-2 pt-2">
                   <Badge variant="outline" className="text-xs font-mono">
@@ -351,18 +357,18 @@ export default function CommandsPage() {
                   </Badge>
                   {selected.is_error ? (
                     <Badge variant="destructive" className="text-xs">
-                      Failed
+                      Fallida
                     </Badge>
                   ) : (
                     <Badge variant="secondary" className="text-xs text-emerald-600">
-                      Success
+                      Correcta
                     </Badge>
                   )}
                 </div>
               </SheetHeader>
               <div className="grid min-h-0 flex-1 grid-rows-2 divide-y">
                 <div className="flex min-h-0 min-w-0 flex-col">
-                  <div className="border-b px-5 py-2 text-xs font-medium text-muted-foreground">Input Input</div>
+                  <div className="border-b px-5 py-2 text-xs font-medium text-muted-foreground">Entrada</div>
                   <div className="min-h-0 flex-1 overflow-auto">
                     <pre className="p-5 font-mono text-xs break-all whitespace-pre-wrap">
                       {toolInput(selected.command)}
@@ -370,7 +376,7 @@ export default function CommandsPage() {
                   </div>
                 </div>
                 <div className="flex min-h-0 min-w-0 flex-col">
-                  <div className="border-b px-5 py-2 text-xs font-medium text-muted-foreground">Output Output</div>
+                  <div className="border-b px-5 py-2 text-xs font-medium text-muted-foreground">Salida</div>
                   <div className="min-h-0 flex-1 overflow-auto">
                     <pre
                       className={cn(
@@ -378,7 +384,7 @@ export default function CommandsPage() {
                         selected.is_error && "text-red-600 dark:text-red-400",
                       )}
                     >
-                      {selected.output || "(Empty)"}
+                      {selected.output || "(Vacío)"}
                     </pre>
                   </div>
                 </div>

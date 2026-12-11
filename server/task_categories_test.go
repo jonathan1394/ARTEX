@@ -9,10 +9,10 @@ import (
 	"testing"
 )
 
-// TestTaskCategoryBatchRoute pins the contract of the batch move endpoint: it is
-// registered ahead of the /api/tasks/{id}/... patterns, it validates the request
-// before touching the database, and it reports unknown ids per task instead of
-// failing the whole batch.
+// TestTaskCategoryBatchRoute fija el contrato del endpoint de movimiento por lotes: se
+// registra antes que los patrones /api/tasks/{id}/..., valida la solicitud
+// antes de tocar la base de datos e informa los id desconocidos por tarea en vez de
+// hacer fallar todo el lote.
 func TestTaskCategoryBatchRoute(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
@@ -37,20 +37,20 @@ func TestTaskCategoryBatchRoute(t *testing.T) {
 		return rec
 	}
 
-	// category_id is required, and omitting it must not be read as "uncategorize".
+	// category_id es obligatorio, y omitirlo no debe interpretarse como «quitar la categoría».
 	if rec := post(`{"task_ids":["1"]}`); rec.Code != http.StatusBadRequest ||
 		!strings.Contains(rec.Body.String(), "category_id is required") {
 		t.Fatalf("missing category_id: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// An empty selection is rejected before any database work.
+	// Una selección vacía se rechaza antes de cualquier trabajo en la base de datos.
 	if rec := post(`{"task_ids":[],"category_id":null}`); rec.Code != http.StatusBadRequest ||
-		!strings.Contains(rec.Body.String(), "task_ids 数量必须为") {
+		!strings.Contains(rec.Body.String(), "task_ids debe tener entre") {
 		t.Fatalf("empty task_ids: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Unknown and malformed ids come back as per-task failures on a 200, so the
-	// caller can tell exactly which selections went stale.
+	// Los id desconocidos y mal formados vuelven como fallos por tarea con un 200, para que quien
+	// llama sepa exactamente qué selecciones quedaron obsoletas.
 	rec := post(`{"task_ids":["999999999","abc","999999999"],"category_id":null}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("batch status=%d body=%s", rec.Code, rec.Body.String())
@@ -68,14 +68,14 @@ func TestTaskCategoryBatchRoute(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
 		t.Fatalf("decode: %v body=%s", err, rec.Body.String())
 	}
-	// The duplicate id is collapsed, so two entries remain.
+	// El id duplicado se unifica, así que quedan dos entradas.
 	if len(response.Items) != 2 {
 		t.Fatalf("items=%+v, want 2 after de-duplication", response.Items)
 	}
-	if response.Items[0].ID != "999999999" || response.Items[0].OK || response.Items[0].Error != "task not found" {
+	if response.Items[0].ID != "999999999" || response.Items[0].OK || response.Items[0].Error != "La tarea no existe" {
 		t.Fatalf("unknown id entry=%+v", response.Items[0])
 	}
-	if response.Items[1].ID != "abc" || response.Items[1].OK || response.Items[1].Error != "bad task id" {
+	if response.Items[1].ID != "abc" || response.Items[1].OK || response.Items[1].Error != "El id de la tarea no es válido" {
 		t.Fatalf("malformed id entry=%+v", response.Items[1])
 	}
 	if response.Category != nil {

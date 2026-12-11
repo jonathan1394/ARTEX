@@ -2,33 +2,19 @@
 
 import * as React from "react";
 import type { Graph as G6Graph } from "@antv/g6";
-import {
-  AppWindow,
-  Building2,
-  Globe,
-  Link2,
-  type LucideIcon,
-  Radio,
-  RefreshCw,
-  Server,
-  Waypoints,
-} from "lucide-react";
+import { AppWindow, Building2, Globe, Link2, type LucideIcon, Radio, RefreshCw, Server, Waypoints } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
 import type { CoverageAssetRef, CoverageAssetRefs, CoverageGraphEdge, CoverageGraphNode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-// 每个父节点下、同一类型的子节点默认展示的数量；超出折叠，"展示更多"每次再拉这么多。
+// Cantidad de hijos del mismo tipo que se muestran de forma predeterminada bajo cada nodo padre; el
+// excedente se pliega y cada «Mostrar más» carga esta misma cantidad.
 const FOLD_LIMIT = 20;
 const FOLD_STEP = 20;
 
@@ -37,18 +23,19 @@ type Kind = CoverageGraphNode["kind"];
 type KindMeta = { label: string; icon: LucideIcon; iconBg: string; hex: string; size: number };
 
 const kindMeta: Record<Kind, KindMeta> = {
-  company: { label: "Company", icon: Building2, iconBg: "bg-slate-500", hex: "#64748b", size: 46 },
-  root_domain: { label: "Root domain", icon: Globe, iconBg: "bg-indigo-500", hex: "#6366f1", size: 38 },
-  subdomain: { label: "Subdomain", icon: Waypoints, iconBg: "bg-blue-500", hex: "#3b82f6", size: 30 },
+  company: { label: "Empresa", icon: Building2, iconBg: "bg-slate-500", hex: "#64748b", size: 46 },
+  root_domain: { label: "Dominio raíz", icon: Globe, iconBg: "bg-indigo-500", hex: "#6366f1", size: 38 },
+  subdomain: { label: "Subdominio", icon: Waypoints, iconBg: "bg-blue-500", hex: "#3b82f6", size: 30 },
   ip: { label: "IP", icon: Server, iconBg: "bg-cyan-600", hex: "#0891b2", size: 28 },
-  service: { label: "Service", icon: Radio, iconBg: "bg-amber-500", hex: "#f59e0b", size: 26 },
+  service: { label: "Servicio", icon: Radio, iconBg: "bg-amber-500", hex: "#f59e0b", size: 26 },
   app: { label: "App", icon: AppWindow, iconBg: "bg-fuchsia-500", hex: "#d946ef", size: 26 },
   endpoint: { label: "Endpoint", icon: Link2, iconBg: "bg-rose-500", hex: "#f43f5e", size: 20 },
 };
 
-// G6 节点图标用平台一致的 lucide 图标：把 lucide 的 SVG 路径（v1.22）渲染成白色描边的
-// data URI，作为节点 iconSrc（白色在实色/灰色底上都清晰）。手写内嵌，避免 react-dom/server
-// 在 React19/Next 客户端打包的问题。
+// Los nodos de G6 usan los iconos lucide, iguales a los de la plataforma: las rutas SVG de lucide (v1.22)
+// se renderizan como data URI con trazo blanco y se usan como iconSrc del nodo (el blanco se ve nítido
+// sobre fondo de color sólido o gris). Van escritas a mano e incrustadas para evitar los problemas de
+// empaquetar react-dom/server en el cliente con React19/Next.
 function svgUri(inner: string, filled = false): string {
   const attrs = filled
     ? 'fill="#fff" stroke="none"'
@@ -87,7 +74,7 @@ const FOLD_ICON = svgUri(
 );
 
 // ---------------------------------------------------------------------------
-// Folding: full graph → currently-visible node/edge set (自顶向下级联折叠)。
+// Plegado: grafo completo → conjunto de nodos/aristas visibles (plegado en cascada, de arriba abajo).
 // ---------------------------------------------------------------------------
 type FoldNode = {
   fold: true;
@@ -175,7 +162,8 @@ function computeVisible(
 }
 
 // ---------------------------------------------------------------------------
-// G6 数据映射。自定义字段放节点顶层（G6 v5 官方 force 示例约定：style/layout 回调直接读 d.<field>）。
+// Mapeo de datos para G6. Los campos propios van en el nivel superior del nodo (convención del ejemplo
+// oficial force de G6 v5: los callbacks de style/layout leen d.<field> directamente).
 // ---------------------------------------------------------------------------
 type G6NodeDatum = {
   id: string;
@@ -191,8 +179,8 @@ function trunc(s: string, n = 26): string {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
-// 图里的节点文案：服务不显示完整 URL，只显示 端口·标题·状态码；端点只显示 path。
-// 其余类型沿用后端给的 label。
+// Texto de los nodos en el grafo: los servicios no muestran la URL completa, solo puerto·título·código de
+// estado; los endpoints solo muestran path. Los demás tipos usan el label que entrega el backend.
 function graphLabel(n: CoverageGraphNode): string {
   if (n.kind === "service") {
     const parts: string[] = [];
@@ -205,7 +193,7 @@ function graphLabel(n: CoverageGraphNode): string {
     try {
       return new URL(n.url).pathname || "/";
     } catch {
-      /* 非法 URL：回退到完整 label */
+      /* URL no válida: se recurre al label completo */
     }
   }
   return n.label;
@@ -220,7 +208,7 @@ function toG6Nodes(renderNodes: RenderNode[]): G6NodeDatum[] {
         fold: true,
         tested: false,
         inScope: false,
-        lbl: `And also ${rn.hidden.length} items${kindMeta[rn.kind].label}`,
+        lbl: `Y ${rn.hidden.length} más${kindMeta[rn.kind].label}`,
         size: 24,
       };
     }
@@ -236,11 +224,12 @@ function toG6Nodes(renderNodes: RenderNode[]): G6NodeDatum[] {
   });
 }
 
-// G6 的类型把自定义字段归在 data 下，但官方 force 示例（及运行时）按顶层读 d.<field>。
-// 回调形参用 unknown 满足 G6 签名，内部用 nd() 强转回我们的顶层结构。
+// Los tipos de G6 ubican los campos propios dentro de data, pero el ejemplo oficial force (y el tiempo de
+// ejecución) leen d.<field> en el nivel superior. Los parámetros del callback usan unknown para cumplir
+// la firma de G6 y dentro se convierten con nd() a nuestra estructura de nivel superior.
 const nd = (d: unknown) => d as G6NodeDatum;
 
-// 已测=实色高亮；范围内未测=灰；范围外/折叠=更淡的灰 + 虚线描边。
+// Probado = color sólido resaltado; dentro del alcance sin probar = gris; fuera del alcance/plegado = gris más claro + borde discontinuo.
 function nodeFill(d: G6NodeDatum): string {
   if (d.fold) return "#f1f5f9";
   if (!d.inScope) return "#e2e8f0";
@@ -254,7 +243,7 @@ function nodeStroke(d: G6NodeDatum): string {
 }
 
 // ---------------------------------------------------------------------------
-// 抽屉：资产节点看详情；折叠节点看隐藏列表 + "展示更多"。
+// Panel lateral: los nodos de activo muestran el detalle; los plegados, la lista oculta + «Mostrar más».
 // ---------------------------------------------------------------------------
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
   if (children === undefined || children === null || children === "") return null;
@@ -271,7 +260,7 @@ function RefList({ title, items }: { title: string; items: CoverageAssetRef[] })
   return (
     <div>
       <h4 className="text-muted-foreground mb-1 text-xs font-medium">
-        {title}（{items.length}）
+        {title} ({items.length})
       </h4>
       <div className="flex flex-col gap-1">
         {items.map((r) => (
@@ -284,7 +273,7 @@ function RefList({ title, items }: { title: string; items: CoverageAssetRef[] })
             <span className="min-w-32 flex-1 break-words text-foreground">{r.summary || "—"}</span>
             {r.inherited && r.source_task_id && (
               <Badge variant="outline" className="shrink-0">
-                Source #{r.source_task_id} · Read-only
+                Origen #{r.source_task_id} · Solo lectura
               </Badge>
             )}
           </div>
@@ -318,7 +307,7 @@ function AssetSheet({
         if (!cancelled) setRefs(r);
       })
       .catch(() => {
-        /* 无关联或出错：不展示该区块 */
+        /* Sin asociaciones o con error: no se muestra este bloque */
       });
     return () => {
       cancelled = true;
@@ -331,7 +320,9 @@ function AssetSheet({
           <>
             <SheetHeader className="border-b p-4">
               <div className="flex items-center gap-2.5 pr-8">
-                <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg shadow-sm", meta.iconBg)}>
+                <span
+                  className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg shadow-sm", meta.iconBg)}
+                >
                   <Icon className="size-4 text-white" />
                 </span>
                 <div className="min-w-0">
@@ -345,42 +336,42 @@ function AssetSheet({
             <ScrollArea className="min-h-0 flex-1">
               <div className="flex w-full min-w-0 flex-col gap-4 p-4">
                 <section>
-                  <h4 className="text-muted-foreground mb-1 text-xs font-medium">Attribute</h4>
-                  <DetailRow label="Type">{meta.label}</DetailRow>
-                  <DetailRow label="Test status">
+                  <h4 className="text-muted-foreground mb-1 text-xs font-medium">Atributos</h4>
+                  <DetailRow label="Tipo">{meta.label}</DetailRow>
+                  <DetailRow label="Estado de la prueba">
                     {node.in_scope ? (
                       node.tested ? (
-                        <span className="text-emerald-600 dark:text-emerald-400">Tested</span>
+                        <span className="text-emerald-600 dark:text-emerald-400">Probado</span>
                       ) : (
-                        <span className="text-neutral-500">Untested</span>
+                        <span className="text-neutral-500">Sin probar</span>
                       )
                     ) : (
-                      <span className="text-neutral-400">Out of scope (connected node)</span>
+                      <span className="text-neutral-400">Fuera del alcance (nodo de conexión)</span>
                     )}
                   </DetailRow>
-                  <DetailRow label="Domain">{node.domain}</DetailRow>
-                  <DetailRow label="Root domain">{node.root_domain}</DetailRow>
+                  <DetailRow label="Dominio">{node.domain}</DetailRow>
+                  <DetailRow label="Dominio raíz">{node.root_domain}</DetailRow>
                   <DetailRow label="IP">{node.ip}</DetailRow>
-                  <DetailRow label="Port">{node.port ? node.port : undefined}</DetailRow>
+                  <DetailRow label="Puerto">{node.port ? node.port : undefined}</DetailRow>
                   <DetailRow label="URL">
                     {node.url ? <span className="font-mono text-xs break-all">{node.url}</span> : undefined}
                   </DetailRow>
-                  <DetailRow label="Title">{node.page_title}</DetailRow>
-                  <DetailRow label="Status Code">{node.status_code ? node.status_code : undefined}</DetailRow>
+                  <DetailRow label="Título">{node.page_title}</DetailRow>
+                  <DetailRow label="Código de estado">{node.status_code ? node.status_code : undefined}</DetailRow>
                   <DetailRow label="App">{node.app_name}</DetailRow>
-                  <DetailRow label="AssetID">
+                  <DetailRow label="ID del activo">
                     {node.asset_id ? <span className="font-mono text-xs">{node.asset_id}</span> : undefined}
                   </DetailRow>
                 </section>
                 {refs && (refs.intents.length > 0 || refs.facts.length > 0 || refs.findings.length > 0) && (
                   <section className="flex flex-col gap-3 border-t pt-3">
-                    <RefList title="Associated Intent" items={refs.intents} />
-                    <RefList title="Associated Fact" items={refs.facts} />
-                    <RefList title="Associated Finding" items={refs.findings} />
+                    <RefList title="Intenciones asociadas" items={refs.intents} />
+                    <RefList title="Hechos asociados" items={refs.facts} />
+                    <RefList title="Hallazgos asociados" items={refs.findings} />
                   </section>
                 )}
                 <section className="border-t pt-3">
-                  <h4 className="text-muted-foreground mb-1.5 text-xs font-medium">Raw Data</h4>
+                  <h4 className="text-muted-foreground mb-1.5 text-xs font-medium">Datos originales</h4>
                   <pre className="bg-muted/50 text-foreground max-w-full overflow-hidden rounded-md border p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap">
                     {raw}
                   </pre>
@@ -414,9 +405,11 @@ function FoldSheet({
           <>
             <SheetHeader className="border-b p-4">
               <SheetTitle className="text-base">
-                Not displayed{meta.label} ({fold.hidden.length})
+                Sin mostrar: {meta.label} ({fold.hidden.length})
               </SheetTitle>
-              <p className="text-muted-foreground text-xs">Measured items shown first. Click “Show more” to load the next batch.</p>
+              <p className="text-muted-foreground text-xs">
+                Primero se muestran los elementos probados. Haz clic en “Mostrar más” para cargar el siguiente grupo.
+              </p>
             </SheetHeader>
             <ScrollArea className="min-h-0 flex-1">
               <div className="flex flex-col gap-1 p-3">
@@ -445,7 +438,7 @@ function FoldSheet({
             </ScrollArea>
             <div className="border-t p-3">
               <Button className="w-full" variant="outline" onClick={() => onShowMore(fold.groupId)}>
-                Show more (+{FOLD_STEP})
+                Mostrar más (+{FOLD_STEP})
               </Button>
             </div>
           </>
@@ -468,7 +461,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
 
   const containerRef = React.useRef<HTMLDivElement>(null);
   const graphRef = React.useRef<G6Graph | null>(null);
-  // click 处理需要最新的 key→RenderNode 映射（G6 事件回调闭包外读 ref）。
+  // El manejo de click necesita el mapa key→RenderNode más reciente (los callbacks de eventos de G6 leen el ref, fuera del closure).
   const renderMapRef = React.useRef<Map<string, RenderNode>>(new Map());
   const gDataRef = React.useRef<{ nodes: G6NodeDatum[]; edges: { source: string; target: string }[] }>({
     nodes: [],
@@ -480,13 +473,14 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     api
       .taskCoverageGraph(taskId)
       .then((g) => {
-        // 资产覆盖度功能关闭(B1)：仍出图(范围内资产/company 关联依旧可见)，但抹平
-        // tested 状态——不显示测试进度、不做已测高亮。
+        // Función de cobertura de activos desactivada (B1): el grafo se sigue mostrando (los activos dentro del
+        // alcance y las asociaciones con company siguen visibles), pero se anula el estado tested: no se muestra
+        // el avance de las pruebas ni se resalta lo probado.
         const nodes = coverageEnabled ? (g.nodes ?? []) : (g.nodes ?? []).map((n) => ({ ...n, tested: false }));
         setData({ nodes, edges: g.edges ?? [] });
       })
       .catch(() => {
-        /* 保留上一次数据 */
+        /* Se conservan los datos anteriores */
       })
       .finally(() => setLoading(false));
   }, [taskId, coverageEnabled]);
@@ -503,14 +497,17 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     [data, expanded],
   );
 
-  // 结构签名：只在可见节点/边集合变化时重建图 + 重跑布局，避免无谓抖动。
+  // Firma de la estructura: el grafo se reconstruye + el layout se vuelve a ejecutar solo cuando cambia el conjunto de nodos/aristas visibles, para evitar saltos innecesarios.
   const sig = React.useMemo(
     () =>
-      `${renderNodes.map((n) => `${n.key}:${n.fold ? "f" : n.node.tested ? "t" : "u"}`).sort().join(",")}|${renderEdges.length}`,
+      `${renderNodes
+        .map((n) => `${n.key}:${n.fold ? "f" : n.node.tested ? "t" : "u"}`)
+        .sort()
+        .join(",")}|${renderEdges.length}`,
     [renderNodes, renderEdges],
   );
 
-  // 维护 gDataRef + renderMapRef（供事件与图数据应用读取）。
+  // Mantiene gDataRef + renderMapRef (los leen los eventos y la aplicación de datos del grafo).
   gDataRef.current = {
     nodes: toG6Nodes(renderNodes),
     edges: renderEdges.map((e) => ({ source: e.src, target: e.dst })),
@@ -523,15 +520,16 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     const graph = graphRef.current;
     if (!graph || graph.destroyed) return;
     graph.setData(gDataRef.current);
-    // render() 异步跑 d3-force 布局;若组件在布局落地前被卸载/销毁,g6 会在已清空的
-    // context 上访问 transform 抛错(见 runtime/layout transformDataAfterLayout)。这是纯
-    // teardown 竞态,吞掉它,不影响功能;真正的渲染错误(图未销毁)仍打日志。
+    // render() ejecuta el layout d3-force de forma asíncrona; si el componente se desmonta/destruye antes de
+    // que el layout termine, g6 accede a transform sobre un context ya vaciado y lanza un error (ver
+    // transformDataAfterLayout en runtime/layout). Es una condición de carrera propia del teardown: se
+    // absorbe y no afecta la función; los errores de renderizado reales (con el grafo sin destruir) sí van al log.
     void graph.render().catch((err) => {
       if (!graph.destroyed) console.error("[coverage-graph] render:", err);
     });
   }, []);
 
-  // 建图（一次）。动态 import 避开 SSR/静态导出期的 window 依赖。
+  // Construye el grafo (una vez). El import dinámico evita la dependencia de window durante SSR/la exportación estática.
   React.useEffect(() => {
     let destroyed = false;
     let graph: G6Graph | null = null;
@@ -571,7 +569,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
           collide: { radius: (d: unknown) => (nd(d).size ? nd(d).size : 20) + 8 },
           link: {
             distance: (edge: unknown) => {
-              // 顶层（公司/根域名）离子节点远一点，叶子近一点。edge.source 可能是 id 或已解析节点。
+              // El nivel superior (empresa/dominio raíz) queda un poco más lejos de sus hijos y las hojas un poco más cerca. edge.source puede ser un id o un nodo ya resuelto.
               const s = (edge as { source: string | { id?: string } }).source;
               const srcId = typeof s === "string" ? s : (s?.id ?? "");
               const src = renderMapRef.current.get(srcId);
@@ -598,19 +596,19 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     })();
     return () => {
       destroyed = true;
-      // 先停布局再销毁:尽量缩短"布局在飞、context 被清空"的竞态窗口。
+      // Primero se detiene el layout y luego se destruye: así se acorta al máximo la ventana de la condición de carrera «layout en curso, context vaciado».
       try {
         graph?.stopLayout();
       } catch {
-        /* 图可能尚未建成或已无布局上下文 */
+        /* El grafo puede no estar construido todavía o ya no tener contexto de layout */
       }
       graph?.destroy();
       graphRef.current = null;
     };
   }, [applyData]);
 
-  // 可见集合变化 → 重新灌数据 + 布局。sig 只作为重排触发器（applyData 读 gDataRef）。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: sig 是刻意的重排触发依赖
+  // Cambia el conjunto visible → se vuelven a cargar los datos + el layout. sig solo actúa como disparador del reacomodo (applyData lee gDataRef).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sig es una dependencia intencional que dispara la reorganización
   React.useEffect(() => {
     applyData();
   }, [sig, applyData]);
@@ -639,24 +637,26 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
 
-      {/* 图例 + 统计 + 刷新（叠加层） */}
+      {/* Leyenda + estadísticas + actualizar (capa superpuesta) */}
       <div className="bg-card/95 pointer-events-auto absolute top-3 left-3 flex max-w-[340px] flex-col gap-2.5 rounded-lg border p-3 text-xs shadow-sm backdrop-blur">
         <div className="flex items-center justify-between gap-3">
           {total > 0 ? (
             <span className="text-muted-foreground">
-              In scope <span className="text-foreground font-semibold tabular-nums">{inScope}</span>
+              En alcance <span className="text-foreground font-semibold tabular-nums">{inScope}</span>
               {coverageEnabled && (
                 <>
                   {" "}
-                  · Measured{" "}
+                  · Probados{" "}
                   <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{tested}</span>
                 </>
               )}
             </span>
           ) : (
-            <span className="text-muted-foreground">{loading ? "Loading…" : "No in-scope assets (anchor task range first)"}</span>
+            <span className="text-muted-foreground">
+              {loading ? "Cargando…" : "No hay activos en el alcance (primero define el alcance de la tarea)"}
+            </span>
           )}
-          <Button variant="ghost" size="icon" className="size-6" onClick={fetchGraph} title="Refresh">
+          <Button variant="ghost" size="icon" className="size-6" onClick={fetchGraph} title="Actualizar">
             <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
           </Button>
         </div>
@@ -678,19 +678,21 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
           {coverageEnabled && (
             <>
               <span className="inline-flex items-center gap-1.5">
-                <span className="size-3 rounded-full bg-emerald-500" /> Measured (highlighted)
+                <span className="size-3 rounded-full bg-emerald-500" /> Probado (resaltado)
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="size-3 rounded-full bg-neutral-400" /> Unmeasured
+                <span className="size-3 rounded-full bg-neutral-400" /> Sin probar
               </span>
             </>
           )}
           <span className="inline-flex items-center gap-1.5">
-            <span className="size-3 rounded-full border border-dashed border-neutral-400 bg-neutral-200" /> Out of scope
+            <span className="size-3 rounded-full border border-dashed border-neutral-400 bg-neutral-200" /> Fuera del
+            alcance
           </span>
         </div>
         <p className="text-muted-foreground/80 border-border/60 border-t pt-2 leading-relaxed">
-          Force-directed layout, drag nodes, scroll to zoom; gray “⋯” collapsed node; click to expand.
+          Diseño por fuerzas: arrastra los nodos y usa la rueda para hacer zoom; los nodos grises “⋯” están contraídos,
+          haz clic para expandirlos.
         </p>
       </div>
 

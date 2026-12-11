@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-// Task is a row in the task registry (1:1 with an exploration).
+// Task es una fila del registro de tareas (1:1 con una exploración).
 type Task struct {
 	ID            int64      `json:"id"`
-	Name          string     `json:"name"` // 可选任务名称;空=未命名
+	Name          string     `json:"name"` // nombre opcional de la tarea; vacío=sin nombre
 	CategoryID    *int64     `json:"category_id,omitempty"`
 	CategoryName  string     `json:"category_name,omitempty"`
 	Pinned        bool       `json:"pinned"`
@@ -26,8 +26,8 @@ type Task struct {
 	QueuedAt      *time.Time `json:"queued_at,omitempty"`
 	QueueMode     string     `json:"queue_mode,omitempty"`
 	LLMProfileID  *int64     `json:"llm_profile_id,omitempty"`
-	// Task-level ordered LLM chain. LLMProfileID remains the compatibility alias
-	// for ActiveLLMProfileID while older API clients still send one profile id.
+	// Cadena ordenada de LLM a nivel de tarea. LLMProfileID sigue siendo el alias de compatibilidad
+	// de ActiveLLMProfileID mientras clientes antiguos de la API sigan enviando un solo id de perfil.
 	LLMProfileIDs      []int64    `json:"llm_profile_ids,omitempty"`
 	ActiveLLMProfileID *int64     `json:"active_llm_profile_id,omitempty"`
 	LLMChainRevision   int64      `json:"-"`
@@ -35,25 +35,28 @@ type Task struct {
 	LLMFailoverReason  string     `json:"llm_failover_reason,omitempty"`
 	SourceTaskIDs      []int64    `json:"source_task_ids,omitempty"`
 	CompanyIDs         []int64    `json:"company_ids,omitempty"`
-	ParentRef          string     `json:"parent_ref,omitempty"` // 父任务 id(编排 spawn 记录;空=顶层)
+	ParentRef          string     `json:"parent_ref,omitempty"` // id de la tarea padre (registrado por el spawn de la orquestación; vacío=nivel superior)
 	CreatedAt          time.Time  `json:"created_at"`
-	CompletedAt        *time.Time `json:"completed_at,omitempty"` // 进入终态(done/failed/timeout)的时刻;非终态为 nil
-	// 任务级超时(见 docs/任务级超时与收尾设计.md)。
-	TimeoutSeconds int        `json:"timeout_seconds"`        // 0=不限时
-	FirstRunAt     *time.Time `json:"first_run_at,omitempty"` // 首次真正开始运行的时刻(非 created_at);nil=尚未运行
-	DeadlineAt     *time.Time `json:"deadline_at,omitempty"`  // = first_run_at + timeout_seconds;nil=不限或未运行
-	// planner 心跳触发间隔(秒)：距上轮 plan 结束/任务开始满该值且期间无触发 → 触发一轮。
-	// 下限=默认=300(5min)，低于一律抬到 300(在 CreateTask 归一)。见 docs/planner-trigger-impl-plan.md
+	CompletedAt        *time.Time `json:"completed_at,omitempty"` // momento en que entró en estado terminal (done/failed/timeout); nil si no es terminal
+	// Tiempo límite a nivel de tarea.
+	TimeoutSeconds int        `json:"timeout_seconds"`        // 0=sin límite de tiempo
+	FirstRunAt     *time.Time `json:"first_run_at,omitempty"` // momento en que empezó a ejecutarse realmente por primera vez (no created_at); nil=aún no se ejecutó
+	DeadlineAt     *time.Time `json:"deadline_at,omitempty"`  // = first_run_at + timeout_seconds; nil=sin límite o sin ejecutar
+	// Intervalo de activación del latido del planner (segundos): si pasa este valor desde el fin de la ronda de
+	// plan anterior/el inicio de la tarea sin ninguna activación → se activa una ronda.
+	// Mínimo=predeterminado=300 (5min); todo valor menor se eleva a 300 (se normaliza en CreateTask).
 	PlanHeartbeatSeconds int `json:"plan_heartbeat_seconds"`
-	// CoverageEnabled 是「资产覆盖度功能」总开关(默认 true)。false 时：不计算/不展示测试
-	// 覆盖度、不自动累积 task_scope(source=auto)、不给 agent 开放 add_task_scope/
-	// list_untested_assets、态势里不注入 coverage 块(scope 字段仍保留)。company 关联
-	// (task_scope kind=company)与此开关无关，永不受影响。见 db/task_scope.go。
+	// CoverageEnabled es el interruptor general de la «función de cobertura de activos» (true por defecto).
+	// Con false: no se calcula ni se muestra la cobertura de pruebas, no se acumula task_scope automáticamente
+	// (source=auto), no se habilitan add_task_scope/list_untested_assets para el agente y no se inyecta el
+	// bloque coverage en el panorama de la situación (el campo scope sí se conserva). La asociación con
+	// empresas (task_scope kind=company) es ajena a este interruptor y nunca se ve afectada. Ver
+	// db/task_scope.go.
 	CoverageEnabled bool `json:"coverage_enabled"`
 }
 
-// TaskDeleteResult reports optional related-data cleanup performed in the same
-// transaction as the task/exploration delete.
+// TaskDeleteResult informa la limpieza opcional de datos relacionados realizada en la misma
+// transacción que el borrado de la tarea/exploración.
 type TaskDeleteResult struct {
 	AssetsDeleted     int64
 	AssetsDetached    int64
@@ -61,36 +64,37 @@ type TaskDeleteResult struct {
 	LLMRecordsDeleted int64
 }
 
-// TaskDeletePreparation is produced inside the PostgreSQL deletion transaction
-// after asset and anchor writers have been excluded. Prepare callbacks may use
-// TrafficHosts to stage an external traffic deletion before PostgreSQL commits.
+// TaskDeletePreparation se produce dentro de la transacción de borrado de PostgreSQL
+// después de excluir a quienes escriben activos y anclajes. Los callbacks Prepare pueden usar
+// TrafficHosts para preparar un borrado de tráfico externo antes de que PostgreSQL confirme.
 type TaskDeletePreparation struct {
 	ExplorationID int64
 	TrafficHosts  []string
 }
 
-// IsTerminal reports whether a task status is a terminal (finished) state.
-// 单一真源，替换散落各处的 done/failed 硬编码判定。
+// IsTerminal indica si el estado de una tarea es terminal (finalizado).
+// Fuente única de verdad; reemplaza las comprobaciones de done/failed escritas a mano por todas partes.
 func IsTerminal(status string) bool {
 	return status == "done" || status == "failed" || status == "timeout"
 }
 
-// CreateTask creates an exploration + task in one transaction and returns the task.
-// timeoutSeconds is the task-level wall-clock budget (0 = 不限时); deadline_at is
-// stamped later at first real run (see engine), not here.
-// MinPlanHeartbeatSeconds 是 planner 心跳间隔的下限 = 默认 = 10min。
-// 低于它(含缺省 0 / 负值 / 误配的小值)一律抬到 10min，防止把 planner 打爆。
+// CreateTask crea una exploración + una tarea en una sola transacción y devuelve la tarea.
+// timeoutSeconds es el presupuesto de tiempo real a nivel de tarea (0 = sin límite de tiempo); deadline_at
+// se registra más tarde, en la primera ejecución real (ver engine), no aquí.
+// MinPlanHeartbeatSeconds es el mínimo del intervalo de latido del planner = predeterminado = 10min.
+// Todo valor menor (incluidos el 0 por omisión / los negativos / los valores pequeños mal configurados) se
+// eleva a 10min, para no saturar al planner.
 const MinPlanHeartbeatSeconds = 600
 
-// MaxTaskSourceCount bounds the amount of live inherited context one task can
-// pull into every planner/main-agent prompt. Inheritance is intentionally direct
-// only; keeping the fan-in bounded also prevents a single create request from
-// multiplying graph and asset-context queries without limit.
+// MaxTaskSourceCount limita la cantidad de contexto heredado vivo que una tarea puede
+// incorporar en cada prompt del planner/agente principal. La herencia es intencionalmente solo
+// directa; mantener acotada la cantidad de orígenes también evita que una sola solicitud de creación
+// multiplique sin límite las consultas de grafo y de contexto de activos.
 const MaxTaskSourceCount = 8
 
-// MaxTaskCompanyCount bounds the number of company asset scopes attached to a
-// task. Company scopes are prompt context, and their currently attributed
-// assets are snapshotted into the task at creation time.
+// MaxTaskCompanyCount limita la cantidad de alcances de activos de empresa vinculados a una
+// tarea. Los alcances de empresa son contexto del prompt, y los activos que tienen atribuidos en ese
+// momento se capturan en la tarea al crearla.
 const MaxTaskCompanyCount = 32
 
 const taskCompanyAssetSource = "company"
@@ -100,8 +104,8 @@ var (
 	ErrTaskCompanyNotFound   = errors.New("task company not found")
 )
 
-// NormalizeTaskCompanyIDs validates IDs and removes duplicates while retaining
-// the user's first-seen order.
+// NormalizeTaskCompanyIDs valida los ID y elimina los duplicados conservando
+// el orden de primera aparición del usuario.
 func NormalizeTaskCompanyIDs(ids []int64) ([]int64, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -141,25 +145,28 @@ func (d *DB) CreateTask(description, goal string, llmProfileID *int64, timeoutSe
 	})
 }
 
-// TaskCreateOptions contains the task data that must be committed atomically
-// with the task/exploration row.
+// TaskCreateOptions contiene los datos de la tarea que deben confirmarse de forma atómica
+// con la fila de la tarea/exploración.
 type TaskCreateOptions struct {
-	Name                 string // 可选任务名称;空=未命名
+	Name                 string // nombre opcional de la tarea; vacío=sin nombre
 	CategoryID           *int64
 	SourceTaskIDs        []int64
 	CompanyIDs           []int64
 	LLMProfileIDs        []int64
 	TimeoutSeconds       int
 	PlanHeartbeatSeconds int
-	// CoverageEnabled 是「资产覆盖度功能」开关;nil=默认开(true)，让不关心该开关的创建
-	// 路径(编排 spawn、老 API)沿用原行为。仅 web 创建任务时可显式传 false 关闭。
+	// CoverageEnabled es el interruptor de la «función de cobertura de activos»; nil=activada por defecto
+	// (true), para que las rutas de creación a las que no les importa (spawn de la orquestación, API antigua)
+	// conserven el comportamiento original. Solo al crear la tarea desde la web se puede pasar false explícito
+	// para desactivarla.
 	CoverageEnabled *bool
-	// InterceptRules 是任务级资产拦截规则,创建时随任务在同一事务内写入 task_intercept_rules。
+	// InterceptRules son las reglas de intercepción de activos a nivel de tarea; al crear la tarea se escriben en
+	// task_intercept_rules dentro de la misma transacción.
 	InterceptRules []TaskInterceptRuleInput
 }
 
-// CreateTaskWithOptions creates an exploration, task, direct source relations,
-// and the ordered task LLM chain in one transaction.
+// CreateTaskWithOptions crea en una sola transacción una exploración, una tarea, las relaciones
+// directas con sus orígenes y la cadena ordenada de LLM de la tarea.
 func (d *DB) CreateTaskWithOptions(description, goal string, opts TaskCreateOptions) (*Task, error) {
 	if len(opts.SourceTaskIDs) > MaxTaskSourceCount {
 		return nil, fmt.Errorf("too many source tasks: got %d, maximum is %d", len(opts.SourceTaskIDs), MaxTaskSourceCount)
@@ -178,13 +185,13 @@ func (d *DB) CreateTaskWithOptions(description, goal string, opts TaskCreateOpti
 	if err := tx.QueryRow(`INSERT INTO explorations(description, goal) VALUES ($1,$2) RETURNING id`, description, goal).Scan(&expID); err != nil {
 		return nil, err
 	}
-	// origin fact: the exploration graph's root, a KindFact node (state='origin')
-	// holding the original task description. Goals/intents/findings descend from
-	// it, and the seeded target asset is anchored to it as lineage (the asset graph
-	// is global and shared, not isolated per task). Being a fact (not a special 'begin' kind) lets every
-	// intent uniformly connect to a fact node, including the first ones.
+	// fact de origen: la raíz del grafo de exploración, un nodo KindFact (state='origin')
+	// que contiene la descripción original de la tarea. Los objetivos/intenciones/hallazgos descienden de
+	// él, y el activo objetivo inicial se ancla a él como linaje (el grafo de activos
+	// es global y compartido, no aislado por tarea). Ser un fact (no un tipo especial 'begin') permite que
+	// toda intención se conecte uniformemente a un nodo fact, incluidas las primeras.
 	originPayload, _ := json.Marshal(map[string]any{
-		"summary":     "任务起点：" + description + "；目标：" + goal,
+		"summary":     "Punto de partida de la tarea: " + description + "; objetivo: " + goal,
 		"description": description,
 		"goal":        goal,
 	})
@@ -255,8 +262,8 @@ func insertTaskCompanies(tx *sql.Tx, taskID int64, companyIDs []int64) error {
 	if len(companyIDs) == 0 {
 		return nil
 	}
-	// Company scope edits rebuild assets.company_id. Serialize the creation-time
-	// snapshot with those edits so the task sees one committed attribution state.
+	// Las ediciones del alcance de una empresa reconstruyen assets.company_id. Serializar la instantánea
+	// tomada al crear con esas ediciones para que la tarea vea un único estado de atribución confirmado.
 	if err := lockCompanyScopeMutation(tx); err != nil {
 		return err
 	}
@@ -267,7 +274,7 @@ WITH requested(company_id, position) AS (
     FROM unnest($2::bigint[]) WITH ORDINALITY AS requested(company_id, position)
 ), inserted AS (
     INSERT INTO task_scope(task_id, kind, company_id, source, reason)
-    SELECT $1, 'company', companies.id, 'manual', '任务创建时关联企业'
+    SELECT $1, 'company', companies.id, 'manual', 'Empresa vinculada al crear la tarea'
     FROM requested
     JOIN companies ON companies.id=requested.company_id
     ORDER BY requested.position
@@ -281,9 +288,9 @@ SELECT count(*) FROM inserted`, taskID, companyIDs).Scan(&inserted)
 		return fmt.Errorf("%w: one or more companies do not exist", ErrTaskCompanyNotFound)
 	}
 
-	// Updating task_ids fires sync_task_asset_links, which first creates generic
-	// source rows. The provenance upsert must therefore run afterwards so the
-	// company name and creation-time reason remain visible to operators.
+	// Actualizar task_ids activa sync_task_asset_links, que primero crea filas de origen
+	// genéricas. Por eso el upsert de procedencia debe ejecutarse después, para que el
+	// nombre de la empresa y el motivo registrado al crear sigan siendo visibles para los operadores.
 	if _, err := tx.Exec(`
 UPDATE assets
 SET task_ids=CASE
@@ -295,7 +302,7 @@ WHERE company_id=ANY($2::bigint[])`, taskID, companyIDs); err != nil {
 	}
 	if _, err := tx.Exec(`
 INSERT INTO task_asset_links(task_id, asset_id, source, source_summary)
-SELECT $1, asset.id, $3, '任务创建时关联企业：' || company.name
+SELECT $1, asset.id, $3, 'Empresa vinculada al crear la tarea: ' || company.name
 FROM assets asset
 JOIN companies company ON company.id=asset.company_id
 WHERE asset.company_id=ANY($2::bigint[])
@@ -355,15 +362,16 @@ func scanTask(sc interface{ Scan(...any) error }) (*Task, error) {
 	return &t, nil
 }
 
-// SetParentRef records a task's parent task id (编排 agent spawn_task 关联).
+// SetParentRef registra el id de la tarea padre de una tarea (asociación con
+// spawn_task del agente de orquestación).
 func (d *DB) SetParentRef(id int64, parentRef string) error {
 	_, err := d.Exec(`UPDATE tasks SET parent_ref=NULLIF($2,'') WHERE id=$1`, id, parentRef)
 	return err
 }
 
-// ListTasks returns alive tasks with pinned tasks first, then newest ids.
+// ListTasks devuelve las tareas vivas, primero las fijadas y luego por id más reciente.
 func (d *DB) ListTasks() ([]*Task, error) {
-	// id 是 BIGSERIAL，同一时刻创建的任务也有稳定且唯一的顺序。
+	// id es BIGSERIAL, así que las tareas creadas en el mismo instante también tienen un orden estable y único.
 	rows, err := d.Query(`SELECT ` + taskCols + ` FROM tasks WHERE deleted_at IS NULL
 ORDER BY (pinned_at IS NOT NULL) DESC, pinned_at DESC NULLS LAST, id DESC`)
 	if err != nil {
@@ -388,14 +396,14 @@ ORDER BY (pinned_at IS NOT NULL) DESC, pinned_at DESC NULLS LAST, id DESC`)
 	return out, nil
 }
 
-// TaskPatch updates task list metadata without changing execution state.
+// TaskPatch actualiza los metadatos de la lista de tareas sin cambiar el estado de ejecución.
 type TaskPatch struct {
 	Name   *string
 	Pinned *bool
 }
 
-// UpdateTask applies a partial task name/pin mutation and returns the updated row.
-// Re-pinning an already pinned task preserves its original position.
+// UpdateTask aplica un cambio parcial de nombre/fijado de la tarea y devuelve la fila actualizada.
+// Volver a fijar una tarea ya fijada conserva su posición original.
 func (d *DB) UpdateTask(id int64, patch TaskPatch) (*Task, error) {
 	task, err := scanTask(d.QueryRow(`UPDATE tasks SET
 	name = CASE WHEN $2::boolean THEN $3 ELSE name END,
@@ -415,7 +423,7 @@ RETURNING `+taskCols, id, patch.Name != nil, patch.Name, patch.Pinned))
 	return task, nil
 }
 
-// GetTask returns one alive task (nil if not found/deleted).
+// GetTask devuelve una tarea viva (nil si no se encuentra o está eliminada).
 func (d *DB) GetTask(id int64) (*Task, error) {
 	t, err := scanTask(d.QueryRow(`SELECT `+taskCols+` FROM tasks WHERE id=$1 AND deleted_at IS NULL`, id))
 	if err != nil {
@@ -430,14 +438,14 @@ func (d *DB) GetTask(id int64) (*Task, error) {
 	return t, nil
 }
 
-// SetPaused persists a task's paused flag.
+// SetPaused persiste el indicador de pausa de una tarea.
 func (d *DB) SetPaused(id int64, paused bool) error {
 	_, err := d.Exec(`UPDATE tasks SET paused=$1 WHERE id=$2`, paused, id)
 	return err
 }
 
-// Enqueue places a task at the tail of the persistent admission queue. Repeating
-// the operation while it is already queued keeps its original FIFO position.
+// Enqueue coloca una tarea al final de la cola de admisión persistente. Repetir
+// la operación cuando ya está en cola conserva su posición FIFO original.
 func (d *DB) Enqueue(id int64, mode string) error {
 	if mode != "bootstrap" && mode != "resume" {
 		return fmt.Errorf("invalid queue mode %q", mode)
@@ -453,8 +461,8 @@ WHERE id=$1`, id, mode)
 	return err
 }
 
-// Dequeue removes the concurrency hold. clearMode is false when a user pauses a
-// queued task, preserving whether its next admission must bootstrap or resume.
+// Dequeue quita la retención por concurrencia. clearMode es false cuando un usuario pausa una
+// tarea en cola, y así se conserva si su próxima admisión debe inicializarse o reanudarse.
 func (d *DB) Dequeue(id int64, clearMode bool) error {
 	_, err := d.Exec(`UPDATE tasks
 SET queued=false,
@@ -464,8 +472,8 @@ WHERE id=$1`, id, clearMode)
 	return err
 }
 
-// SetQueued is the compatibility helper used by older callers and tests. New
-// scheduling code should use Enqueue/Dequeue so FIFO metadata is explicit.
+// SetQueued es la función auxiliar de compatibilidad que usan llamadores antiguos y pruebas. El código
+// nuevo de planificación debe usar Enqueue/Dequeue para que los metadatos FIFO sean explícitos.
 func (d *DB) SetQueued(id int64, queued bool) error {
 	if queued {
 		return d.Enqueue(id, "bootstrap")
@@ -473,10 +481,10 @@ func (d *DB) SetQueued(id int64, queued bool) error {
 	return d.Dequeue(id, true)
 }
 
-// SetStatus updates a task's lifecycle status. Entering a terminal state
-// (done/failed/timeout) stamps completed_at once (COALESCE keeps the first stamp
-// stable); moving back to a non-terminal state clears it, so a re-run has no stale
-// finish time.
+// SetStatus actualiza el estado del ciclo de vida de una tarea. Entrar en un estado terminal
+// (done/failed/timeout) registra completed_at una sola vez (COALESCE mantiene estable la primera
+// marca); volver a un estado no terminal lo borra, para que una nueva ejecución no tenga una
+// hora de finalización obsoleta.
 func (d *DB) SetStatus(id int64, status string) error {
 	_, err := d.Exec(`
 UPDATE tasks
@@ -486,10 +494,11 @@ UPDATE tasks
 	return err
 }
 
-// SetTerminalStatusGuarded sets a terminal status only when the task is NOT already
-// terminal, so a completed↔timeout race resolves to the first writer (won=true).
-// Returns won=false (no error) when another terminal status already stuck — the
-// caller then leaves it alone. Non-terminal transitions / re-run still use SetStatus.
+// SetTerminalStatusGuarded define un estado terminal solo cuando la tarea NO está ya en uno
+// terminal, de modo que una condición de carrera completed↔timeout la gana el primero que escribe (won=true).
+// Devuelve won=false (sin error) cuando otro estado terminal ya quedó fijado; quien
+// llama lo deja entonces como está. Las transiciones no terminales / nuevas ejecuciones siguen
+// usando SetStatus.
 func (d *DB) SetTerminalStatusGuarded(id int64, status string) (won bool, err error) {
 	res, err := d.Exec(`
 UPDATE tasks
@@ -503,17 +512,18 @@ UPDATE tasks
 	return n > 0, nil
 }
 
-// StampFirstRun records a task's first-real-run moment and computes its absolute
-// deadline (= now + timeoutSeconds). Idempotent: only stamps when first_run_at is
-// still NULL, so restarts / re-entries keep the original clock. timeoutSeconds<=0
-// leaves deadline_at NULL (不限时). Returns the resulting deadline (nil = 不限/未变).
+// StampFirstRun registra el momento de la primera ejecución real de una tarea y calcula su límite
+// absoluto (= ahora + timeoutSeconds). Idempotente: solo registra cuando first_run_at
+// sigue en NULL, así los reinicios / reingresos conservan el reloj original. timeoutSeconds<=0
+// deja deadline_at en NULL (sin límite de tiempo). Devuelve el límite resultante
+// (nil = sin límite/sin cambios).
 func (d *DB) StampFirstRun(id int64, timeoutSeconds int) (*time.Time, error) {
 	var deadline *time.Time
 	err := d.QueryRow(`
 UPDATE tasks
    SET first_run_at = COALESCE(first_run_at, now()),
        deadline_at  = CASE
-           WHEN first_run_at IS NOT NULL THEN deadline_at            -- 已盖过章：不动
+           WHEN first_run_at IS NOT NULL THEN deadline_at            -- ya registrado: no se toca
            WHEN $2 > 0 THEN now() + make_interval(secs => $2)
            ELSE NULL END
  WHERE id = $1
@@ -521,32 +531,32 @@ UPDATE tasks
 	return deadline, err
 }
 
-// DeleteTask preserves the historical behavior: remove the task and its
-// exploration subgraph while retaining global assets.
+// DeleteTask conserva el comportamiento histórico: elimina la tarea y su
+// subgrafo de exploración, y conserva los activos globales.
 func (d *DB) DeleteTask(id int64) error {
 	_, err := d.DeleteTaskCascade(id, false, false)
 	return err
 }
 
-// DeleteTaskCascade hard-deletes a task and its exploration subgraph
-// (nodes/edges/activity via ON DELETE CASCADE). Optional standalone findings and
-// assets owned only by this task are deleted in the same transaction; shared
-// assets are retained and only have this task id detached. deleteLLMRecords is
-// optional to preserve callers of the original two-option API.
+// DeleteTaskCascade hace un borrado físico de una tarea y su subgrafo de exploración
+// (nodos/aristas/actividad vía ON DELETE CASCADE). Opcionalmente, los hallazgos independientes y
+// los activos que solo pertenecen a esta tarea se eliminan en la misma transacción; los activos
+// compartidos se conservan y solo se les desvincula el id de esta tarea. deleteLLMRecords es
+// opcional para no afectar a quienes llaman a la API original de dos opciones.
 func (d *DB) DeleteTaskCascade(id int64, deleteAssets, deleteFindings bool, deleteLLMRecords ...bool) (TaskDeleteResult, error) {
 	deleteRecords := len(deleteLLMRecords) > 0 && deleteLLMRecords[0]
 	return d.DeleteTaskCascadePrepared(id, deleteAssets, deleteFindings, deleteRecords, nil)
 }
 
-// DeleteTaskCascadePrepared coordinates reversible external deletion with the
-// PostgreSQL cascade. When prepare is non-nil, host ownership is resolved and
-// prepare is invoked inside this transaction while asset and anchor writers are
-// excluded. The locks remain held through commit, closing the window where a
-// host could become shared after its traffic had already been staged.
+// DeleteTaskCascadePrepared coordina un borrado externo reversible con la
+// cascada de PostgreSQL. Cuando prepare no es nil, la propiedad de los hosts se resuelve y
+// prepare se invoca dentro de esta transacción, mientras se excluye a quienes escriben activos y
+// anclajes. Los bloqueos se mantienen hasta el commit, lo que cierra la ventana en la que un
+// host podría pasar a ser compartido después de que su tráfico ya se hubiera preparado para borrar.
 //
-// prepare must only stage reversible work. Any returned error or later database
-// error rolls PostgreSQL back; the caller remains responsible for rolling back
-// external work that its callback staged successfully.
+// prepare solo debe preparar trabajo reversible. Cualquier error devuelto o un error posterior de
+// la base de datos revierte PostgreSQL; quien llama sigue siendo responsable de revertir el
+// trabajo externo que su callback haya preparado con éxito.
 func (d *DB) DeleteTaskCascadePrepared(
 	id int64,
 	deleteAssets, deleteFindings, deleteLLMRecords bool,
@@ -561,15 +571,15 @@ func (d *DB) DeleteTaskCascadePrepared(
 	var expID int64
 	if err := tx.QueryRow(`SELECT exploration_id FROM tasks WHERE id=$1 FOR UPDATE`, id).Scan(&expID); err != nil {
 		if err == sql.ErrNoRows {
-			return result, nil // already gone
+			return result, nil // ya no existe
 		}
 		return result, err
 	}
 
-	// SHARE ROW EXCLUSIVE conflicts with every INSERT/UPDATE/DELETE on these
-	// tables and with another coordinated deletion. Taking both in one fixed order
-	// prevents phantoms (a distinct asset row for the same host) as well as new
-	// ownership/anchor references until the deletion transaction commits.
+	// SHARE ROW EXCLUSIVE entra en conflicto con todo INSERT/UPDATE/DELETE sobre estas
+	// tablas y con otro borrado coordinado. Tomar ambos en un orden fijo
+	// evita filas fantasma (una fila de activo distinta para el mismo host) y también nuevas
+	// referencias de propiedad/anclaje hasta que la transacción de borrado se confirma.
 	if deleteAssets || prepare != nil {
 		if _, err := tx.Exec(`LOCK TABLE assets, exploration_anchors IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 			return result, err
@@ -588,10 +598,10 @@ func (d *DB) DeleteTaskCascadePrepared(
 		}
 	}
 	if deleteAssets {
-		// Ownership is the union of explicit task_ids and this exploration's anchors.
-		// An asset is deletable only when no other live task references it through
-		// either mechanism. This covers legacy anchor-only seeds without destroying
-		// evidence anchored by another task.
+		// La propiedad es la unión de los task_ids explícitos y los anclajes de esta exploración.
+		// Un activo solo se puede eliminar cuando ninguna otra tarea viva lo referencia por
+		// cualquiera de los dos mecanismos. Esto cubre los activos iniciales antiguos que solo tienen anclaje
+		// sin destruir evidencia anclada por otra tarea.
 		res, err := tx.Exec(`
 WITH candidate_assets AS (
   SELECT id FROM assets WHERE $1 = ANY(task_ids)
@@ -642,8 +652,8 @@ DELETE FROM assets a USING deletable d WHERE a.id=d.id`, id, expID)
 		}
 		result.LLMRecordsDeleted, _ = res.RowsAffected()
 	}
-	// llm_usage (the token metering ledger) is intentionally NOT deleted with the
-	// task — it is kept as historical accounting even after the task is gone.
+	// llm_usage (el registro de medición de tokens) intencionalmente NO se elimina con la
+	// tarea: se conserva como contabilidad histórica incluso después de que la tarea desaparece.
 	if _, err := tx.Exec(`DELETE FROM tasks WHERE id=$1`, id); err != nil {
 		return result, err
 	}

@@ -15,13 +15,14 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// wireAgentAugment connects the PG agent_visibility table into the agent runtime:
-// an agent's visible skills are loaded from the filesystem and packed into one
-// Skill meta-tool; its visible stdio MCP servers are spawned and expanded to
-// mcp__server__tool. skillDir is the root directory of all skill subdirectories.
-// hostTools, if set, returns runtime host tools (currently the traffic tools when
-// capture is on) to add to EVERY agent's base list — the DB tools table then
-// filters them per-agent binding. Empty/nil → no host tools this run (capture off).
+// wireAgentAugment conecta la tabla agent_visibility de PG con el runtime de agentes:
+// las skills visibles de un agente se cargan del sistema de archivos y se empaquetan en una
+// sola metaherramienta Skill; sus servidores MCP stdio visibles se lanzan y se expanden a
+// mcp__server__tool. skillDir es el directorio raíz de todos los subdirectorios de skills.
+// hostTools, si está definido, devuelve las herramientas host en tiempo de ejecución (hoy, las
+// de tráfico cuando la captura está activa) que se agregan a la lista base de TODOS los agentes;
+// luego la tabla tools de la BD las filtra según la vinculación de cada agente. Vacío/nil → sin
+// herramientas host en esta ejecución (captura desactivada).
 func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.CoreTool, map[string][]string)) {
 	agent.ToolAugment = func(ctx context.Context, agentKey string) ([]actool.CoreTool, agent.DeferredInfo, func()) {
 		a, err := pg.GetAgentByKey(agentKey)
@@ -30,8 +31,8 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 		}
 		var extra []actool.CoreTool
 
-		// --- skills: load visible skills into reg (used for the Skill meta-tool
-		// and to know which MCP servers are skill-gated). ---
+		// --- skills: carga las skills visibles en reg (se usa para la metaherramienta Skill
+		// y para saber qué servidores MCP están condicionados a una skill). ---
 		var reg *skill.Registry
 		if names, _ := pg.AgentSkillNames(a.ID); len(names) > 0 {
 			nameSet := make(map[string]bool, len(names))
@@ -41,7 +42,7 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 			if allReg, err := skill.LoadDir(skillDir); err == nil && allReg != nil {
 				reg = skill.NewRegistry()
 				for _, s := range allReg.List() {
-					// match by directory name (Base of Dir), not by skill display Name
+					// se compara por nombre de directorio (Base de Dir), no por el Name visible de la skill
 					if s.Dir != "" && nameSet[filepath.Base(s.Dir)] {
 						reg.Add(s)
 					}
@@ -51,8 +52,9 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				}
 			}
 		}
-		// A server named by any visible skill's `mcps:` is skill-gated: its tools
-		// are deferred + locked (not in the global block) until that skill loads.
+		// Un servidor nombrado en `mcps:` de cualquier skill visible queda condicionado a la skill:
+		// sus herramientas son diferidas + bloqueadas (no están en el bloque global) hasta que se carga
+		// esa skill.
 		gated := map[string]bool{}
 		if reg != nil {
 			for _, s := range reg.List() {
@@ -62,12 +64,13 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 			}
 		}
 
-		// --- mcp: connect enabled servers that are directly visible to this agent
-		// OR skill-gated (named in a visible skill's mcps field). Directly-visible
-		// and NOT gated → global (unlocked from session start). Skill-gated →
-		// deferred until that skill is invoked (regardless of direct visibility).
+		// --- mcp: conecta los servidores habilitados que son directamente visibles para este agente
+		// O están condicionados a una skill (nombrados en el campo mcps de una skill visible).
+		// Directamente visible y NO condicionado → global (desbloqueado desde el inicio de la sesión).
+		// Condicionado a una skill → diferido hasta que se invoque esa skill (sin importar la
+		// visibilidad directa).
 		var closers []io.Closer
-		serverTools := map[string][]string{} // server name → its tool names
+		serverTools := map[string][]string{} // nombre del servidor → nombres de sus herramientas
 		var allNames, globalNames []string
 		globalSet := map[string]bool{}
 		{
@@ -81,17 +84,17 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				directVisible := want[m.ID]
 				skillGated := gated[m.Name]
 				if !directVisible && !skillGated {
-					continue // neither directly visible nor referenced by a visible skill
+					continue // ni directamente visible ni referenciado por una skill visible
 				}
 				cl, err := connectMCP(ctx, m)
 				if err != nil {
-					log.Printf("[mcp] %s 连接失败: %v", m.Name, err)
+					log.Printf("[mcp] falló la conexión con %s: %v", m.Name, err)
 					continue
 				}
 				closers = append(closers, cl)
 				ts, err := cl.Tools(ctx)
 				if err != nil {
-					log.Printf("[mcp] %s tools/list 失败: %v", m.Name, err)
+					log.Printf("[mcp] falló tools/list de %s: %v", m.Name, err)
 					continue
 				}
 				for _, t := range ts {
@@ -99,17 +102,18 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 					allNames = append(allNames, t.Name())
 					serverTools[m.Name] = append(serverTools[m.Name], t.Name())
 					if directVisible && !skillGated {
-						// directly visible and not gated → available from session start
+						// directamente visible y no condicionado → disponible desde el inicio de la sesión
 						globalNames = append(globalNames, t.Name())
 						globalSet[t.Name()] = true
 					}
-					// skill-gated tools stay out of globalNames; unlocked via unlockSkill()
+					// las herramientas condicionadas a una skill quedan fuera de globalNames; se desbloquean con unlockSkill()
 				}
 			}
 		}
 
-		// Shared call-gate: global MCP tools are unlocked from the start; skill-gated
-		// ones are unlocked when their skill loads (or replayed from history — C2).
+		// Compuerta de llamadas compartida: las herramientas MCP globales están desbloqueadas desde el
+		// inicio; las condicionadas a una skill se desbloquean cuando se carga su skill (o al
+		// reproducirla desde el historial: C2).
 		unlock := actool.NewUnlockSet(globalNames...)
 		unlockSkill := func(skillName string) {
 			if reg == nil {
@@ -122,8 +126,8 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 			}
 		}
 
-		// Skill meta-tool: on load, unlock the skill's MCPs and reveal their names
-		// (the ones not already in the global block).
+		// Metaherramienta Skill: al cargar, desbloquea los MCP de la skill y revela sus nombres
+		// (los que no estén ya en el bloque global).
 		if reg != nil {
 			reg.OnInvoke = func(s skill.Skill) string {
 				unlockSkill(s.Name)
@@ -137,29 +141,30 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				}
 				return actool.RenderDeferredToolsBlock(reveal)
 			}
-			// Attribution for the usage ledger: ToolAugment only gets (ctx, agentKey),
-			// so the run's task/session ids ride in on the ctx (agent.RunInfo). Read it
-			// once here — this closure is rebuilt per run, so the captured value always
-			// belongs to this run.
+			// Atribución para el registro de uso: ToolAugment solo recibe (ctx, agentKey), así que los ids
+			// de tarea y de sesión de la ejecución viajan en el ctx (agent.RunInfo). Se leen una sola vez
+			// aquí: este closure se reconstruye en cada ejecución, por lo que el valor capturado siempre
+			// pertenece a esta ejecución.
 			extra = append(extra, meterSkillTool(reg.Tool(), pg, reg, a.Key, agent.RunInfoFrom(ctx)))
 		}
 
-		// host tools (traffic / orchestration / custom) — added to every agent's base;
-		// ToolResolve then keeps them only for agents the tool is bound to. Custom
-		// tools flagged deferred contribute their names to the deferred wiring so
-		// their schema is withheld (SearchExtraTools/ExecuteExtraTool), same as MCP.
+		// herramientas host (tráfico / orquestación / personalizadas): se agregan a la base de todos los
+		// agentes; después ToolResolve las conserva solo para los agentes a los que está vinculada la
+		// herramienta. Las herramientas personalizadas marcadas como diferidas aportan sus nombres al
+		// cableado diferido para que su esquema no se envíe (SearchExtraTools/ExecuteExtraTool), igual
+		// que MCP.
 		if hostTools != nil {
 			ht, deferredBinds := hostTools()
 			extra = append(extra, ht...)
 			for name, boundAgents := range deferredBinds {
 				if !contains(boundAgents, a.Key) {
-					continue // only defer names this agent is actually bound to
+					continue // solo se difieren los nombres a los que este agente está realmente vinculado
 				}
-				allNames = append(allNames, name)       // schema withheld from the prompt
-				globalNames = append(globalNames, name) // advertised in the deferred block
+				allNames = append(allNames, name)       // esquema omitido del prompt
+				globalNames = append(globalNames, name) // anunciado en el bloque diferido
 				globalSet[name] = true
 				if unlock != nil {
-					unlock.Add(name) // global deferred → callable from the start
+					unlock.Add(name) // diferida global → se puede llamar desde el inicio
 				}
 			}
 		}
@@ -187,59 +192,64 @@ func idSet(ids []int64) map[int64]bool {
 	return m
 }
 
-// seedPrompts writes each built-in agent's code-default prompt body into
-// agent_prompts on startup — first-insert only (SeedPromptIfEmpty is a no-op once
-// any version exists), so the DB becomes the authoritative editable source while
-// user edits survive restarts. Runs after seedBuiltins has created the agent rows.
+// seedPrompts escribe en agent_prompts, al arrancar, el cuerpo del prompt por defecto del código
+// de cada agente integrado. Solo en la primera inserción (SeedPromptIfEmpty no hace nada si ya
+// existe alguna versión), de modo que la BD pasa a ser la fuente editable autoritativa y las
+// ediciones del usuario sobreviven a los reinicios. Se ejecuta después de que seedBuiltins creó
+// las filas de agentes.
 func seedPrompts(pg *db.DB) {
 	for key, tmpl := range agent.BuiltinPromptSeeds() {
 		a, err := pg.GetAgentByKey(key)
 		if err != nil || a == nil {
-			log.Printf("[prompts] seed %s 跳过: agent 不存在 (%v)", key, err)
+			log.Printf("[prompts] seed %s omitido: el agente no existe (%v)", key, err)
 			continue
 		}
 		if err := pg.SeedPromptIfEmpty(a.ID, tmpl); err != nil {
-			log.Printf("[prompts] seed %s 失败: %v", key, err)
+			log.Printf("[prompts] falló seed %s: %v", key, err)
 		}
 	}
 }
 
-// wireTools seeds the built-in tool catalog (idempotent, first-insert only so page
-// edits survive restart) and wires the DB tools table into the agent runtime: at
-// tool-assembly time each built-in tool is filtered by its agent binding / enabled
-// flag and, if kept, wrapped so the model sees the DB-overridden description/schema
-// and缺省入参 get injected. MCP/skill/host tools have no row and pass through.
+// wireTools siembra el catálogo de herramientas integradas (idempotente, solo en la primera
+// inserción, para que las ediciones hechas en la página sobrevivan al reinicio) y conecta la tabla
+// tools de la BD con el runtime de agentes: al armar las herramientas, cada herramienta integrada
+// se filtra por su vinculación con el agente y su indicador enabled y, si se conserva, se envuelve
+// para que el modelo vea la descripción y el esquema sobrescritos en la BD y se inyecten los
+// parámetros de entrada por defecto. Las herramientas MCP/skill/host no tienen fila y pasan sin
+// cambios.
 func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 	agent.FindingTrafficBindingEnabled = func() bool { return pg.GetBool(settingAgentTrafficBinding, false) }
-	// Seed the built-in domain tools (first-insert only; DO NOTHING preserves edits).
-	// No startup prune: rows we didn't seed are left alone so future user-defined
-	// custom tools (system=false, added via the UI) survive restarts.
+	// Siembra las herramientas de dominio integradas (solo primera inserción; DO NOTHING conserva las
+	// ediciones). No hay depuración al arrancar: las filas que no sembramos se dejan como están, para
+	// que futuras herramientas personalizadas del usuario (system=false, agregadas desde la interfaz)
+	// sobrevivan a los reinicios.
 	for _, s := range agent.BuiltinToolSeeds() {
 		schema, _ := json.Marshal(s.Schema)
 		agents, _ := json.Marshal(s.Agents)
 		if err := pg.SeedTool(s.Key, s.Desc, schema, agents); err != nil {
-			log.Printf("[tools] seed %s 失败: %v", s.Key, err)
+			log.Printf("[tools] falló seed %s: %v", s.Key, err)
 		}
 	}
-	// Seed the traffic host tools so they're bindable per-agent like built-ins.
-	// Default binding = worker (preserves prior behavior). Their runtime availability
-	// is still gated by the global capture switch (hostTools() returns them only when
-	// capture is on), so an off-capture binding simply never surfaces the tool.
+	// Siembra las herramientas host de tráfico para poder vincularlas por agente como las integradas.
+	// Vinculación por defecto = worker (conserva el comportamiento anterior). Su disponibilidad en
+	// tiempo de ejecución sigue dependiendo del interruptor global de captura (hostTools() las devuelve
+	// solo con la captura activa), así que una vinculación con la captura apagada simplemente nunca
+	// muestra la herramienta.
 	trafficAgents, _ := json.Marshal([]string{"worker"})
 	for _, t := range traffic.SeedToolMetas() {
 		schema, _ := json.Marshal(t.InputSchema())
 		if err := pg.SeedTool(t.Name(), t.Description(), schema, trafficAgents); err != nil {
-			log.Printf("[tools] seed %s 失败: %v", t.Name(), err)
+			log.Printf("[tools] falló seed %s: %v", t.Name(), err)
 		}
 	}
-	// bashInteractiveShellNote is appended to Bash's description ONLY for agents whose
-	// interactive_shell is on, so Bash points at shell_open for interactive programs
-	// without ever referencing a tool that isn't injected (§14.1/§14.2).
-	const bashInteractiveShellNote = "\n\n需要【交互输入】的程序（msfconsole / ssh 交互登录 / mysql、psql、python 等 REPL / 密码或 yes/no 提示 / nc 反弹 shell）不要用 Bash（它没有 stdin、会卡住），改用 shell_open 开交互会话（用完 shell_close）。一次性、非交互命令仍用 Bash。"
+	// bashInteractiveShellNote se agrega a la descripción de Bash SOLO para los agentes que tienen
+	// interactive_shell activado, para que Bash remita a shell_open en los programas interactivos
+	// sin mencionar nunca una herramienta que no está inyectada (§14.1/§14.2).
+	const bashInteractiveShellNote = "\n\nPara programas que necesitan [entrada interactiva] (msfconsole / inicio de sesión interactivo por ssh / REPL como mysql, psql o python / solicitudes de contraseña o yes/no / reverse shell con nc) no uses Bash (no tiene stdin y se queda bloqueado): abre una sesión interactiva con shell_open (y ciérrala con shell_close al terminar). Para comandos únicos y no interactivos sigue usando Bash."
 	agent.ToolResolve = func(ctx context.Context, agentKey string, tools []actool.CoreTool) []actool.CoreTool {
 		rows, err := pg.ListTools()
 		if err != nil {
-			log.Printf("[tools] 读取工具表失败，按代码默认放行: %v", err)
+			log.Printf("[tools] falló la lectura de la tabla de herramientas; se permiten según los valores del código: %v", err)
 			return tools
 		}
 		byKey := make(map[string]*db.Tool, len(rows))
@@ -257,20 +267,20 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 		out := tools[:0:0]
 		for _, t := range tools {
 			row, known := byKey[t.Name()]
-			if !known { // MCP/skill/host tool: no row → untouched
+			if !known { // herramienta MCP/skill/host: sin fila → no se toca
 				out = append(out, t)
 				continue
 			}
 			if !row.Enabled || !contains(row.Agents, agentKey) {
-				continue // disabled globally or not bound to this agent → drop
+				continue // deshabilitada globalmente o no vinculada a este agente → se descarta
 			}
 			out = append(out, resolve(t, row))
 		}
-		// inject: domain tools bound to this agent in the DB but absent from the
-		// incoming list. Covers agents (Auto, custom) whose base only has DefaultTools
-		// and therefore never includes ToolSet-backed domain tools. Per-task instances
-		// in the base always win: inList is built from the original incoming list so a
-		// worker's own upsert_asset is never shadowed by the server-level registry copy.
+		// inyectar: herramientas de dominio vinculadas a este agente en la BD pero ausentes de la lista
+		// de entrada. Cubre los agentes (Auto, personalizados) cuya base solo tiene DefaultTools y que,
+		// por tanto, nunca incluye herramientas de dominio respaldadas por ToolSet. Las instancias por
+		// tarea de la base siempre ganan: inList se construye con la lista de entrada original, así que el
+		// upsert_asset propio de un worker nunca queda tapado por la copia del registro a nivel de servidor.
 		if len(domainReg) > 0 {
 			inList := make(map[string]bool, len(tools))
 			for _, t := range tools {
@@ -282,14 +292,14 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 				}
 				inst, ok := domainReg[row.Key]
 				if !ok {
-					continue // not a domain tool; custom/host tools are injected via hostTools()
+					continue // no es una herramienta de dominio; las personalizadas/host se inyectan mediante hostTools()
 				}
 				out = append(out, resolve(inst, row))
 			}
 		}
-		// shell hints: user-defined kind="shell" tools are not callable — they are
-		// environment declarations that tell the model which command-line tools are
-		// installed. Collect the ones bound to this agent and append to Bash's description.
+		// avisos de shell: las herramientas de usuario con kind="shell" no se pueden llamar; son
+		// declaraciones del entorno que le dicen al modelo qué herramientas de línea de comandos están
+		// instaladas. Se reúnen las vinculadas a este agente y se agregan a la descripción de Bash.
 		var shellHints []string
 		for _, row := range rows {
 			if row.Kind == "shell" && row.Enabled && contains(row.Agents, agentKey) {
@@ -297,7 +307,7 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 			}
 		}
 		if len(shellHints) > 0 {
-			note := "\n\n以下工具已安装在此 bash 环境中，可直接通过 Bash 调用：\n" + strings.Join(shellHints, "\n")
+			note := "\n\nLas siguientes herramientas están instaladas en este entorno bash y se pueden llamar directamente con Bash:\n" + strings.Join(shellHints, "\n")
 			for i, t := range out {
 				if t.Name() == "Bash" {
 					out[i] = agent.DecorateTool(t, t.Description()+note, t.InputSchema())
@@ -305,10 +315,10 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 				}
 			}
 		}
-		// interactive shell: gated purely by the agent's interactive_shell flag (like
-		// web_search), NOT by tools-table binding. When on, inject the 5 shell_* tools
-		// and COUPLE the Bash description addendum so it points at shell_open — and never
-		// dangles when off. See docs/交互式shell设计.md §14.2.
+		// shell interactiva: depende únicamente del indicador interactive_shell del agente (como
+		// web_search), NO de la vinculación en la tabla tools. Cuando está activa, se inyectan las 5
+		// herramientas shell_* y se ACOPLA el añadido a la descripción de Bash para que remita a
+		// shell_open, y nunca queda colgando cuando está apagada.
 		if !actool.InteractiveShellDisabled() {
 			if a, err := pg.GetAgentByKey(agentKey); err == nil && a != nil && a.InteractiveShell {
 				out = append(out, actool.ShellSessionTools()...)
@@ -333,16 +343,16 @@ func contains(ss []string, v string) bool {
 	return false
 }
 
-// buildDomainReg builds a name→CoreTool registry from a server-level ToolSet
-// (real AssetStore, nil ExplorationStore, taskID=0). Used by ToolResolve to inject
-// domain tools into agents (Auto, custom) that don't own a per-task ToolSet.
-// nil as → returns nil (no injection, graceful degradation).
+// buildDomainReg construye un registro nombre→CoreTool a partir de un ToolSet a nivel de servidor
+// (AssetStore real, ExplorationStore nil, taskID=0). Lo usa ToolResolve para inyectar herramientas
+// de dominio en agentes (Auto, personalizados) que no tienen un ToolSet propio por tarea.
+// as nil → devuelve nil (sin inyección, degradación controlada).
 //
-// The nil ExplorationStore is deliberate — these instances are task-less by
-// construction — so every tool here must tolerate it. Asset/company tools do
-// (they only need the AssetStore); the exploration-graph tools refuse with a
-// clear message via ToolSet.needExploration. Binding one of them to a task-less
-// agent in the tools table is therefore a useless tool, not a crash.
+// El ExplorationStore nil es intencional (estas instancias no tienen tarea por construcción), así
+// que todas las herramientas de aquí deben tolerarlo. Las de activos/empresas lo hacen (solo
+// necesitan el AssetStore); las del grafo de exploración se niegan con un mensaje claro mediante
+// ToolSet.needExploration. Por eso, vincular una de ellas en la tabla tools a un agente sin tarea
+// da una herramienta inútil, no un fallo del programa.
 func buildDomainReg(as *db.AssetStore) map[string]actool.CoreTool {
 	if as == nil {
 		return nil

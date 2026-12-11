@@ -24,7 +24,7 @@ func writeTaskAssetError(w http.ResponseWriter, err error) {
 func (s *Server) attachTaskAssets(w http.ResponseWriter, r *http.Request) {
 	task, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
-		writeErr(w, http.StatusNotFound, "task not found")
+		writeErr(w, http.StatusNotFound, "La tarea no existe")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxTaskAssetRequestBytes)
@@ -36,7 +36,7 @@ func (s *Server) attachTaskAssets(w http.ResponseWriter, r *http.Request) {
 	if err := decode(r, &request); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+			writeErr(w, http.StatusRequestEntityTooLarge, "El cuerpo de la solicitud es demasiado grande")
 		} else {
 			writeErr(w, http.StatusBadRequest, err.Error())
 		}
@@ -45,7 +45,7 @@ func (s *Server) attachTaskAssets(w http.ResponseWriter, r *http.Request) {
 	request.SourceSummary = strings.TrimSpace(request.SourceSummary)
 	taskID, _ := parseTaskID(task.ID)
 	if request.Scope != nil && len(request.AssetIDs) > 0 {
-		writeErr(w, http.StatusBadRequest, "scope 与 asset_ids 不能同时提交")
+		writeErr(w, http.StatusBadRequest, "scope y asset_ids no se pueden enviar a la vez")
 		return
 	}
 	if request.Scope != nil {
@@ -70,12 +70,12 @@ func (s *Server) attachTaskAssets(w http.ResponseWriter, r *http.Request) {
 func (s *Server) detachTaskAsset(w http.ResponseWriter, r *http.Request) {
 	task, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
-		writeErr(w, http.StatusNotFound, "task not found")
+		writeErr(w, http.StatusNotFound, "La tarea no existe")
 		return
 	}
 	assetID, ok := pathInt(r, "assetID")
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "bad asset id")
+		writeErr(w, http.StatusBadRequest, "El id del activo no es válido")
 		return
 	}
 	taskID, _ := parseTaskID(task.ID)
@@ -85,7 +85,7 @@ func (s *Server) detachTaskAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !detached {
-		writeErr(w, http.StatusNotFound, "asset is not associated with this task")
+		writeErr(w, http.StatusNotFound, "El activo no está asociado a esta tarea")
 		return
 	}
 	task.Notify()
@@ -95,7 +95,7 @@ func (s *Server) detachTaskAsset(w http.ResponseWriter, r *http.Request) {
 func (s *Server) taskIntentAssets(w http.ResponseWriter, r *http.Request) {
 	task, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
-		writeErr(w, http.StatusNotFound, "task not found")
+		writeErr(w, http.StatusNotFound, "La tarea no existe")
 		return
 	}
 	taskID, _ := parseTaskID(task.ID)

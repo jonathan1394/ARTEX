@@ -10,9 +10,9 @@ import { ArrowLeftIcon } from "lucide-react";
 import { AgentEditor } from "@/components/agent-editor";
 import { Button } from "@/components/ui/button";
 
-// Deep-link editor page for one agent. The primary flow is the drawer on
-// /system/agents; this page reuses the same AgentEditor component full-width so a
-// direct URL (or an external link) still opens the editor.
+// Página de edición de un agente con enlace directo. El flujo principal es el panel lateral de
+// /system/agents; esta página reutiliza el mismo componente AgentEditor a ancho completo para que una
+// URL directa (o un enlace externo) siga abriendo el editor.
 function AgentDetailInner() {
   const searchParams = useSearchParams();
   const key = searchParams.get("key") ?? "";
@@ -26,7 +26,7 @@ function AgentDetailInner() {
           </Link>
         </Button>
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Agent</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Agente</h1>
           <p className="text-muted-foreground font-mono text-xs">{key}</p>
         </div>
       </div>
@@ -37,7 +37,7 @@ function AgentDetailInner() {
   );
 }
 
-// useSearchParams must sit under a Suspense boundary for static export.
+// useSearchParams debe estar bajo un límite de Suspense para la exportación estática.
 export default function AgentDetailPage() {
   return (
     <React.Suspense fallback={null}>

@@ -86,7 +86,8 @@ function hasSubItems(item: NavMainItem): item is NavMainParentItem {
 
 export function NavMain({ items }: NavMainProps) {
   const rawPath = usePathname();
-  // 路由段含中文，pathname 可能是百分号编码，解码后再与导航 url 比较，保证高亮命中。
+  // Los segmentos de ruta contienen chino y pathname puede venir con codificación porcentual; se
+  // decodifica antes de compararlo con la url de navegación para que el resaltado siempre acierte.
   const path = (() => {
     try {
       return decodeURIComponent(rawPath);
@@ -161,8 +162,8 @@ function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen }: NavItem
   );
 }
 
-// InterceptPendingBadge polls /api/intercept/pending every 5 s and shows a red
-// count badge when there are unresolved approval requests.
+// InterceptPendingBadge consulta /api/intercept/pending cada 5 s y muestra un contador rojo cuando hay
+// solicitudes de aprobación sin resolver.
 function InterceptPendingBadge() {
   const [count, setCount] = React.useState(0);
   React.useEffect(() => {
@@ -171,7 +172,7 @@ function InterceptPendingBadge() {
       try {
         const list = await api.interceptPending();
         if (live) setCount(list.length);
-      } catch { /* ignore */ }
+      } catch { /* se ignora */ }
     }
     poll();
     const t = setInterval(poll, 5000);

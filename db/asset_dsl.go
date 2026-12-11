@@ -7,26 +7,26 @@ import (
 	"unicode"
 )
 
-// Expr is one leaf DSL clause.
+// Expr es una cláusula hoja del DSL.
 type Expr struct {
-	Field string // empty = bare-text full-text search
+	Field string // vacío = búsqueda de texto completo con texto suelto
 	Op    string // "=", "==", "!=", ">", ">=", "<", "<="
 	Value string
 }
 
-// astNode is a node in the parsed DSL expression tree.
+// astNode es un nodo del árbol de expresión del DSL ya analizado.
 type astNode struct {
 	kind     string // "and", "or", "leaf"
 	children []*astNode
-	expr     *Expr // only for "leaf"
+	expr     *Expr // solo para "leaf"
 }
 
 func andNode(cs []*astNode) *astNode { return &astNode{kind: "and", children: cs} }
 func orNode(cs []*astNode) *astNode  { return &astNode{kind: "or", children: cs} }
 func leafNode(e Expr) *astNode       { return &astNode{kind: "leaf", expr: &e} }
 
-// knownStringFields maps DSL field name → SQL column name.
-// NOTE: "type" is intentionally excluded — it is a separate parameter, not a DSL field.
+// knownStringFields asocia el nombre de campo del DSL → nombre de columna SQL.
+// NOTA: "type" se excluye a propósito: es un parámetro aparte, no un campo del DSL.
 var knownStringFields = map[string]string{
 	"domain":       "domain",
 	"root_domain":  "root_domain",
@@ -45,14 +45,14 @@ var knownStringFields = map[string]string{
 	"record_type":  "record_type",
 }
 
-// knownArrayFields maps DSL field name → SQL column name (array).
+// knownArrayFields asocia el nombre de campo del DSL → nombre de columna SQL (array).
 var knownArrayFields = map[string]string{
 	"technology":   "technologies",
 	"technologies": "technologies",
 	"tech":         "technologies",
 }
 
-// knownNumericFields maps DSL field name → SQL column name (integer).
+// knownNumericFields asocia el nombre de campo del DSL → nombre de columna SQL (entero).
 var knownNumericFields = map[string]string{
 	"port":        "port",
 	"status_code": "status_code",
@@ -67,7 +67,7 @@ func isKnownField(f string) bool {
 	return s || a || n || f == "company_id" || f == "task_id"
 }
 
-// ── tokeniser ────────────────────────────────────────────────────────────────
+// ── tokenizador ──────────────────────────────────────────────────────────────
 
 const (
 	tkField = "FIELD"
@@ -81,7 +81,7 @@ const (
 
 type tok struct {
 	kind string
-	expr *Expr // set for tkField and tkBare
+	expr *Expr // se asigna para tkField y tkBare
 }
 
 func tokenize(s string) ([]tok, error) {
@@ -128,9 +128,9 @@ func tokenize(s string) ([]tok, error) {
 	return tokens, nil
 }
 
-// ── parser ───────────────────────────────────────────────────────────────────
+// ── analizador sintáctico ────────────────────────────────────────────────────
 //
-// Grammar (AND binds tighter than OR):
+// Gramática (AND se agrupa con más precedencia que OR):
 //   expr     = or_expr
 //   or_expr  = and_expr (OR and_expr)*
 //   and_expr = atom    (AND atom)*
@@ -207,29 +207,29 @@ func (p *dslParser) parseAtom() (*astNode, error) {
 			return nil, err
 		}
 		if p.peek().kind != tkRP {
-			return nil, fmt.Errorf("DSL 语法错误：缺少右括号 ')'")
+			return nil, fmt.Errorf("Error de sintaxis DSL: falta el paréntesis de cierre ')'")
 		}
 		p.consume()
 		return node, nil
 	case tkEOF:
-		return nil, fmt.Errorf("DSL 语法错误：表达式不完整")
+		return nil, fmt.Errorf("Error de sintaxis DSL: la expresión está incompleta")
 	default:
-		return nil, fmt.Errorf("DSL 语法错误：意外的 token '%s'", t.kind)
+		return nil, fmt.Errorf("Error de sintaxis DSL: token inesperado '%s'", t.kind)
 	}
 }
 
-// ParseDSL parses a DSL query string into an expression tree.
+// ParseDSL analiza una cadena de consulta DSL y la convierte en un árbol de expresión.
 //
-// Syntax:
+// Sintaxis:
 //
-//	field=value      fuzzy match (ILIKE '%value%')
-//	field==value     exact match
-//	field!=value     exclude fuzzy
-//	port>8080        numeric comparison
-//	bare word        full-text fuzzy across all main text fields
+//	field=value      coincidencia aproximada (ILIKE '%value%')
+//	field==value     coincidencia exacta
+//	field!=value     exclusión aproximada
+//	port>8080        comparación numérica
+//	palabra suelta   búsqueda aproximada de texto completo en todos los campos de texto principales
 //
-// Operators: AND OR (case-insensitive), parentheses for grouping.
-// AND binds tighter than OR.
+// Operadores: AND OR (sin distinguir mayúsculas de minúsculas), paréntesis para agrupar.
+// AND tiene mayor precedencia que OR.
 func ParseDSL(s string) (*astNode, error) {
 	if strings.TrimSpace(s) == "" {
 		return nil, nil
@@ -244,14 +244,14 @@ func ParseDSL(s string) (*astNode, error) {
 		return nil, err
 	}
 	if p.peek().kind != tkEOF {
-		return nil, fmt.Errorf("DSL 语法错误：意外的内容 '%s'", p.peek().kind)
+		return nil, fmt.Errorf("Error de sintaxis DSL: contenido inesperado '%s'", p.peek().kind)
 	}
 	return node, nil
 }
 
-// ── SQL builder ──────────────────────────────────────────────────────────────
+// ── constructor de SQL ───────────────────────────────────────────────────────
 
-// fullTextCols are searched for bare-text tokens.
+// fullTextCols son las columnas en las que se buscan los tokens de texto suelto.
 var fullTextCols = []string{
 	"domain", "root_domain", "ip", "url", "page_title",
 	"icp", "service_name", "app_name", "app_description",
@@ -259,7 +259,7 @@ var fullTextCols = []string{
 
 type whereBuilder struct {
 	args []any
-	base int // placeholders are numbered base+1, base+2, …; 0 = the usual $1, $2, …
+	base int // los marcadores de posición se numeran base+1, base+2, …; 0 = los habituales $1, $2, …
 }
 
 func (b *whereBuilder) next(v any) string {
@@ -298,7 +298,7 @@ func (b *whereBuilder) build(node *astNode) (string, error) {
 func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 	f := strings.ToLower(e.Field)
 
-	// bare-text: OR across all text fields + arrays
+	// texto suelto: OR entre todos los campos de texto + arrays
 	if f == "" {
 		p := b.next("%" + e.Value + "%")
 		var parts []string
@@ -316,37 +316,37 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 	if f == "task_id" {
 		n, err := strconv.ParseInt(e.Value, 10, 64)
 		if err != nil {
-			return "", fmt.Errorf("task_id 需要整数值: %s", e.Value)
+			return "", fmt.Errorf("task_id necesita un valor entero: %s", e.Value)
 		}
 		return b.next(n) + " = ANY(task_ids)", nil
 	}
 
-	// company_id: exact integer
+	// company_id: entero exacto
 	if f == "company_id" {
 		n, err := strconv.ParseInt(e.Value, 10, 64)
 		if err != nil {
-			return "", fmt.Errorf("company_id 需要整数值: %s", e.Value)
+			return "", fmt.Errorf("company_id necesita un valor entero: %s", e.Value)
 		}
 		return "company_id = " + b.next(n), nil
 	}
 
-	// numeric fields
+	// campos numéricos
 	if col, ok := knownNumericFields[f]; ok {
 		n, err := strconv.Atoi(e.Value)
 		if err != nil {
-			return "", fmt.Errorf("字段 %s 需要整数值: %s", f, e.Value)
+			return "", fmt.Errorf("El campo %s necesita un valor entero: %s", f, e.Value)
 		}
 		op := e.Op
 		if op == "==" {
 			op = "="
 		}
 		if op != "=" && op != "!=" && op != ">" && op != ">=" && op != "<" && op != "<=" {
-			return "", fmt.Errorf("字段 %s 不支持运算符 %s", f, e.Op)
+			return "", fmt.Errorf("El campo %s no admite el operador %s", f, e.Op)
 		}
 		return fmt.Sprintf("%s %s %s", col, op, b.next(n)), nil
 	}
 
-	// array fields
+	// campos de tipo array
 	if col, ok := knownArrayFields[f]; ok {
 		switch e.Op {
 		case "==":
@@ -357,11 +357,11 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 			p := b.next("%" + e.Value + "%")
 			return "EXISTS (SELECT 1 FROM unnest(" + col + ") t(v) WHERE v ILIKE " + p + ")", nil
 		default:
-			return "", fmt.Errorf("数组字段 %s 不支持运算符 %s", f, e.Op)
+			return "", fmt.Errorf("El campo de arreglo %s no admite el operador %s", f, e.Op)
 		}
 	}
 
-	// string fields
+	// campos de texto
 	if col, ok := knownStringFields[f]; ok {
 		switch e.Op {
 		case "=":
@@ -371,20 +371,20 @@ func (b *whereBuilder) buildLeaf(e Expr) (string, error) {
 		case "!=":
 			return col + " NOT ILIKE " + b.next("%"+e.Value+"%"), nil
 		default:
-			return "", fmt.Errorf("字符串字段 %s 不支持运算符 %s", f, e.Op)
+			return "", fmt.Errorf("El campo de texto %s no admite el operador %s", f, e.Op)
 		}
 	}
 
-	return "", fmt.Errorf("未知字段: %s", f)
+	return "", fmt.Errorf("Campo desconocido: %s", f)
 }
 
 func buildDSLWhere(node *astNode) (string, []any, error) {
 	return buildDSLWhereBase(node, 0)
 }
 
-// buildDSLWhereBase is buildDSLWhere with a placeholder offset: emitted args are
-// numbered base+1 onward, leaving $1..$base free for the caller (e.g. a scope CTE
-// that reserves $1 for the task id).
+// buildDSLWhereBase es buildDSLWhere con un desplazamiento en los marcadores de posición: los
+// argumentos emitidos se numeran a partir de base+1, lo que deja $1..$base libres para quien llama (p.
+// ej., un CTE de alcance que reserva $1 para el id de la tarea).
 func buildDSLWhereBase(node *astNode, base int) (string, []any, error) {
 	if node == nil {
 		return "1=1", nil, nil
@@ -397,9 +397,9 @@ func buildDSLWhereBase(node *astNode, base int) (string, []any, error) {
 	return clause, b.args, nil
 }
 
-// ── helpers (shared with parser) ─────────────────────────────────────────────
+// ── funciones auxiliares (compartidas con el analizador sintáctico) ──────────
 
-// tryParseFieldExpr tries to parse "field op value" at pos.
+// tryParseFieldExpr intenta analizar "field op value" en pos.
 func tryParseFieldExpr(s string, pos int) (Expr, int, bool) {
 	i := pos
 	if i >= len(s) || !isIdentStart(s[i]) {
@@ -433,7 +433,7 @@ func tryParseFieldExpr(s string, pos int) (Expr, int, bool) {
 	return Expr{Field: field, Op: op, Value: value}, end, true
 }
 
-// readToken reads a quoted or unquoted token starting at pos.
+// readToken lee un token, con o sin comillas, a partir de pos.
 func readToken(s string, pos int) (string, int) {
 	if pos >= len(s) {
 		return "", pos
@@ -465,9 +465,9 @@ func isIdentChar(c byte) bool {
 
 // ── QueryDSL ─────────────────────────────────────────────────────────────────
 
-// ValidateDSL parses and compiles a DSL expression without touching the
-// database. HTTP callers use it to distinguish client syntax errors from query
-// failures, which must remain server errors.
+// ValidateDSL analiza y compila una expresión DSL sin tocar la base de datos. Los llamadores HTTP la
+// usan para distinguir los errores de sintaxis del cliente de los fallos de consulta, que deben seguir
+// siendo errores del servidor.
 func ValidateDSL(dsl string) error {
 	node, err := ParseDSL(dsl)
 	if err != nil {
@@ -477,9 +477,9 @@ func ValidateDSL(dsl string) error {
 	return err
 }
 
-// CountDSL returns the total number of assets matching a DSL expression (and optional
-// type), for server-side pagination — same WHERE as QueryDSL, without LIMIT/OFFSET.
-// taskID > 0 scopes the count to assets attached to that task.
+// CountDSL devuelve el número total de activos que coinciden con una expresión DSL (y un tipo
+// opcional), para la paginación del lado del servidor: el mismo WHERE que QueryDSL, sin LIMIT/OFFSET.
+// taskID > 0 limita el conteo a los activos asociados a esa tarea.
 func (s *AssetStore) CountDSL(dsl, typ string, taskID int64) (int, error) {
 	node, err := ParseDSL(dsl)
 	if err != nil {
@@ -502,10 +502,11 @@ func (s *AssetStore) CountDSL(dsl, typ string, taskID int64) (int, error) {
 	return n, err
 }
 
-// QueryDSL executes a DSL query string against the asset store.
-// typ is an optional asset type filter applied independently of the DSL expression.
-// taskID > 0 scopes results to assets attached to that task and hydrates each
-// row's per-task source metadata (as QueryByTask does).
+// QueryDSL ejecuta una cadena de consulta DSL sobre el almacén de activos.
+// typ es un filtro opcional por tipo de activo que se aplica de forma independiente de la expresión
+// DSL.
+// taskID > 0 limita los resultados a los activos asociados a esa tarea y completa en cada fila los
+// metadatos de origen por tarea (igual que QueryByTask).
 func (s *AssetStore) QueryDSL(dsl, typ string, taskID int64, limit, offset int) ([]*Asset, error) {
 	if limit <= 0 {
 		limit = 50
@@ -549,13 +550,13 @@ func (s *AssetStore) QueryDSL(dsl, typ string, taskID int64, limit, offset int) 
 	return assets, nil
 }
 
-// QueryDSLInScope is QueryDSL restricted to assets that BELONG to taskID's (and its
-// direct source tasks') declared scope — membership, not literal value: a
-// root_domain scope returns every subdomain / service / endpoint under it. This is
-// the agent-facing list_assets path, so an agent queries the task's relevant assets
-// instead of the whole shared库. taskID<=0 (non-task contexts: Auto / pentest / chat)
-// has no scope to honor and falls back to the plain global QueryDSL. Rows carry the
-// same per-task source metadata as QueryByTask.
+// QueryDSLInScope es QueryDSL restringido a los activos que PERTENECEN al alcance declarado de taskID
+// (y de sus tareas de origen directas): se trata de pertenencia, no del valor literal; un alcance
+// root_domain devuelve todos los subdominios / servicios / endpoints que dependen de él. Esta es la
+// ruta de list_assets orientada a los agentes, de modo que un agente consulta los activos relevantes de
+// la tarea y no toda la base compartida. taskID<=0 (contextos sin tarea: Auto / pentest / chat) no
+// tiene un alcance que respetar y recurre al QueryDSL global normal. Las filas llevan los mismos
+// metadatos de origen por tarea que QueryByTask.
 func (s *AssetStore) QueryDSLInScope(dsl, typ string, taskID int64, limit, offset int) ([]*Asset, error) {
 	if taskID <= 0 {
 		return s.QueryDSL(dsl, typ, 0, limit, offset)
@@ -570,7 +571,7 @@ func (s *AssetStore) QueryDSLInScope(dsl, typ string, taskID int64, limit, offse
 	if err != nil {
 		return nil, err
 	}
-	// $1 is reserved for taskID (scopeTargetCTE); DSL placeholders start at $2.
+	// $1 se reserva para taskID (scopeTargetCTE); los marcadores de posición del DSL empiezan en $2.
 	where, dslArgs, err := buildDSLWhereBase(node, 1)
 	if err != nil {
 		return nil, err
@@ -600,10 +601,10 @@ func (s *AssetStore) QueryDSLInScope(dsl, typ string, taskID int64, limit, offse
 	return assets, nil
 }
 
-// GetByIDsInScope is GetByIDs restricted to ids that BELONG to taskID's (and its
-// direct source tasks') declared scope, so an agent cannot reach out-of-scope
-// assets by id. taskID<=0 (non-task contexts) falls back to the global GetByIDs.
-// Out-of-scope ids are silently dropped from the result (not an error).
+// GetByIDsInScope es GetByIDs restringido a los ids que PERTENECEN al alcance declarado de taskID (y de
+// sus tareas de origen directas), para que un agente no pueda llegar por id a activos fuera del
+// alcance. taskID<=0 (contextos sin tarea) recurre al GetByIDs global.
+// Los ids fuera del alcance se descartan del resultado en silencio (no es un error).
 func (s *AssetStore) GetByIDsInScope(taskID int64, ids []int64) ([]*Asset, error) {
 	if taskID <= 0 {
 		return s.GetByIDs(ids)
@@ -612,7 +613,7 @@ func (s *AssetStore) GetByIDsInScope(taskID int64, ids []int64) ([]*Asset, error
 		return nil, nil
 	}
 	args := make([]any, 0, len(ids)+1)
-	args = append(args, taskID) // $1 reserved for scopeTargetCTE
+	args = append(args, taskID) // $1 reservado para scopeTargetCTE
 	placeholders := make([]string, len(ids))
 	for i, id := range ids {
 		placeholders[i] = fmt.Sprintf("$%d", i+2)

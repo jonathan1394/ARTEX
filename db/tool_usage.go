@@ -1,7 +1,7 @@
 package db
 
-// ToolUsage is one catalog tool invocation. It stores attribution dimensions only:
-// tool arguments and results are deliberately excluded from the ledger.
+// ToolUsage es una invocación de una herramienta del catálogo. Solo guarda dimensiones de atribución:
+// los argumentos y resultados de la herramienta se excluyen a propósito del registro.
 type ToolUsage struct {
 	ToolKey       string `json:"tool_key"`
 	AgentKey      string `json:"agent_key"`
@@ -11,8 +11,8 @@ type ToolUsage struct {
 	SessionID     string `json:"session_id"`
 }
 
-// InsertToolUsage appends one ledger row. Runtime callers treat metering as
-// best-effort so a statistics failure never interrupts the tool itself.
+// InsertToolUsage agrega una fila al registro. Los llamadores en tiempo de ejecución tratan la medición como
+// de mejor esfuerzo, de modo que un fallo de estadísticas nunca interrumpe la herramienta en sí.
 func (d *DB) InsertToolUsage(u *ToolUsage) error {
 	_, err := d.Exec(`
 INSERT INTO tool_usage(tool_key, agent_key, task_id, exploration_id, intent_id, session_id)
@@ -22,8 +22,8 @@ VALUES ($1, NULLIF($2,''), $3, $4, $5, NULLIF($6,''))`,
 	return err
 }
 
-// ToolUsageCounts returns invocation totals keyed by catalog tool key. Entries
-// without calls are absent; API callers merge the result into the tools catalog.
+// ToolUsageCounts devuelve los totales de invocaciones indexados por la clave de herramienta del catálogo.
+// Las entradas sin llamadas no aparecen; los llamadores de la API combinan el resultado con el catálogo.
 func (d *DB) ToolUsageCounts() (map[string]int, error) {
 	rows, err := d.Query(`
 SELECT tool_key, COUNT(*)

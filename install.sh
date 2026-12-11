@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ARTEX 安装脚本：① 全部 Docker  ② 本地编译运行
+# Script de instalación de ARTEX: ① todo con Docker  ② compilación y ejecución local
 set -euo pipefail
 cd "$(cd "$(dirname "$0")" && pwd)"
 
@@ -10,71 +10,71 @@ die(){  printf '\033[31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
 ask(){  local p="$1" d="${2:-}" a; read -rp "$p${d:+ [$d]}: " a; echo "${a:-$d}"; }
 rand(){ head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24; }
 
-# ── docker 环境检测 / 自动安装 ───────────────────
+# ── Detección / instalación automática de docker ───────────────────
 ensure_docker(){
   if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
-    ok "已检测到 docker 与 docker compose"; return
+    ok "docker y docker compose detectados"; return
   fi
-  warn "未检测到 docker / docker compose"
+  warn "no se encontró docker / docker compose"
   case "$(uname -s)" in
     Linux)
-      if [ "$(ask '自动安装 Docker? (y/n)' y)" = y ]; then
+      if [ "$(ask '¿Instalar Docker automáticamente? (y/n)' y)" = y ]; then
         curl -fsSL https://get.docker.com | sh
         sudo usermod -aG docker "$USER" || true
-        ok "Docker 安装完成（用户组变更需重新登录后免 sudo）"
+        ok "Docker instalado (vuelve a iniciar sesión para usarlo sin sudo)"
       else
-        die "请自行安装 docker 后重试"
+        die "instala docker manualmente y reintenta"
       fi ;;
-    Darwin) die "macOS 请安装 Docker Desktop：https://www.docker.com/products/docker-desktop/" ;;
-    *)      die "请自行安装 docker 后重试" ;;
+    Darwin) die "en macOS instala Docker Desktop: https://www.docker.com/products/docker-desktop/" ;;
+    *)      die "instala docker manualmente y reintenta" ;;
   esac
 }
 
-# ── ① 全部 Docker ───────────────────────────────
+# ── ① Todo con Docker ───────────────────────────────
 install_docker(){
   ensure_docker
   if [ ! -f .env ]; then
     cp .env.example .env 2>/dev/null || true
     local pw key
-    pw="$(ask 'Postgres 密码（回车随机生成）' "$(rand)")"
-    key="$(ask 'ANTHROPIC_API_KEY（可留空，后续在 UI 配）' '')"
+    pw="$(ask 'Contraseña de Postgres (Enter para generar una aleatoria)' "$(rand)")"
+    key="$(ask 'ANTHROPIC_API_KEY (puedes dejarla vacía y configurarla luego en la UI)' '')"
     sed -i.bak "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${pw}|" .env
     sed -i.bak "s|^ANTHROPIC_API_KEY=.*|ANTHROPIC_API_KEY=${key}|" .env
     rm -f .env.bak
-    ok "已生成 .env（POSTGRES_PASSWORD 已设置）"
+    ok ".env generado (POSTGRES_PASSWORD definida)"
   else
-    info "沿用已存在的 .env"
+    info "Se usa el .env existente"
   fi
-  info "拉取镜像并启动…"
+  info "Descargando las imágenes e iniciando…"
   docker compose pull || true
   docker compose up -d
-  ok "启动完成 → http://localhost:8787"
-  info "查看日志：docker compose logs -f artex"
+  ok "Inicio completado → http://localhost:8787"
+  info "Ver logs: docker compose logs -f artex"
 }
 
-# ── ② 本地编译运行 ──────────────────────────────
+# ── ② Compilación y ejecución local ──────────────────────────────
 install_local(){
-  echo "数据库安装方式："
-  echo "  1) 连接已有 PostgreSQL"
-  echo "  2) 用 Docker 起一个 PostgreSQL（需要 docker）"
-  case "$(ask '选择' 1)" in
+  echo "Base de datos:"
+  echo "  1) Conectar a un PostgreSQL existente"
+  echo "  2) Iniciar un PostgreSQL con Docker (requiere docker)"
+  case "$(ask 'Elige' 1)" in
     2)
       ensure_docker
-      local pw; pw="$(ask 'Postgres 密码（回车随机）' "$(rand)")"
+      local pw; pw="$(ask 'Contraseña de Postgres (Enter para una aleatoria)' "$(rand)")"
       docker run -d --name artex-pg -p 5432:5432 \
         -e POSTGRES_USER=artex -e POSTGRES_PASSWORD="$pw" -e POSTGRES_DB=artex \
         -v artex-pg:/var/lib/postgresql/data postgres:16-alpine
       DB_HOST=127.0.0.1 DB_PORT=5432 DB_USER=artex DB_PASS="$pw" DB_NAME=artex DB_SSL=disable ;;
     *)
-      DB_HOST="$(ask '数据库地址' 127.0.0.1)"
-      DB_PORT="$(ask '端口' 5432)"
-      DB_USER="$(ask '账号' artex)"
-      DB_PASS="$(ask '密码' '')"
-      DB_NAME="$(ask '数据库名' artex)"
+      DB_HOST="$(ask 'Dirección de la base de datos' 127.0.0.1)"
+      DB_PORT="$(ask 'Puerto' 5432)"
+      DB_USER="$(ask 'Usuario' artex)"
+      DB_PASS="$(ask 'Contraseña' '')"
+      DB_NAME="$(ask 'Nombre de la base de datos' artex)"
       DB_SSL="$(ask 'sslmode (disable/require)' disable)" ;;
   esac
 
-  # 生成 config.json
+  # Genera config.json
   cat > config.json <<JSON
 {
   "database": {
@@ -87,36 +87,36 @@ install_local(){
   }
 }
 JSON
-  ok "已生成 config.json"
+  ok "config.json generado"
 
-  # go 环境检查
-  command -v go >/dev/null 2>&1 || die "未检测到 Go，请先安装 Go（>=1.26）：https://go.dev/dl/"
+  # Comprobación de Go
+  command -v go >/dev/null 2>&1 || die "no se encontró Go; instala Go (>=1.26): https://go.dev/dl/"
   ok "Go: $(go version)"
 
-  # 内嵌前端需要 node 出静态产物
+  # Incluir el frontend requiere node para generar los archivos estáticos
   if command -v npm >/dev/null 2>&1; then
-    info "构建前端静态产物…"
+    info "Compilando los archivos estáticos del frontend…"
     ( cd web && npm ci && npm run build:static )
     rm -rf server/webui/dist && cp -r web/out server/webui/dist
-    info "编译内嵌单二进制…"
+    info "Compilando el binario único con el frontend incluido…"
     CGO_ENABLED=0 go build -tags embedui -trimpath -o artex ./cmd/artex
   else
-    warn "未检测到 npm：将编译**不内嵌前端**的后端（前端需另跑 npm run dev）"
+    warn "no se encontró npm: se compilará el backend **sin frontend incluido** (ejecuta aparte npm run dev)"
     CGO_ENABLED=0 go build -o artex ./cmd/artex
   fi
-  ok "编译完成 → ./artex"
+  ok "Compilación completada → ./artex"
 
-  info "启动…（Ctrl-C 退出）"
+  info "Iniciando… (Ctrl-C para salir)"
   ./artex
 }
 
 echo "=============================="
-echo "  ARTEX 安装"
-echo "  1) 全部 Docker 安装"
-echo "  2) 本地运行（go 编译）"
+echo "  Instalar ARTEX"
+echo "  1) Todo con Docker"
+echo "  2) Ejecución local (compila con go)"
 echo "=============================="
-case "$(ask '选择' 1)" in
+case "$(ask 'Elige' 1)" in
   1) install_docker ;;
   2) install_local ;;
-  *) die "无效选择" ;;
+  *) die "opción no válida" ;;
 esac

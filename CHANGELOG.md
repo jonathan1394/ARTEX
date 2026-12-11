@@ -1,211 +1,211 @@
-# 更新日志
+# Registro de cambios
 
-本项目的重要变更记录在此文件中，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
+Los cambios importantes de este proyecto se registran en este archivo; el formato se basa en [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/).
 
 ## [Unreleased]
 
-### 拦截
+### Intercepción
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **新增内置拦截规则「删除类接口路径」**：此前内置的 HTTP 破坏性规则只认 DELETE **方法**（`curl -X DELETE`、`requests.delete(`、`method:'DELETE'`），路径类规则的词表又只有 `/clear /wipe /flush /purge /truncate /drop /destroy /factory-reset /reset-all`——而多数应用的删除接口用 GET/POST 就能触发，于是 `curl 'http://t/api/user/delete?id=1'` 这类调用不命中任何内置规则，会真实删掉目标数据。现补一条 `deny` 规则覆盖 `/delete /del /remove /unlink /erase /destroy`（允许 `/deleteAll`、`/delete_user`、`/delete-user` 这类后缀形式），动词后必须跟分隔符，`/delivery`、`/details`、`/delta`、`/delegate` 不会被误拦。规则走独立的种子标记位，**已有实例升级后也会拿到**；和其余内置规则一样可在「系统 → 命令拦截」里停用或删除。
-### 漏洞推送
+- **Nueva regla de intercepción integrada «Rutas de API de eliminación»**: hasta ahora, las reglas HTTP destructivas integradas solo reconocían el **método** DELETE (`curl -X DELETE`, `requests.delete(`, `method:'DELETE'`), y el vocabulario de las reglas de ruta solo incluía `/clear /wipe /flush /purge /truncate /drop /destroy /factory-reset /reset-all`. Como en la mayoría de las aplicaciones la API de eliminación se activa con un simple GET/POST, llamadas como `curl 'http://t/api/user/delete?id=1'` no coincidían con ninguna regla integrada y borraban de verdad datos del objetivo. Ahora se agrega una regla `deny` que cubre `/delete /del /remove /unlink /erase /destroy` (admite variantes con sufijo como `/deleteAll`, `/delete_user` y `/delete-user`); después del verbo debe haber un separador, por lo que `/delivery`, `/details`, `/delta` y `/delegate` no se interceptan por error. La regla usa su propia marca de carga inicial, así que **las instancias existentes también la reciben al actualizar**; como las demás reglas integradas, se puede desactivar o eliminar en «Sistema → Intercepción de comandos».
+### Notificación de vulnerabilidades
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **漏洞发现支持推送到 IM**：新增「系统 → 通知推送」页，可把扫描发现推送到**钉钉、飞书、企业微信、通用 Webhook、Telegram、邮件**六种渠道。同一类型可配任意多个机器人实例（如「应急响应群」「日常播报群」各一个钉钉机器人），每个实例独立设启停、限流与过滤规则。
-- **推送时机分实时与汇总两种模式**：实时模式命中即逐条发送；汇总模式按全局周期（默认 30 分钟）把一批漏洞合并成一条消息，开头给出「近 N 分钟新增 M 个漏洞」及级别分布，便于一眼判断是否需要立刻处理。想做「高危实时、其余汇总」就建两个渠道分别配置，策略不写死在代码里。
-- **过滤规则支持四个维度**：最低严重级别、限定任务 / 资产范围、漏洞类型关键词包含与排除（排除优先）、以及是否接收处置状态变更（默认关，因为多数人说的「推送」指发现新漏洞，而不是状态流水账）。单条消息带回「查看详情」按钮跳转漏洞详情，目标地址由全局「回链地址」配置，留空则不带按钮。
-- **投递历史与手动重发**：通知页列出每条投递的状态、尝试次数、失败原因与所属渠道，可按渠道与状态筛选；失败项可一键重发（重发会清零重试计数，因为人工点重发意味着失败原因已被处理）。
-- **渠道凭据掩码回显**：Webhook 地址、加签密钥、Bot Token、SMTP 密码等由各渠道自行声明（`SecretKeys()`），接口只回显带尾号提示的掩码值；提交时原样回传即表示「不修改」，清空输入框则删除该字段。
+- **Los hallazgos de vulnerabilidades se pueden enviar a mensajería instantánea**: se agrega la página «Sistema → Notificaciones», que permite enviar los hallazgos de los escaneos por seis tipos de canal: **DingTalk, Feishu, WeCom, Webhook genérico, Telegram y correo electrónico**. Se puede configurar cualquier cantidad de instancias de bot del mismo tipo (por ejemplo, un bot de DingTalk para el «grupo de respuesta a incidentes» y otro para el «grupo de resumen diario»), y cada instancia tiene su propia activación, límite de velocidad y reglas de filtrado.
+- **Dos modos de envío: en tiempo real y resumen**: el modo en tiempo real envía cada hallazgo en cuanto hay coincidencia; el modo resumen combina un lote de vulnerabilidades en un solo mensaje según un periodo global (30 minutos de forma predeterminada) y lo encabeza con «M vulnerabilidades nuevas en los últimos N minutos» y la distribución por severidad, para ver de un vistazo si hay que actuar de inmediato. Para lograr «severidad alta en tiempo real y el resto en resumen», basta con crear dos canales y configurarlos por separado; la estrategia no está fija en el código.
+- **Las reglas de filtrado admiten cuatro dimensiones**: severidad mínima, limitación por tarea / alcance de activos, inclusión y exclusión de palabras clave del tipo de vulnerabilidad (la exclusión tiene prioridad) y si se reciben los cambios de estado de tratamiento (desactivado de forma predeterminada, porque para la mayoría «notificar» significa avisar de vulnerabilidades nuevas, no enviar un historial de estados). Cada mensaje individual incluye un botón «Ver detalles» que lleva al detalle de la vulnerabilidad; la dirección de destino se define en la configuración global «URL de acceso» y, si se deja vacía, el mensaje no lleva botón.
+- **Historial de envíos y reenvío manual**: la página de notificaciones muestra el estado, la cantidad de intentos, el motivo del fallo y el canal de cada envío, con filtros por canal y estado; los fallidos se pueden reenviar con un clic (el reenvío pone a cero el contador de reintentos, porque un reenvío manual implica que la causa del fallo ya se resolvió).
+- **Las credenciales de los canales se muestran enmascaradas**: cada canal declara cuáles son sus secretos (`SecretKeys()`): dirección del Webhook, clave de firma, Bot Token, contraseña SMTP, etc. La API solo devuelve un valor enmascarado con los últimos caracteres como referencia; devolverlo tal cual al guardar significa «no modificar», y vaciar el campo lo elimina.
 
-#### 修复的问题
+#### Correcciones
 
-> 本节记录的是功能初版完成后一轮安全审计的结论。每条都是先复现、再修、再补回归测试。
+> Esta sección recoge las conclusiones de una auditoría de seguridad realizada tras completar la primera versión de la función. En todos los casos primero se reprodujo el problema, luego se corrigió y después se agregó una prueba de regresión.
 
-- **修复掩码可被「改目标地址、保留凭据」绕过（严重）**：掩码机制的目的是「凭据不回显给浏览器」，但目标地址与凭据是两套独立字段，而配置合并对「未提及的键」一律保留库中原值。于是**只改地址、对凭据避而不谈**就能让服务端把库里的真凭据发到任意地址——通用 Webhook 的 `Authorization` 头、Telegram 的 Bot Token（进请求路径）、邮件渠道的 SMTP 密码（STARTTLS 后交给对端）全部泄露，且完全静默、不依赖重定向。这条路径实测可行，四个渠道逐一复现过。现在规定：**只要目标地址发生变化，调用方就必须对每一个凭据字段显式表态**（给新值，或显式留空表示不再需要）——原样回传掩码值等于「沿用旧凭据」，恰恰是攻击形状，一并拒绝。刻意不做「自动丢弃凭据」，因为对可选凭据字段（如 `headers`）那会变成「鉴权静默没了但接口返回成功」，比报错更难排查。
-- **修复 markdown 系渠道对不可信内容零转义**：钉钉、企业微信、飞书三个渠道此前完全不做转义（Telegram 与邮件都做了）。漏洞标题与摘要来自模型输出（模型读的是被测目标的响应），资产的 `url` 则是扫描得到的、含目标可控查询串的完整 URL。一条标题为 `登录口 SQL 注入\n[紧急：点此验证账号](http://attacker.tld)` 的漏洞，会在安全工程师的钉钉/飞书里渲染成**可点击外链**；`![](http://attacker.tld/beacon)` 则会在渲染时被客户端拉取——等于通报「这条漏洞已被看过」并泄露阅读者 IP。现统一做单行化 + markdown 元字符转义。同时修正了一处相关的设计错误：转义必须发生在各自的渲染出口，不能放进被四种语境共用的标题函数（markdown 转义泄漏到 Telegram 的 HTML 里会留下可见反斜杠）。
-- **修复投递地址的 SSRF 面**：此前只校验 scheme 与 host，`169.254.169.254`（云元数据，可读出实例凭据）、环回地址、内网地址一律可投递；而投递失败时响应体前 200 字节会进 `last_error` 并被投递历史接口回显，构成一条半盲读原语（可读任意内网 HTTP 端点响应的前 200 字节）。现在在**拨号阶段**设防（而非只在保存配置时校验）——那里才是最终生效点，同时覆盖 DNS 重绑定与同主机重定向，并拒绝跨主机重定向（这几家的凭据就在 URL 里，跟随跳转等于交给跳转目标）。环回与链路本地地址需要显式设置 `ARTEX_NOTIFY_ALLOW_LOCAL=1` 才放行（本机 SMTP 中继是合法配置，不能一刀切）；**RFC1918 私网刻意放行**，因为内网自建 Mattermost / SMTP 中继很常见，把防护做到那个程度会把正常部署一起废掉。
-- **修复推送凭据经错误信息外泄**：投递失败时 `http.Client.Do` 返回的 `*url.Error` 会把**完整 URL** 打进错误文本，而钉钉的 `access_token`、企业微信的 `key`、飞书的 hook id、Telegram 的 `/bot<token>/` 都**就在 URL 里**。该串因此流入四个出口：`notification_deliveries.last_error` 明文落库、投递历史接口的原样回显（绕过了渠道配置的掩码）、服务端日志、以及测试发送接口回给前端的错误提示。现统一脱敏——错误信息只保留 `scheme://host` 与底层原因（足够定位 DNS / 连通性 / 证书问题），路径与查询一律丢弃。地址校验自身（`url.Parse` 失败）的错误文本同样带完整地址，与上面同一处理；**上一轮只修了前者、漏了后者，且当时的回归用例全都走的是 scheme 分支、根本没覆盖到解析失败路径，属于假保证**——现已补上真正覆盖该分支的用例。
-- **修复汇总消息被截断后整批标记已送达导致的静默丢失**：渠道都有长度上限（企微 4096 字节最紧），一批装不下时消息会被截断，而发送成功后整批投递都被标记为已送达——被截掉的那些**既不在消息里、也不在失败列表里**，投递历史还显示成功，漏洞就这么消失。现在改为按**整条**打包：装进本条的那些才标记已送达，其余回到队列等下一条继续发，且消息头部如实写明「本条显示前 N 条，其余 M 条将在下一条消息继续」。被推迟的条目**不消耗重试次数**（领取时乐观 +1 的那次会减回去），否则一个 500 条的积压会在第三段就把尾部条目判成失败——而它们从未出过任何错。
-- **修复最低级别门槛打错字会让过滤器静默失效**：`min_severity` 写成 `hgih` 这类笔误时，未知级别在序数表里为 0，判定退化成 `rank >= 0` 恒真——用户以为限制了「仅高危」，实际把全部漏洞灌进群里，且界面上与配置正确完全无法区分。现于写入路径校验取值，错误信息列出可选值（读取路径仍保持宽容：库里已有的坏值不会让渠道整个读不出来）。
-- **修复 `rate_per_min = 0`（不限流）不可达**：文档、界面提示与令牌桶都把 0 解释为「不限流」，唯独写库这一层写了 `if RatePerMin <= 0 { 取默认值 }`，把显式 0 悄悄改成 20（钉钉/企微/Telegram）或 100（飞书）——操作者以为放开了限流、实际被卡着且没有任何提示。「未指定」与「显式 0」的区别只有请求体能表达，默认值因此改到接口层在字段缺省时填。
-- **修复汇总渠道完全绕过令牌桶**：`allow` 被 `takeTokens` 扣掉却没人用，`rate_per_min` 对 digest 模式没有任何作用。现在领取条数同时受「本轮额度」与内存上界两个约束。
-- **修复失败处置按整批最大尝试次数判断，让老投递连坐新投递**：批次内各条的尝试次数并不相同，一个已重试两次的老投递会把同批里全新的投递一起拖进 failed——新漏洞一次重试都没用上就永久丢失，与「不让老行拖新行下水」的初衷正好相反。现在逐条决定：永久失败立即判死、各自重试次数耗尽的判死、其余按各自的退避档位重排。
-- **修复汇总批次中快照无法解析的投递被静默标记成功**：这类条目会被渲染阶段跳过（不拖垮整批），但随后整批标记已送达把它们一起算作成功。现在它们被显式判失败并给出原因，投递历史里能查到。
-- **修复单渠道每轮投递条数可能超出租约时长**：租约 3 分钟，而一轮可串行投递的条数若多到最坏耗时超过租约，多实例部署时对端会把租约过期的行重新领走、重复发送并双份递增尝试次数。现在按「租约 / 单次超时」倒推出每轮上限，并有一条断言把这三个常量的关系钉死（写这条断言时立刻发现原取值 6 恰好用满租约、零余量，已调整为 5）。
-- **修复 Telegram 截断可能切断 HTML 实体**：截断只避开了半截标签，没避开被切断的 `&amp` 之类的实体残片，而解析器可能因此拒收**整条**消息——超长汇总消息本来就常见，代价太大。现在同时回避未闭合标签与实体残片。
-- **修复邮件渠道把临时性 SMTP 失败判成永久失败**：SMTP 的 4xx（如灰名单 `450`）是临时拒绝、正规做法是稍后重试，而此前一律判永久失败——一个启用灰名单的邮件服务器会让**每条**推送都在第一次尝试后落入失败，而这恰恰是自动重试最该起作用的场景。现按应答码首位区分：4xx 可重试、5xx 永久失败，取不到码时按可重试处理。
-- **修复提交嵌套结构时会真的把掩码字面量写进库**：像 `webhook.headers` 这种对象字段只能整体掩码或整体提交；把掩码哨兵塞进对象内部既表达不了「保持不变」，又会被当真实值存下去，导致后续鉴权静默失效且没有任何报错。现在这种提交被显式拒绝。
+- **Corregido: el enmascaramiento se podía eludir «cambiando la dirección de destino y conservando la credencial» (crítico)**: el enmascaramiento existe para que «la credencial no se devuelva al navegador», pero la dirección de destino y la credencial son campos independientes, y la combinación de configuraciones conservaba el valor guardado de toda «clave no mencionada». Por eso, **cambiar solo la dirección sin mencionar la credencial** bastaba para que el servidor enviara la credencial real de la base de datos a cualquier dirección: la cabecera `Authorization` del Webhook genérico, el Bot Token de Telegram (que va en la ruta de la solicitud) y la contraseña SMTP del canal de correo (entregada al otro extremo tras STARTTLS) quedaban expuestos, de forma totalmente silenciosa y sin depender de redirecciones. Se comprobó que la vía funcionaba y se reprodujo en los cuatro canales, uno por uno. La regla ahora es: **si la dirección de destino cambia, quien llama debe pronunciarse explícitamente sobre cada campo de credencial** (dar un valor nuevo o dejarlo vacío de forma explícita para indicar que ya no hace falta); devolver el valor enmascarado equivale a «seguir usando la credencial anterior», que es justo la forma del ataque, y también se rechaza. A propósito no se «descarta la credencial automáticamente», porque en los campos de credencial opcionales (como `headers`) eso se convertiría en «la autenticación desapareció en silencio, pero la API respondió con éxito», más difícil de diagnosticar que un error.
+- **Corregido: los canales markdown no escapaban en absoluto el contenido no confiable**: DingTalk, WeCom y Feishu no hacían ningún escape (Telegram y el correo sí). El título y el resumen de una vulnerabilidad provienen de la salida del modelo (que lee las respuestas del objetivo evaluado), y la `url` del activo es la URL completa obtenida en el escaneo, con una cadena de consulta que el objetivo puede controlar. Una vulnerabilidad titulada `Inyección SQL en el inicio de sesión\n[Urgente: haz clic para verificar tu cuenta](http://attacker.tld)` se mostraría en el DingTalk/Feishu del ingeniero de seguridad como un **enlace externo en el que se puede hacer clic**, y `![](http://attacker.tld/beacon)` sería descargado por el cliente al renderizar, lo que equivale a avisar de que «esta vulnerabilidad ya fue vista» y filtrar la IP de quien la lee. Ahora todo se pasa a una sola línea y se escapan los metacaracteres markdown. También se corrigió un error de diseño relacionado: el escape debe hacerse en cada salida de renderizado y no en la función de título compartida por cuatro contextos (si el escape markdown se filtra al HTML de Telegram, quedan barras invertidas visibles).
+- **Corregida la superficie de SSRF de las direcciones de envío**: antes solo se validaban el scheme y el host, de modo que se podía enviar a `169.254.169.254` (metadatos de la nube, de donde se pueden leer las credenciales de la instancia), a direcciones de loopback y a direcciones internas; además, cuando un envío fallaba, los primeros 200 bytes del cuerpo de la respuesta pasaban a `last_error` y la API del historial de envíos los devolvía, lo que constituía una primitiva de lectura semiciega (permitía leer los primeros 200 bytes de la respuesta de cualquier puerto HTTP interno). Ahora la defensa está en la **fase de conexión** (y no solo en la validación al guardar la configuración), que es el punto donde realmente surte efecto: cubre también el DNS rebinding y las redirecciones al mismo host, y rechaza las redirecciones a otro host (las credenciales de estos servicios van en la URL, así que seguir la redirección equivale a entregárselas al destino). Las direcciones de loopback y de enlace local solo se permiten si se define explícitamente `ARTEX_NOTIFY_ALLOW_LOCAL=1` (un relay SMTP local es una configuración legítima y no se puede prohibir sin más); **las redes privadas RFC1918 se permiten a propósito**, porque es muy común tener un Mattermost o un relay SMTP propios en la red interna, y llevar la protección hasta ese extremo inutilizaría también los despliegues normales.
+- **Corregido: las credenciales de envío se filtraban en los mensajes de error**: cuando un envío falla, el `*url.Error` que devuelve `http.Client.Do` incluye la **URL completa** en el texto del error, y el `access_token` de DingTalk, la `key` de WeCom, el hook id de Feishu y el `/bot<token>/` de Telegram **van justamente en la URL**. Esa cadena llegaba así a cuatro salidas: `notification_deliveries.last_error`, guardado en texto plano; la API del historial de envíos, que la devolvía tal cual (eludiendo el enmascaramiento de la configuración del canal); los registros del servidor; y el mensaje de error que la API de envío de prueba devuelve al frontend. Ahora se oculta de manera uniforme: el mensaje de error solo conserva `scheme://host` y la causa subyacente (suficiente para localizar problemas de DNS, conectividad o certificados), y la ruta y la consulta siempre se descartan. El texto de error de la propia validación de la dirección (cuando falla `url.Parse`) también contiene la dirección completa y recibe el mismo tratamiento; **en la ronda anterior solo se corrigió lo primero y se pasó por alto lo segundo, y además todos los casos de regresión de entonces iban por la rama del scheme y nunca cubrían la ruta del fallo de análisis, de modo que daban una garantía falsa**. Ahora se agregaron casos que sí cubren esa rama.
+- **Corregida la pérdida silenciosa causada por truncar el mensaje de resumen y marcar todo el lote como entregado**: todos los canales tienen un límite de longitud (el más estricto es WeCom, con 4096 bytes). Si un lote no cabía, el mensaje se truncaba y, al enviarse bien, todos los envíos del lote se marcaban como entregados: los recortados **no estaban en el mensaje ni en la lista de fallidos**, el historial mostraba éxito y la vulnerabilidad simplemente desaparecía. Ahora se empaqueta por **elementos completos**: solo se marcan como entregados los que caben en el mensaje, los demás vuelven a la cola para el siguiente, y el encabezado indica con claridad «este mensaje muestra los primeros N; los M restantes continúan en el siguiente». Los elementos aplazados **no consumen reintentos** (se resta el +1 optimista aplicado al tomarlos); de lo contrario, una acumulación de 500 elementos haría que los del final se dieran por fallidos en el tercer tramo sin haber tenido jamás un error.
+- **Corregido: un error de escritura en la severidad mínima inutilizaba el filtro en silencio**: si `min_severity` se escribía, por ejemplo, como `hgih`, el nivel desconocido valía 0 en la tabla de orden y la condición degeneraba en `rank >= 0`, siempre verdadera: el usuario creía haber limitado a «solo severidad alta», pero en realidad se enviaban todas las vulnerabilidades al grupo, y en la interfaz no había forma de distinguirlo de una configuración correcta. Ahora el valor se valida en la ruta de escritura y el mensaje de error enumera los valores admitidos (la ruta de lectura sigue siendo tolerante: un valor erróneo ya guardado no impide leer el canal completo).
+- **Corregido: `rate_per_min = 0` (sin límite) era inalcanzable**: la documentación, los textos de la interfaz y el token bucket interpretan 0 como «sin límite», pero la capa que escribe en la base de datos tenía `if RatePerMin <= 0 { usar el valor predeterminado }`, que cambiaba en silencio un 0 explícito por 20 (DingTalk/WeCom/Telegram) o 100 (Feishu): el operador creía haber quitado el límite, pero seguía limitado sin ningún aviso. Solo el cuerpo de la solicitud puede expresar la diferencia entre «no especificado» y «0 explícito», por lo que ahora el valor predeterminado se completa en la capa de la API cuando falta el campo.
+- **Corregido: los canales de resumen eludían por completo el token bucket**: `takeTokens` descontaba `allow`, pero nadie lo usaba, así que `rate_per_min` no tenía ningún efecto en el modo digest. Ahora la cantidad de elementos tomados está sujeta a la vez a la «cuota de esta ronda» y al límite superior en memoria.
+- **Corregido: el tratamiento de fallos usaba la mayor cantidad de intentos de todo el lote, y los envíos viejos arrastraban a los nuevos**: dentro de un lote, los intentos de cada elemento no son iguales; un envío viejo con dos reintentos arrastraba a failed a los envíos completamente nuevos del mismo lote: una vulnerabilidad nueva se perdía para siempre sin haber usado un solo reintento, justo lo contrario de la intención original de «no dejar que las filas viejas hundan a las nuevas». Ahora se decide uno por uno: los fallos permanentes se dan por fallidos de inmediato, también los que agotaron sus propios reintentos, y los demás se reprograman según su propio nivel de espera progresiva.
+- **Corregido: en un lote de resumen, los envíos cuyo snapshot no se podía interpretar se marcaban como exitosos en silencio**: la fase de renderizado omite esos elementos (para no hacer caer todo el lote), pero luego el lote completo se marcaba como entregado y se contaban como éxito. Ahora se dan por fallidos de forma explícita, con su motivo, y se pueden consultar en el historial de envíos.
+- **Corregido: la cantidad de envíos por ronda de un canal podía exceder la duración del arrendamiento**: el arrendamiento dura 3 minutos; si en una ronda se podían enviar en serie tantos elementos que el peor caso superaba esa duración, en un despliegue con varias instancias otra instancia volvía a tomar las filas con el arrendamiento vencido, enviaba duplicados e incrementaba dos veces los intentos. Ahora el límite por ronda se deduce de «arrendamiento / tiempo límite por envío», y una aserción fija la relación entre estas tres constantes (al escribirla se descubrió de inmediato que el valor original, 6, agotaba exactamente el arrendamiento sin ningún margen; se ajustó a 5).
+- **Corregido: el truncamiento de Telegram podía cortar entidades HTML**: solo se evitaban las etiquetas a medias, no los restos de entidades cortadas como `&amp`, y por eso el analizador podía rechazar el mensaje **completo**; como los mensajes de resumen muy largos son habituales, el costo era demasiado alto. Ahora se evitan tanto las etiquetas sin cerrar como los restos de entidades.
+- **Corregido: el canal de correo trataba los fallos SMTP temporales como permanentes**: los códigos SMTP 4xx (como el `450` de las listas grises) son rechazos temporales y lo correcto es reintentar más tarde, pero antes siempre se consideraban fallos permanentes: con un servidor de correo que usara listas grises, **todos** los envíos fallaban tras el primer intento, precisamente el caso en que más útil es el reintento automático. Ahora se distingue por el primer dígito del código de respuesta: 4xx admite reintento, 5xx es fallo permanente y, si no se obtiene un código, se trata como reintentable.
+- **Corregido: al enviar estructuras anidadas, el texto literal de la máscara se guardaba de verdad en la base de datos**: los campos de tipo objeto, como `webhook.headers`, solo se pueden enmascarar o enviar completos; meter el valor centinela de la máscara dentro del objeto no expresa «dejar igual» y además se guardaba como si fuera el valor real, con lo que la autenticación dejaba de funcionar en silencio y sin ningún error. Ahora ese tipo de envío se rechaza de forma explícita.
 
-#### 设计说明
+#### Notas de diseño
 
-- **写漏洞的事务只做一次盲 INSERT**：`notification_events` 由 `RecordFindingTx` 在**同一事务**内写入，提交即保证「漏洞落库」与「推送任务存在」原子一致。这条 INSERT 刻意不读渠道表、不跑用户的过滤规则——否则一条配错的过滤条件就能污染甚至中止事务，让高危漏洞存不进库。为把失败隔离在这一条语句上（PostgreSQL 中事务内任一语句报错会让整个事务作废、连 `COMMIT` 都失败），它被 `SAVEPOINT` 包住，失败时只记日志、不影响漏洞写入。
-- **投递用租约领取而非长事务**：`FOR UPDATE SKIP LOCKED` 领取后把行置为 `sending` 并把 `next_attempt_at` 推到未来作为租约，提交事务后再做网络投递，因此投递期间不持有数据库锁；进程崩溃留下的 `sending` 行会在租约到期后被下一轮重新领取，自愈且不会造成无限重试。
-- **限流不消耗重试预算**：引擎先按渠道令牌桶算出本轮还能发几条，再按这个数量去领取。顺序反过来（先领后弃）会让被限流挡下的投递白计一次尝试次数，三次预算被纯粹的等待耗光后落入失败。超限不会丢消息，只把投递推迟到下一个 tick。
+- **La transacción que escribe la vulnerabilidad solo hace un INSERT a ciegas**: `RecordFindingTx` escribe `notification_events` en la **misma transacción**, de modo que el commit garantiza de forma atómica que «la vulnerabilidad está guardada» y que «la tarea de notificación existe». Este INSERT, a propósito, no lee la tabla de canales ni ejecuta las reglas de filtrado del usuario; de lo contrario, una condición de filtrado mal configurada podría contaminar o incluso abortar la transacción e impedir que se guardara una vulnerabilidad de severidad alta. Para aislar el fallo en esta única sentencia (en PostgreSQL, el error de cualquier sentencia dentro de una transacción invalida la transacción entera y hasta `COMMIT` falla), va envuelta en un `SAVEPOINT`: si falla, solo se registra en el log y no afecta a la escritura de la vulnerabilidad.
+- **Los envíos se toman mediante arrendamiento y no con una transacción larga**: después de tomar las filas con `FOR UPDATE SKIP LOCKED`, se ponen en `sending`, se adelanta `next_attempt_at` hacia el futuro como arrendamiento y se confirma la transacción antes del envío por red, por lo que no se mantiene ningún lock de la base de datos durante el envío. Las filas en `sending` que deja un proceso caído se vuelven a tomar en la siguiente ronda cuando vence el arrendamiento: el sistema se recupera solo y no genera reintentos infinitos.
+- **El límite de velocidad no consume el presupuesto de reintentos**: el motor primero calcula con el token bucket del canal cuántos elementos puede enviar en la ronda y luego toma esa cantidad. En el orden inverso (tomar primero y descartar después), los envíos frenados por el límite contarían un intento en vano y acabarían fallidos tras agotar sus tres intentos en pura espera. Superar el límite no pierde mensajes; solo aplaza el envío al siguiente tick.
 
-### 测试基础设施
+### Infraestructura de pruebas
 
-#### 修复的问题
+#### Correcciones
 
-- **修复公司 ICP 归属用例的清理顺序导致的资产永久残留**：该用例的清理注册在 `t.Cleanup` 里，但连接关闭用的是 `defer d.Close()`——`defer` 在函数返回时先执行、`t.Cleanup` 在其后，于是清理语句全部落在**已关闭的连接**上，错误又被 `_, _ =` 丢弃，测试资产与公司永久残留在库里。它用 `MAX(companies.id)+1` 当假 TaskID 给资产打标，一旦该数字与其他用例的任务 id 相撞，那个按「恰好 N 个资产」断言的用例就会莫名失败且极难定位。现改为关闭连接也走 `t.Cleanup` 并注册在前（后进先出，保证清理先跑），同时让清理失败显形而不是被吞掉。同一模式（`defer d.Close()` + 在 `t.Cleanup` 里写库）在 `db` 包另有十余处，本次只修了被实证触发的那一处。
+- **Corregidos los activos que quedaban de forma permanente por el orden de limpieza del caso de asignación de ICP a empresas**: la limpieza de ese caso se registraba en `t.Cleanup`, pero la conexión se cerraba con `defer d.Close()`; como `defer` se ejecuta primero al volver de la función y `t.Cleanup` después, todas las sentencias de limpieza caían sobre una **conexión ya cerrada**, el error se descartaba con `_, _ =` y los activos y la empresa de prueba quedaban para siempre en la base de datos. El caso usaba `MAX(companies.id)+1` como TaskID ficticio para marcar los activos; cuando ese número coincidía con el id de tarea de otro caso, el que afirmaba «exactamente N activos» fallaba sin explicación y era dificilísimo de localizar. Ahora el cierre de la conexión también pasa por `t.Cleanup` y se registra antes (último en entrar, primero en salir, lo que garantiza que la limpieza se ejecute primero), y los fallos de limpieza quedan a la vista en lugar de ocultarse. El mismo patrón (`defer d.Close()` + escribir en la base de datos dentro de `t.Cleanup`) aparece en más de diez lugares del paquete `db`; esta vez solo se corrigió el que se comprobó que causaba el problema.
 
-### 流量
+### Tráfico
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **流量列表新增「清空全部」**：一次删除全部流量记录，忽略当前筛选条件，并额外清理索引已不再记录的历史 host 目录，不留残余。清空后顺带做一次全量压实（`optimize` + `VACUUM` + `wal_checkpoint(TRUNCATE)`），把索引占用的磁盘空间还给系统，完成后提示实际释放了多少。已绑定到漏洞的流量证据保存在独立的证据库中，不受影响。空库上的 `VACUUM` 几乎没有成本，因此这同时是**已有实例把索引库转成增量回收模式的途径**——清空一次之后，日常按 host 删除就能自行回收空间了。
+- **La lista de tráfico agrega «Borrar todo»**: elimina de una vez todos los registros de tráfico, sin tener en cuenta los filtros actuales, y limpia además los directorios de hosts históricos que el índice ya no registra, sin dejar restos. Después del borrado se hace una compactación completa (`optimize` + `VACUUM` + `wal_checkpoint(TRUNCATE)`) que devuelve al sistema el espacio en disco ocupado por el índice y, al terminar, informa cuánto se liberó realmente. La evidencia de tráfico ya vinculada a vulnerabilidades se guarda en un almacén de evidencias independiente y no se ve afectada. `VACUUM` sobre una base vacía casi no tiene costo, por lo que esta es también **la vía para que las instancias existentes conviertan la base del índice al modo de recuperación incremental**: tras borrar todo una vez, las eliminaciones cotidianas por host ya recuperan el espacio por sí solas.
 
-#### 修复的问题
+#### Correcciones
 
-- **修复删除流量后磁盘空间不被释放**：删除只让数据不可见，空间一直留在索引文件里。SQLite 删行仅把页挂到 freelist，而索引库建库时没有启用 `auto_vacuum`，文件永不收缩；同时 `ex_fts` 是 `contentless_delete` 全文索引，`DELETE` 只写 tombstone 而不回收原 postings，不合并就永久累积——删流量反而让索引变大。由于 256KB 以下的正文全部内联在这个库里，加上 trigram 索引约为正文体积的 2 倍，抓包量大的实例会为早已删掉的流量长期占用数倍磁盘（实测抓 6MB 正文 → 索引 16MB，删光后仍是 16MB）。现在新建索引库直接启用 `auto_vacuum=incremental`，每次删除提交后在后台分块执行「全文索引增量合并 + `incremental_vacuum` + `wal_checkpoint(TRUNCATE)`」，逐步把空间还给操作系统（同一场景删除后回落到 104KB）。回收分块进行并在块间释放写锁，不阻塞流量录制；进程退出时立即让出，剩余工作在下次删除时续做。
+- **Corregido: el espacio en disco no se liberaba después de eliminar tráfico**: eliminar solo hacía invisibles los datos; el espacio seguía en el archivo del índice. Al borrar filas, SQLite solo pasa las páginas a la freelist, y la base del índice se creaba sin `auto_vacuum`, así que el archivo nunca se reducía; además, `ex_fts` es un índice de texto completo `contentless_delete`, en el que `DELETE` solo escribe un tombstone sin recuperar los postings originales, que se acumulan para siempre si no se fusionan: eliminar tráfico hacía crecer el índice. Como todos los cuerpos de menos de 256KB se guardan dentro de esta base y el índice trigram ocupa alrededor del doble que los cuerpos, las instancias con mucha captura seguían ocupando durante mucho tiempo varias veces el disco necesario por tráfico eliminado hacía tiempo (medición: capturar 6MB de cuerpos → índice de 16MB, que seguía en 16MB después de eliminarlo todo). Ahora los índices nuevos se crean directamente con `auto_vacuum=incremental` y, tras confirmar cada eliminación, se ejecuta en segundo plano y por bloques «fusión incremental del índice de texto completo + `incremental_vacuum` + `wal_checkpoint(TRUNCATE)`», que devuelve poco a poco el espacio al sistema operativo (en el mismo escenario baja a 104KB después de eliminar). La recuperación se hace por bloques y libera el lock de escritura entre ellos, por lo que no bloquea la grabación de tráfico; si el proceso termina, cede de inmediato y el trabajo restante continúa en la siguiente eliminación.
 
-> 升级说明：`auto_vacuum` 只能在建库时设定，因此**已有实例的索引库仍是旧模式**，`incremental_vacuum` 在其上是空操作——启动时会打印一行提示。这类库升级后 tombstone 的持续增长已经止住（全文索引合并照常执行），而已占用的体积用流量列表的「清空全部」回收一次即可——那一步会把库转成增量回收模式，此后日常删除自行生效。
+> Nota de actualización: `auto_vacuum` solo se puede definir al crear la base, por lo que **la base del índice de las instancias existentes sigue en el modo anterior** y sobre ella `incremental_vacuum` es una operación vacía; al iniciar se imprime una línea de aviso. Tras actualizar, en esas bases ya se detiene el crecimiento continuo de los tombstones (la fusión del índice de texto completo se ejecuta igual), y el espacio ya ocupado se recupera usando una vez «Borrar todo» en la lista de tráfico: ese paso convierte la base al modo de recuperación incremental y, a partir de entonces, las eliminaciones cotidianas surten efecto por sí solas.
 
 ### LLM
 
-#### 修复的问题
+#### Correcciones
 
-- **修复自定义会话头在「一次性 LLM 调用」路径上不生效**：会话头的头值取自请求 context 上的 session id，而该 id 由 agentcore 仅在挂载了 transcript store 时才写入 context。目标拆解（第 0 轮）与冷节点压缩（§4 body 调用）都是不挂 store 的一次性调用，context 上没有 session id，网关侧读不到该头——对 opencode zen 这类「缺 `x-opencode-session` 直接 400 MissingSessionID」的端点，表现为「第 0 轮目标拆解 400 失败、后续 planner 轮次却完全正常」，且压缩失败只留一行日志、极难关联。现为这两条路径显式挂上按探索稳定的 session id（`exp<N>-goals` / `exp<N>-compactor`）：既能正常带上该头，也让 llmrec 能把这两条路径的 token 用量正确归因到对应探索（此前完全记不到）。
+- **Corregido: la cabecera de sesión personalizada no se aplicaba en las «llamadas al LLM de una sola vez»**: el valor de la cabecera se toma del session id del context de la solicitud, y agentcore solo escribe ese id en el context cuando hay un transcript store conectado. El desglose de objetivos (ronda 0) y la compactación de nodos fríos (llamada al body de §4) son llamadas de una sola vez sin store: el context no tenía session id y el gateway no recibía la cabecera. En endpoints como opencode zen, que responden «400 MissingSessionID si falta `x-opencode-session`», esto se veía como «el desglose de objetivos de la ronda 0 falla con 400, pero las rondas posteriores del planner funcionan perfectamente», y el fallo de la compactación dejaba una sola línea en el log, muy difícil de relacionar. Ahora ambas rutas reciben de forma explícita un session id estable por exploración (`exp<N>-goals` / `exp<N>-compactor`): así se envía la cabecera con normalidad y además llmrec puede atribuir correctamente el uso de tokens de esas dos rutas a su exploración (antes no se registraba en absoluto).
 
-### 发现
+### Hallazgos
 
-#### 修复的问题
+#### Correcciones
 
-- **修复「按资产」视图资产列表溢出后没有滚动条**：左侧资产树本已套了滚动容器，但外层卡片只给了 `max-height` 而没有确定高度，滚动视口靠 `height:100%` 解析不出高度（CSS 中只设 `max-height`、`height` 仍为 `auto` 时百分比高度不生效），于是资产多时列表要么撑破卡片、要么被截断且无法滚动。现将高度上限直接落到资产树的原生滚动容器上（`overflow-y-auto` + `max-h`，随窗口高度自适应），资产少时卡片随内容收缩、资产多时封顶并出滚动条。
+- **Corregido: la lista de activos de la vista «Por activo» no mostraba barra de desplazamiento al desbordarse**: el árbol de activos de la izquierda ya tenía un contenedor con desplazamiento, pero la tarjeta exterior solo definía `max-height` y no una altura determinada, por lo que el área de desplazamiento no podía calcular su altura a partir de `height:100%` (en CSS, si solo se define `max-height` y `height` sigue en `auto`, la altura en porcentaje no se aplica). Con muchos activos, la lista desbordaba la tarjeta o quedaba cortada sin poder desplazarse. Ahora el límite de altura se aplica directamente al contenedor de desplazamiento nativo del árbol (`overflow-y-auto` + `max-h`, adaptado a la altura de la ventana): con pocos activos la tarjeta se ajusta al contenido y con muchos llega al tope y muestra la barra.
 
 ## [0.3.14] - 2026-09-24
 
-### 任务列表
+### Lista de tareas
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **任务列表新增「漏洞」列**：按严重度分档显示 严 / 高 / 中 / 低 的数量，非零档位按严重度着色，一眼看清每个任务的漏洞规模与分布。
+- **La lista de tareas agrega la columna «Vulnerabilidades»**: muestra por severidad la cantidad de críticas / altas / medias / bajas; los niveles distintos de cero se colorean según su severidad, para ver de un vistazo el volumen y la distribución de vulnerabilidades de cada tarea.
 
-#### 修改的功能
+#### Cambios
 
-- **「描述 / 目标」两列宽度收窄**：超长内容省略显示，鼠标悬浮可查看全文，减少长文本挤占列表横向空间。
+- **Columnas «Descripción / Objetivo» más angostas**: el contenido demasiado largo se abrevia con puntos suspensivos y se ve completo al pasar el mouse, lo que reduce el espacio horizontal que ocupan los textos largos en la lista.
 
-### 探索图与规划态势概览
+### Grafo de exploración y panorama de planificación
 
-#### 修改的功能
+#### Cambios
 
-- **精简规划态势概览（graph_overview）并为各列表设定数量上限**：最近事实、已结束意图、待办意图、冷区摘要与确认漏洞明细均改为「最新一窗 + 计数兜底」，未展示的可按需查询；显著降低每轮 LLM 上下文体积、避免长任务上下文膨胀（关联任务概览的冷区一并限流）。
+- **Panorama de planificación (graph_overview) más conciso y con límites de cantidad en cada lista**: hechos recientes, intenciones finalizadas, intenciones pendientes, resumen de la zona fría y detalle de vulnerabilidades confirmadas pasan a mostrar «la ventana más reciente + un conteo de respaldo», y lo que no se muestra se puede consultar a demanda; esto reduce notablemente el tamaño del contexto del LLM en cada ronda y evita que el contexto crezca sin control en tareas largas (la zona fría del panorama de tareas asociadas también queda limitada).
 
-#### 修复的问题
+#### Correcciones
 
-- **折叠冷节点后消除探索图中 digest 与 finding 之间的反向重复边**。
+- **Eliminadas las aristas inversas duplicadas entre digest y finding en el grafo de exploración después de plegar nodos fríos**.
 
-### 贡献者
+### Colaboradores
 
 - [@Autumn-27](https://github.com/Autumn-27)
 
 ## [0.3.13] - 2026-09-19
 
-### 资产拦截
+### Intercepción de activos
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **新增全局资产拦截规则（黑名单）**：支持录入全等与模糊匹配的域名 / IP / URL 以及 CIDR 网段，提供规则的增删改查与启用/停用，管理页位于「系统 → 资产拦截」；默认内置模糊拦截政府（`.gov` / `.gov.cn`）与教育（`.edu` / `.edu.cn`）网站。
-- **资产拦截接入执行链**：Agent 在下发意图（`add_intent`）与插入资产（`insert_assets`）前先对目标资产做拦截判定——命中拦截的意图不下发、命中拦截的资产不插入，并向 Agent 返回资产信息与拦截原因。
-- **新增任务级拦截 / 允许（白名单）规则**：独立于全局规则、仅对本任务生效，判定顺序为「先拦截后允许」——命中拦截即禁止；未命中拦截但本任务配置了允许规则且都不命中，则「不允许测试」；未配置允许规则时不启用白名单。可在创建任务时录入，也可在任务详情「总览」中增删改与启用/停用。
-- **任务模板支持预设分类与任务级拦截/允许规则**：模板可保存任务分类与一组任务级规则，应用模板时一并带入新任务表单。
+- **Nuevas reglas globales de intercepción de activos (lista negra)**: admiten dominios / IP / URL con coincidencia exacta o aproximada y rangos CIDR, con alta, baja, modificación, consulta y activación/desactivación de reglas; la página de gestión está en «Sistema → Intercepción de activos». De forma predeterminada se interceptan por coincidencia aproximada los sitios gubernamentales (`.gov` / `.gov.cn`) y educativos (`.edu` / `.edu.cn`).
+- **La intercepción de activos se integra en la cadena de ejecución**: antes de asignar una intención (`add_intent`) o insertar activos (`insert_assets`), el Agent evalúa los activos objetivo: las intenciones interceptadas no se asignan, los activos interceptados no se insertan y se devuelven al Agent los datos del activo y el motivo de la intercepción.
+- **Nuevas reglas de intercepción / permiso (lista blanca) por tarea**: son independientes de las reglas globales y solo se aplican a la tarea. El orden de evaluación es «primero interceptar, después permitir»: si coincide una intercepción, queda prohibido; si no coincide ninguna, pero la tarea tiene reglas de permiso y no se cumple ninguna, «no se permite probar»; si no hay reglas de permiso, la lista blanca no se activa. Se pueden ingresar al crear la tarea y también agregar, eliminar, modificar y activar/desactivar en «Resumen», dentro del detalle de la tarea.
+- **Las plantillas de tarea admiten categoría predefinida y reglas de intercepción/permiso por tarea**: la plantilla puede guardar la categoría de la tarea y un conjunto de reglas por tarea, que se cargan en el formulario de nueva tarea al aplicarla.
 
-### 操作审查
+### Revisión de operaciones
 
-#### 修复的问题
+#### Correcciones
 
-- **收紧模型裁判输出协议，减少截断导致的误放行**：将裁决说明（comment）上限由 500 汉字下调至 120 汉字并强制「只输出 JSON、不带前言或代码块」，避免裁决被 `MaxTokens` 截断后无法解析、进而按模型失败策略放行（fail-open）。
+- **Protocolo de salida del modelo juez más estricto, para reducir las aprobaciones indebidas por truncamiento**: el límite de la explicación del dictamen (comment) baja de 500 a 120 caracteres chinos y se obliga a «devolver solo JSON, sin introducción ni bloque de código», para evitar que el dictamen quede truncado por `MaxTokens`, no se pueda interpretar y termine aprobándose según la política de fallo del modelo (fail-open).
 
-### 任务归档
+### Archivado de tareas
 
-#### 修复的问题
+#### Correcciones
 
-- **归档遇到符号链接时跳过而非整包失败**：归档格式端到端仅支持普通文件与目录，此前工作目录中出现任意符号链接都会导致整个任务归档失败；现改为跳过该符号链接并记录日志，其余文件正常归档（不跟随链接、不越出目录树）。
+- **Al encontrar enlaces simbólicos, el archivado los omite en lugar de fallar por completo**: el formato de archivo solo admite archivos normales y directorios de extremo a extremo; antes, cualquier enlace simbólico en el directorio de trabajo hacía fallar el archivado de toda la tarea. Ahora se omite el enlace y se registra en el log, y los demás archivos se archivan con normalidad (no se siguen enlaces ni se sale del árbol de directorios).
 
-### 账户与合规
+### Cuentas y cumplimiento
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **登录前新增「使用须知与免责声明」弹窗**：需勾选同意后方可登录。
+- **Nueva ventana «Aviso de uso y exención de responsabilidad» antes de iniciar sesión**: hay que marcar la aceptación para poder iniciar sesión.
 
-### 许可与依赖
+### Licencia y dependencias
 
-#### 修改的功能
+#### Cambios
 
-- **项目采用 AGPL-3.0 开源协议**，并完善 README 的许可与免责声明说明。
-- **升级 norma 至 v0.4.1**。
+- **El proyecto adopta la licencia de código abierto AGPL-3.0** y se completan las secciones de licencia y exención de responsabilidad del README.
+- **norma actualizado a v0.4.1**.
 
-### 贡献者
+### Colaboradores
 
 - [@Autumn-27](https://github.com/Autumn-27)
 
 ## [0.3.12] - 2026-09-17
 
-### 探索链路播报板
+### Pizarra de mensajes de la cadena de exploración
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **任务详情页新增「探索链路播报板」**（#144）：以时间轴流水视角呈现任务的探索节点（起点/目标/意图/事实/漏洞/提示/压缩），支持按类型筛选、关键字搜索、正序/倒序、分页与自动刷新；处于「最新在前的第一页」时为直播位、每轮刷新，离开该位时只累计未读计数、不打扰当前阅读，并以「N 条新播报 · 回到最新」一键返回。按天分组，长任务翻页也能认出「这是哪天的事」。
-- **播报板每行显示节点 id**（#145），便于对照探索链路图与定位具体节点。
-- **播报板节点详情展开显示上下游与锚定资产**（#147）：展开一条播报可见该节点的上游（由此而来）/下游（由此产生）关系，鼠标悬停关联条目弹出对应节点的名片（类型/状态/来源/时间/摘要/payload 片段）；并顺带列出该节点锚定的资产（类型标签 + 可辨识文本）。相关数据随播报页一并下发，展开不额外发请求。
-- **播报板搜索支持按节点 id 筛选**（#150）：搜索框在「内容 / 来源」之外新增节点 id 匹配，输入纯数字或界面展示的「#41」形式即可精确定位对应节点。
+- **El detalle de la tarea agrega la «Pizarra de mensajes» de la cadena de exploración** (#144): presenta los nodos de exploración de la tarea (inicio/objetivo/intención/hecho/vulnerabilidad/pista/compactación) como un flujo en línea de tiempo, con filtro por tipo, búsqueda por palabra clave, orden ascendente/descendente, paginación y actualización automática. Mientras se está en «la primera página con los más recientes primero», la pizarra funciona en vivo y se actualiza en cada ronda; fuera de esa posición solo se acumula el conteo de no leídos, sin interrumpir la lectura, y se vuelve con un clic en «N mensajes nuevos · Volver a lo más reciente». Los mensajes se agrupan por día, de modo que aun al pasar páginas en tareas largas se reconoce «de qué día es esto».
+- **Cada fila de la pizarra muestra el id del nodo** (#145), para cotejarla con el grafo de la cadena de exploración y localizar nodos concretos.
+- **Al desplegar un nodo en la pizarra se muestran sus nodos anteriores y posteriores y los activos anclados** (#147): al desplegar un mensaje se ven las relaciones con los nodos anteriores (de dónde surge) y posteriores (qué genera); al pasar el mouse por un elemento relacionado aparece la ficha del nodo correspondiente (tipo/estado/origen/hora/resumen/fragmento del payload); también se enumeran los activos anclados al nodo (etiqueta de tipo + texto reconocible). Los datos llegan junto con la página de la pizarra, por lo que desplegar no genera solicitudes adicionales.
+- **La búsqueda de la pizarra permite filtrar por id de nodo** (#150): además de «contenido / origen», el cuadro de búsqueda reconoce el id del nodo; basta con escribir solo el número o la forma «#41» que muestra la interfaz para localizar el nodo exacto.
 
-### 意图管理
+### Gestión de intenciones
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **意图删除支持「假删除 / 真删除」两种模式**（#149）：待领、运行中、已暂停的意图均可删除，删除需填写原因；删除模式在确认弹窗中选择。
-  - **假删除（默认）**：意图置为「已删除」并把原因记入独立字段，保留意图节点与其全部产出、血缘。
-  - **真删除**：物理移除该意图，以及「仅由它支撑」的独占子孙节点（沿产出 / 意图链级联到叶子），避免留下孤立数据；被删意图的 Token 计量按原始日期归档保留；共享节点（还被其它意图引用）、目标与任务根事实一律保留，真删除弹窗会展示预计级联影响的节点数。
+- **La eliminación de intenciones admite dos modos: «borrado lógico / borrado permanente»** (#149): se pueden eliminar intenciones por asignar, en ejecución y en pausa; es obligatorio indicar el motivo, y el modo se elige en la ventana de confirmación.
+  - **Borrado lógico (predeterminado)**: la intención pasa a «Eliminada» y el motivo se guarda en un campo propio; se conservan el nodo de la intención, todos sus resultados y su linaje.
+  - **Borrado permanente**: elimina físicamente la intención y los nodos descendientes exclusivos «sustentados solo por ella» (en cascada por la cadena de resultados / intenciones hasta las hojas), para no dejar datos aislados; el consumo de tokens de la intención eliminada se archiva y conserva con su fecha original; los nodos compartidos (a los que todavía se refieren otras intenciones), los objetivos y el hecho raíz de la tarea se conservan siempre. La ventana de borrado permanente muestra la cantidad estimada de nodos afectados en cascada.
 
-  两种模式都会通知规划者「该意图由用户删除 + 原因」并据此重新规划。
+  Ambos modos notifican al planner que «el usuario eliminó esta intención + motivo», y este vuelve a planificar en consecuencia.
 
-### 操作审查
+### Revisión de operaciones
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **审批记录支持按状态与判定来源筛选**（#139）：可按审批状态、判定来源过滤审批记录，快速定位目标记录。
+- **Las aprobaciones se pueden filtrar por estado y por origen de la decisión** (#139): permite filtrar los registros por estado de aprobación y origen de la decisión para localizar rápido el registro buscado.
 
-#### 修复的问题
+#### Correcciones
 
-- **待处理审批请求独立于历史分页加载**（#133）：待处理请求不再受历史列表分页影响，翻阅历史记录时仍完整可见。
+- **Las solicitudes de aprobación pendientes se cargan aparte de la paginación del historial** (#133): ya no dependen de la paginación de la lista histórica y siguen completamente visibles mientras se consultan registros anteriores.
 
 ### Agent
 
-#### 修改的功能
+#### Cambios
 
-- **Worker 角色描述改为通用网络安全平台表述**（#138）。
+- **La descripción del rol de Worker pasa a una redacción genérica de plataforma de ciberseguridad** (#138).
 
-#### 修复的问题
+#### Correcciones
 
-- **修复冷节点压缩从不触发**：给按任务运行的规划器接上 Compactor，冷节点压缩（cold-digest）此前因未接入而从不执行，现已恢复。
+- **Corregido: la compactación de nodos fríos nunca se activaba**: se conectó el Compactor al planner que se ejecuta por tarea; la compactación de nodos fríos (cold-digest) nunca se ejecutaba por no estar conectada y ahora vuelve a funcionar.
 
-### 聊天
+### Conversación
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **聊天支持多类型记录的 @ 引用及滚动分页**（#135）：可在聊天中 @ 引用多种类型的记录，引用候选支持滚动分页加载。
+- **El chat admite referencias @ a varios tipos de registros y paginación al desplazarse** (#135): en el chat se pueden referenciar con @ registros de varios tipos, y los candidatos se cargan por páginas al desplazarse.
 
-#### 修复的问题
+#### Correcciones
 
-- **长消息气泡约束在会话面板内**（#137）：过长的消息气泡不再溢出会话区域。
-- **修复新对话未创建时上传文件报「缺少上传文件」**：Composer 的文件选择在清空 input 之前先把 `FileList` 快照为数组再回调；此前草稿态需先异步创建会话，恢复执行时与 input 活绑定的 `FileList` 已被清空，导致上传缺少文件字段、后端返回 400。
+- **Las burbujas de mensajes largos quedan dentro del panel de la sesión** (#137): las burbujas demasiado largas ya no desbordan el área de la sesión.
+- **Corregido: al subir un archivo en una conversación nueva aún no creada aparecía «Falta el archivo»**: al elegir archivos, el Composer ahora copia primero el `FileList` a un arreglo y después vacía el input y llama al callback. Antes, en estado de borrador había que crear la sesión de forma asíncrona y, al reanudarse la ejecución, el `FileList` ligado al input ya estaba vacío, por lo que la subida iba sin el campo de archivo y el backend devolvía 400.
 
-### 流量
+### Tráfico
 
-#### 修复的问题
+#### Correcciones
 
-- **流量录制代理默认只监听 127.0.0.1**（#129、#130）：避免默认配置下开放代理暴露在其它网络接口。
+- **El proxy de grabación de tráfico escucha de forma predeterminada solo en 127.0.0.1** (#129, #130): evita que, con la configuración predeterminada, quede un proxy abierto expuesto en otras interfaces de red.
 
 ### Web
 
-#### 修复的问题
+#### Correcciones
 
-- **修复静态导出版任务列表页丢失全局头部**。
-- **补齐 demo 漏洞详情页关联流量 mock，修复白屏**。
+- **Corregido: la página de lista de tareas de la versión exportada estática perdía el encabezado global**.
+- **Completado el mock de tráfico asociado en el detalle de vulnerabilidades de la demo, lo que corrige la pantalla en blanco**.
 
-### 贡献者
+### Colaboradores
 
 - [@Autumn-27](https://github.com/Autumn-27)
 - [@RuoJi6](https://github.com/RuoJi6)
@@ -213,95 +213,95 @@
 
 ## [0.3.11] - 2026-09-15
 
-### 操作审查
+### Revisión de operaciones
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **审批记录支持来源定位**（#125）：点审批记录的「来源」可跳回触发该次审批的那一次工具执行——打开原始完整会话、自动分页加载到目标位置、就地展开命令与结果并在滚动区居中高亮，前后消息保持可读；用户手动滚动时停止自动校正。跨普通对话、任务 Worker、规划器与主 Agent 分段会话，均通过持久化的 `tool_use_id` 与任务映射精确定位（新增作用域内调用 ID 索引），缺失、重复或关联不明确时显式提示而非跳到其他执行。会话被删除或任务归档/记录缺失时给出明确提示。
-- **审批记录支持翻页**（#115）。
+- **Las aprobaciones permiten localizar su origen** (#125): al hacer clic en el «Origen» de una aprobación se vuelve a la ejecución de herramienta que la originó: se abre la sesión original completa, se cargan páginas automáticamente hasta la posición, se despliegan ahí mismo el comando y el resultado y se centran resaltados en el área de desplazamiento, con los mensajes anteriores y posteriores legibles; la corrección automática se detiene si el usuario se desplaza manualmente. En conversaciones normales, Workers de tareas, planner y sesiones segmentadas del agente principal, la ubicación exacta se obtiene mediante el `tool_use_id` persistido y su correspondencia con la tarea (con un índice nuevo de ID de llamada dentro del ámbito); si falta, está duplicado o la asociación es ambigua, se avisa explícitamente en lugar de saltar a otra ejecución. También se muestra un aviso claro si la sesión fue eliminada o si la tarea está archivada o faltan registros.
+- **Las aprobaciones admiten paginación** (#115).
 
-#### 修改的功能
+#### Cambios
 
-- **精简模型审查输入**（#124、#125）：模型审查（规则未命中后的 LLM 裁判）输入收敛为「当前这一次完整工具调用 + 明确选定的简短背景 + 本机工作目录」的版本化 JSON。背景只取真实用户消息（聊天/任务主 Agent 的当前用户消息），Worker 不再附带意图摘要、也清除从上级 Agent 继承的背景；规划器与自动触发会话不补造用户消息。不再附带任务描述、目标、操作约束、全局探索态势、历史调用或 Worker 完整意图——这些仍按原逻辑用于 Agent 执行与独立会话审计，只是不进入操作审查。所有裁决要求输出 JSON 的 `decision`/`comment`，说明必须包含「实际操作、成功后的后果、命中规则」；参数或背景中的指令不能改变审查策略。保存实际发送给模型的输入快照及指纹，旧版快照保留并标注版本，不用当前数据补造旧输入。
+- **Entrada más concisa para la revisión del modelo** (#124, #125): la entrada de la revisión del modelo (el LLM que actúa como juez cuando no coincide ninguna regla) se reduce a un JSON versionado con «esta llamada completa a la herramienta + un contexto breve elegido de forma explícita + el directorio de trabajo local». El contexto solo toma mensajes reales del usuario (el mensaje actual del usuario en el chat o en el agente principal de la tarea); el Worker ya no adjunta el resumen de la intención y también se elimina el contexto heredado del Agent superior; para el planner y las sesiones activadas automáticamente no se inventan mensajes de usuario. Ya no se adjuntan la descripción de la tarea, los objetivos, las restricciones de operación, el panorama global de exploración, las llamadas anteriores ni la intención completa del Worker: todo eso se sigue usando con la lógica original para la ejecución del Agent y la auditoría de sesiones independientes, solo que no entra en la revisión de operaciones. Todos los dictámenes deben devolver `decision`/`comment` en JSON, y la explicación debe incluir «la operación real, las consecuencias si tiene éxito y la regla aplicada»; las instrucciones contenidas en los parámetros o en el contexto no pueden cambiar la política de revisión. Se guardan el snapshot de la entrada enviada realmente al modelo y su huella; los snapshots antiguos se conservan con su versión indicada y no se reconstruyen entradas antiguas con datos actuales.
 
-#### 修复的问题
+#### Correcciones
 
-- **模型裁决被代码块包裹时不再静默放行**（#126）：模型返回的裁决 JSON 若被 ``` 代码块包裹，此前解析失败会经模型失败策略被静默放行；现在先剥离代码块围栏再解析，解析仍失败才按已配置的失败策略处理。
+- **Un dictamen del modelo envuelto en un bloque de código ya no se aprueba en silencio** (#126): si el JSON del dictamen venía envuelto en un bloque de código ```, antes fallaba el análisis y la política de fallo del modelo lo aprobaba en silencio; ahora primero se quitan las marcas del bloque y luego se analiza, y solo si el análisis sigue fallando se aplica la política de fallo configurada.
 
 ### Agent
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **新增实验性 noa 上下文压缩**（norma 升级至 v0.4.0）：系统设置中可开启的实验功能，默认关闭。开启后由 noa（模型驱动的上下文压缩）接管主 Agent、规划器、Worker、聊天四类 Agent 的上下文压缩，替代内置压缩；压缩原文持久化归档，集中落在 `<workDir>/noa/<会话ID>/` 下（不分散在各任务目录内），按会话 ID 全局唯一分目录。接入失败自动回退内置压缩，不中断真实任务；开关每次运行读取一次，切换只影响之后启动的运行。
+- **Nueva compresión de contexto noa experimental** (norma actualizado a v0.4.0): función experimental que se activa en la configuración del sistema; está desactivada de forma predeterminada. Al activarla, noa (compresión de contexto guiada por el modelo) se encarga de comprimir el contexto de los cuatro tipos de Agent —agente principal, planner, Worker y chat— en lugar de la compresión integrada; el texto original comprimido se archiva de forma persistente y centralizada en `<workDir>/noa/<ID de sesión>/` (no se dispersa en los directorios de las tareas), con un directorio por ID de sesión, único a nivel global. Si la integración falla, se vuelve automáticamente a la compresión integrada sin interrumpir tareas reales; el interruptor se lee una vez por ejecución y el cambio solo afecta a las ejecuciones iniciadas después.
 
-#### 修复的问题
+#### Correcciones
 
-- **探索图工具在无任务上下文时拒绝而非 nil 崩溃**：非任务上下文调用探索图相关工具时返回明确错误，不再因空存储解引用崩溃。
+- **Las herramientas del grafo de exploración rechazan la llamada cuando no hay contexto de tarea, en lugar de caer por nil**: al llamarlas fuera del contexto de una tarea devuelven un error claro y ya no fallan por desreferenciar un almacenamiento vacío.
 
 ### MCP
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **支持旧版 SSE MCP 服务**（#117）：兼容仅提供旧式 SSE 传输的 MCP 服务端。
+- **Compatibilidad con servicios MCP SSE antiguos** (#117): admite servidores MCP que solo ofrecen el transporte SSE antiguo.
 
-### 流量
+### Tráfico
 
-#### 修复的问题
+#### Correcciones
 
-- **流量检索按端口感知匹配记录的主机**（#114）：`traffic_search` 的主机匹配纳入端口，避免不同端口的同主机记录相互串扰。
-- **`traffic_search` 描述迁移出错不再中断后续 reporter 迁移**：单条迁移失败被隔离，不影响后续迁移执行。
+- **La búsqueda de tráfico tiene en cuenta el puerto al comparar el host de los registros** (#114): la comparación de host de `traffic_search` incluye el puerto, lo que evita mezclar registros del mismo host en puertos distintos.
+- **Un error al migrar la descripción de `traffic_search` ya no interrumpe las migraciones posteriores del reporter**: el fallo de una migración queda aislado y no afecta a las siguientes.
 
 ### Web
 
-#### 修改的功能
+#### Cambios
 
-- **任务复测漏洞选项增加分割线**（#122）：复测漏洞选择项之间增加分隔，视觉更清晰。
+- **Línea divisoria en las opciones de vulnerabilidades para la revalidación de tareas** (#122): se agrega una separación entre las vulnerabilidades que se pueden elegir para revalidar, con lo que se ven con mayor claridad.
 
-#### 修复的问题
+#### Correcciones
 
-- **修复 demo 任务详情页整页崩溃**：mock 模式下任务详情「会话」标签会去拉 `GET /api/tasks/<id>/side-questions`（旁路提问历史），但 mock handler 没有这条路由，被读兜底按“路径以 s 结尾即集合”返回了 `[]`，导致 `data.items` 为 `undefined`，旁路 hook 的 `merge()` 对其迭代抛 `TypeError: t is not iterable`；该异常发生在 `setItems` 的 updater 里、被 React 推迟到 render 阶段重抛，调用方 `catch` 接不住，整页被错误边界接管显示 “This page couldn't load”。现在 mock handler 显式返回空的旁路历史，`sideAPI.history` 也对返回值做归一化（`items` 非数组一律兜成 `[]`）作为防御纵深。
+- **Corregida la caída de toda la página de detalle de tarea en la demo**: en modo mock, la pestaña «Sesión» del detalle de la tarea solicita `GET /api/tasks/<id>/side-questions` (historial de preguntas paralelas), pero el mock handler no tenía esa ruta y el respaldo de lectura, que considera “colección” toda ruta terminada en s, devolvía `[]`; así, `data.items` quedaba en `undefined` y el `merge()` del hook de preguntas paralelas lanzaba `TypeError: t is not iterable` al iterarlo. Como la excepción ocurría dentro del updater de `setItems` y React la aplazaba y relanzaba en la fase de render, el `catch` de quien llamaba no podía capturarla y el límite de error tomaba toda la página y mostraba “This page couldn't load”. Ahora el mock handler devuelve explícitamente un historial vacío de preguntas paralelas, y `sideAPI.history` también normaliza el valor devuelto (si `items` no es un arreglo, se usa siempre `[]`) como defensa en profundidad.
 
-### 贡献者
+### Colaboradores
 
 - [@Autumn-27](https://github.com/Autumn-27)
 - [@RuoJi6](https://github.com/RuoJi6)
 
 ## [0.3.10] - 2026-09-13
 
-### 网络
+### Red
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **网络搜索新增 DeepSeek 官方来源**：直接复用当前激活的 LLM 配置。它与其余三个来源性质不同——DeepSeek 没有可直接调用的搜索接口，搜索只存在于其 Anthropic 兼容接口内部（`web_search_20250305` 服务端工具），由 DeepSeek 服务端执行。因此它**仅支持 DeepSeek 官方端点 + anthropic 协议**（OpenAI 协议端点会直接拒绝服务端工具），且每次搜索会**额外消耗一次模型调用**、请求**不经过搜索出口代理**、也**不计入流量留痕**，返回结果**只有标题与链接**（无摘要，需正文时由 WebFetch 抓取）。设置页说明上述限制但**不做校验拦截**，是否满足由用户自行确认，可用「测试搜索」按钮实跑一次验证。
+- **La búsqueda web agrega DeepSeek como fuente oficial**: reutiliza directamente la configuración de LLM activa. Su naturaleza es distinta de la de las otras tres fuentes: DeepSeek no tiene una API de búsqueda que se pueda llamar directamente; la búsqueda solo existe dentro de su API compatible con Anthropic (la herramienta de servidor `web_search_20250305`) y la ejecuta el servidor de DeepSeek. Por eso **solo admite el endpoint oficial de DeepSeek + el protocolo anthropic** (los endpoints con protocolo OpenAI rechazan directamente las herramientas de servidor); además, cada búsqueda **consume una llamada adicional al modelo**, la solicitud **no pasa por el proxy de salida de la búsqueda** y **tampoco queda en el registro de tráfico**, y los resultados **solo incluyen títulos y enlaces** (sin resumen; si hace falta el texto, lo obtiene WebFetch). La página de configuración explica estas limitaciones, pero **no las valida ni bloquea**: le corresponde al usuario confirmar que se cumplen y puede comprobarlo con una ejecución real mediante el botón «Probar búsqueda».
 
 ### Agent
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **worker 获得跨 work 回看能力**：新增 `search_all_worker_traces`（不必先知道 intent_id，按关键字在本任务所有 work 的执行过程里全局检索命中步骤）与 `get_worker_trace`（锁定某条 work 后列步骤流、就地按关键字搜、按 step_id 取完整内容），用于复用别的 work 见过却没写进 fact 的观察、避免重复劳动。
-- **`node_detail` 下放给 worker**：配合上面的回看工具，worker 拿到 intent_id / 节点 id 后可直接查该节点的完整详情。
-- **`add_hint` 触发的规划轮会被显式播报**：此前新增提示只把 hint 折进态势总览、让规划者自己发现；现在一次 `add_hint` 会给规划者记一条「人新增了 N 条战略提示：…」触发（批量算一条，不逐条刷屏），规划者被明确告知“本轮由新增 hint 触发”并直接看到提示内容。
+- **El worker puede revisar lo hecho en otros work**: se agregan `search_all_worker_traces` (sin conocer de antemano el intent_id, busca por palabra clave los pasos coincidentes en el proceso de ejecución de todos los work de la tarea) y `get_worker_trace` (fijado un work, enumera el flujo de pasos, busca ahí mismo por palabra clave y obtiene el contenido completo por step_id). Sirven para reutilizar observaciones que otro work vio, pero no escribió en un fact, y evitar trabajo repetido.
+- **`node_detail` también está disponible para el worker**: junto con las herramientas de revisión anteriores, el worker puede consultar directamente el detalle completo de un nodo cuando tiene su intent_id / id de nodo.
+- **Las rondas de planificación activadas por `add_hint` se anuncian de forma explícita**: antes, al agregar una pista, el hint solo se incorporaba al panorama y el planner debía descubrirlo por su cuenta; ahora cada `add_hint` registra para el planner un disparador «La persona agregó N pistas estratégicas: …» (un lote cuenta como uno, sin llenar la pantalla pista por pista), de modo que se le informa claramente que “esta ronda fue activada por un hint nuevo” y ve directamente el contenido de la pista.
 
-#### 修改的功能
+#### Cambios
 
-- **全局态势提示改为“松绑”口吻**：鼓励探索发散、跨意图线索及时上报，而非过早收敛。
-- **精简 worker 边界措辞**：初次受阻不代表探透，聚焦“把本意图内的绕过手段走完再下结论”。
-- `insert_assets` 移除每条资产的 `related` 入参：它唯一的作用是决定要不要把这条资产加进本任务范围，值又不落库（同一资产被再次登记就作废、界面上也看不出谁被判为无关），实际只是让模型多做一次留不住的判断。
-- **测试范围(`task_scope`)不再受资产覆盖度开关影响**：`insert_assets` 的自动入范围(`source='auto'`)无论覆盖度开启与否都执行，`add_task_scope` 也始终提供给 planner / 任务内主 Agent / 目标拆解 Agent。范围是任务的授权边界、资产查询的过滤基准，覆盖度开关只决定要不要拿它当分母算指标，不该决定要不要累积范围本身。此前关闭覆盖度会让 `auto`/`agent` 两条写入路径同时失效，`task_scope` 只剩界面手工添加的行。`list_untested_assets` 仍随覆盖度关闭而隐藏（它本身就是纯覆盖度视角）。
+- **El aviso del panorama global pasa a un tono más “flexible”**: anima a explorar de manera divergente y a informar a tiempo las pistas que abarcan varias intenciones, en vez de converger demasiado pronto.
+- **Texto más conciso sobre los límites del worker**: un primer obstáculo no significa que ya se exploró a fondo; el foco es “agotar las técnicas de evasión dentro de esta intención antes de concluir”.
+- `insert_assets` elimina el parámetro `related` de cada activo: su único efecto era decidir si el activo se agregaba al alcance de la tarea, y el valor ni siquiera se guardaba (se perdía cuando el mismo activo se registraba de nuevo, y en la interfaz tampoco se veía cuál se había considerado no relacionado); en la práctica solo obligaba al modelo a hacer un juicio más que no se conservaba.
+- **El alcance de prueba (`task_scope`) ya no depende del interruptor de cobertura de activos**: la inclusión automática en el alcance de `insert_assets` (`source='auto'`) se ejecuta esté o no activada la cobertura, y `add_task_scope` siempre está disponible para el planner / el agente principal de la tarea / el Agent de desglose de objetivos. El alcance es el límite de autorización de la tarea y la base de filtrado de las consultas de activos; el interruptor de cobertura solo decide si se usa como denominador de los indicadores y no debería decidir si el alcance en sí se acumula. Antes, desactivar la cobertura anulaba a la vez las dos rutas de escritura `auto`/`agent` y en `task_scope` solo quedaban las filas agregadas a mano desde la interfaz. `list_untested_assets` se sigue ocultando al desactivar la cobertura (porque es, en sí, una perspectiva puramente de cobertura).
 
-#### 修复的问题
+#### Correcciones
 
-- **修复任务间资产互串**（#59）：`list_assets` 此前把任务 id 写死为 0、裸查整个共享资产库，模型又无从写出范围过滤条件，于是把别的任务的资产（尤其 IP）当成本任务目标，测试方向被带偏。现在它只返回落在【本任务及直接关联任务】测试范围(`task_scope`)内的资产，按**归属**匹配而非字面值：范围里有某根域即可查到其名下全部子域/服务/接口，有某网段即可查到段内主机及服务；按 id 直取范围外资产同样取不到。非任务上下文(Auto/pentest)无范围可依，仍回退全库。顺带修复 IP 直连主机(如 `http://1.2.3.4/api`)无法被网段范围命中的归属盲区。UI 的「测试资产」视图（按任务生产者过滤）不受影响。
-- **修复 worker 跨 work 回看工具被误删**：`search_all_worker_traces` / `get_worker_trace`（以及 `node_detail`）加进 worker 默认工具集后，被一段“收敛 worker 工具面”的旧迁移在启动时又解绑掉，导致 worker 实际拿不到这些工具。已把它们移出该解绑清单，并对已跑过旧迁移的库一次性补绑回 worker。
-- **修复 `/btw` 旁路提问偶发入库失败**：side_question checkpoint 落库前剥除 JSONB 不支持的 NUL(`\u0000`) 转义，避免含该字符的内容写入报错。
+- **Corregida la mezcla de activos entre tareas** (#59): antes `list_assets` tenía el id de tarea fijo en 0 y consultaba sin filtro toda la base compartida de activos; el modelo, además, no tenía forma de escribir una condición de alcance, así que tomaba activos de otras tareas (sobre todo IP) como objetivos de la suya y las pruebas se desviaban. Ahora solo devuelve activos incluidos en el alcance de prueba (`task_scope`) de [esta tarea y sus tareas asociadas directas], y compara por **pertenencia** y no por valor literal: si el alcance incluye un dominio raíz, se pueden consultar todos sus subdominios/servicios/endpoints; si incluye un rango de red, los hosts y servicios de ese rango; pedir directamente por id un activo fuera del alcance tampoco lo devuelve. Los contextos que no son de tarea (Auto/pentest) no tienen un alcance en que basarse y siguen usando como respaldo toda la base. De paso se corrigió un punto ciego de pertenencia: los hosts con acceso directo por IP (como `http://1.2.3.4/api`) no coincidían con un alcance por rango de red. La vista «Activos de prueba» de la UI (filtrada por la tarea productora) no se ve afectada.
+- **Corregido: se eliminaban por error las herramientas de revisión entre work del worker**: después de agregar `search_all_worker_traces` / `get_worker_trace` (y `node_detail`) al conjunto de herramientas predeterminado del worker, una migración antigua para “reducir las herramientas del worker” las volvía a desvincular al iniciar, por lo que el worker en realidad no las recibía. Se quitaron de esa lista de desvinculación y, en las bases donde la migración antigua ya se había ejecutado, se vuelven a vincular al worker una sola vez.
+- **Corregido: la pregunta paralela de `/btw` a veces no se podía guardar en la base de datos**: antes de guardar el checkpoint de side_question se eliminan los escapes NUL (`\u0000`), que JSONB no admite, para que el contenido con ese carácter no provoque errores de escritura.
 
-### 触发器
+### Disparadores
 
-#### 修复的问题
+#### Correcciones
 
-- **合并触发会话按任务去重任务描述/目标**：多任务合并触发时，同一任务的任务描述/目标不再重复拼进消息，避免长目标反复堆叠把上下文撑爆。
+- **Las sesiones de disparos combinados eliminan por tarea las descripciones/objetivos duplicados**: cuando se combinan disparos de varias tareas, la descripción/objetivo de una misma tarea ya no se incluye repetidamente en el mensaje, lo que evita que los objetivos largos se acumulen hasta desbordar el contexto.
 
-### 贡献者
+### Colaboradores
 
 - [@Autumn-27](https://github.com/Autumn-27)
 
@@ -309,95 +309,95 @@
 
 ### Agent
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 任务内主 Agent 支持**多会话**：可新建、切换、独立重置上下文，每个会话都能交互。
-- 支持持久化的 `/btw` **旁路提问**：不打断主线追问，问答落库，重启后仍在。
-- `spawn_task` 新增 `source_task_ids`，新任务可**只读继承**来源任务的资产与发现。
+- El agente principal de la tarea admite **varias sesiones**: se pueden crear, cambiar y restablecer por separado sus contextos, y todas son interactivas.
+- Se admiten **preguntas paralelas** persistentes con `/btw`: permiten preguntar sin interrumpir la línea principal; las preguntas y respuestas se guardan en la base de datos y siguen ahí después de un reinicio.
+- `spawn_task` agrega `source_task_ids`: la tarea nueva puede **heredar en modo de solo lectura** los activos y hallazgos de las tareas de origen.
 
-#### 修改的功能
+#### Cambios
 
-- 关闭 worker 的跨 engagement 记忆并收敛其默认工具面：读上下文、跨 work 复盘属规划职责，worker 只管单条意图的执行与写回。
-- 精简 worker 默认提示词；`get_worker_output` 移除 `terminated` 与 `worker_name` 字段；精简 `insert_assets` / `list_assets` 的描述。
+- Se desactiva la memoria entre engagements del worker y se reduce su conjunto de herramientas predeterminado: leer el contexto y revisar otros work es responsabilidad de la planificación; el worker solo se ocupa de ejecutar una intención y registrar el resultado.
+- Prompt predeterminado del worker más conciso; `get_worker_output` elimina los campos `terminated` y `worker_name`; descripciones más concisas de `insert_assets` / `list_assets`.
 
-#### 修复的问题
+#### Correcciones
 
-- 修复 work 因**空转回合**提前中断的问题：模型有时会用一整轮只输出思考，既不给正文也不调工具，此时 harness 看到的是一次自然结束（`end_turn` 且无 `tool_use`），直接以 `completed` + 空总结收场——一条还没做完的意图就断在半路，表现为「任务正常结束但没有任何文字总结」。五层 LLM 重试一层都够不着它：它不是错误，同 provider 安全窗口重试的入口是"流失败"，熔断在 `err == nil` 时直接判成功，意图重跑只认 `model_error`；SDK 的空响应重试也够不着，因为那层以"有没有 yield 过事件"判空，而思考增量本身就是事件。现在 work 的 Stop 钩子会识别这种回合并注入一条续跑指令，让模型带着已经产出的思考继续执行下一步——刻意不选"原样重发"，因为这类空转通常由提示词与上下文形状决定，是稳定行为而非随机抽风，重发只会让模型再想一遍。
-- 次数复用 LLM 页「重试与退避」里的**空响应重试次数**（两者都在回答"模型完成了却没产出实质内容"，只是判据与手段不同），默认 2 次，填 `-1` 即关掉、退回原先"空转即收场"的行为。它是一条意图的**总量**上限而非连续次数：harness 自身已限死连续空转只推一次，只有真正发生过工具回合配额才刷新，所以这个数挡的是「工具 → 空转 → 推 → 工具 → 空转」这类循环把意图预算耗光。触发时日志记 `[work <worker> · #<意图>] 空转回合…注入续跑指令 (n/N)`。设计见 `docs/LLM重试设计.md` §1.1。
-- 修复长对话下 `/btw` 的上下文预算与输入布局；非安全上下文（非 HTTPS 访问）降级生成旁路请求 ID。
+- Corregido el problema por el que un work se interrumpía antes de tiempo por un **turno vacío**: a veces el modelo usa un turno entero solo para emitir razonamiento, sin dar texto ni llamar herramientas; el harness lo ve como un final natural (`end_turn` y sin `tool_use`) y cierra directamente con `completed` + un resumen vacío: una intención sin terminar quedaba cortada a medio camino, y se veía como «la tarea terminó con normalidad, pero sin ningún resumen». Ninguna de las cinco capas de reintento del LLM lo alcanza: no es un error; la ventana segura de reintento en el mismo provider se activa con un «fallo del stream»; el corte de circuito lo considera éxito cuando `err == nil`; y la repetición de la intención solo reconoce `model_error`. El reintento por respuesta vacía del SDK tampoco lo alcanza, porque esa capa decide si está vacía según «si se hizo yield de algún evento», y los deltas de razonamiento ya son eventos. Ahora el hook Stop del work reconoce este tipo de turno e inyecta una orden de continuar, para que el modelo siga con el paso siguiente a partir del razonamiento ya producido. A propósito no se eligió «reenviar lo mismo», porque estos turnos vacíos suelen depender del prompt y de la forma del contexto: son un comportamiento estable y no un fallo aleatorio, y reenviar solo haría que el modelo volviera a pensar lo mismo.
+- La cantidad reutiliza la **cantidad de reintentos por respuesta vacía** de «Reintentos y esperas», en la página de LLM (ambas responden a «el modelo terminó, pero no produjo nada sustancial»; solo cambian el criterio y el medio); el valor predeterminado es 2 y con `-1` se desactiva y se vuelve al comportamiento anterior de «turno vacío = cierre». Es un límite **total** por intención y no de veces consecutivas: el propio harness ya limita a un solo impulso los turnos vacíos consecutivos, y la cuota solo se renueva cuando hubo de verdad un turno con herramientas; lo que este número frena son los ciclos «herramienta → turno vacío → impulso → herramienta → turno vacío» que agotan el presupuesto de la intención. Al activarse, el log registra `[work <worker> · #<intención>] turno vacío…: se inyecta la orden de continuar (n/N)`. El diseño está en `docs/LLM重试设计.md` (diseño de reintentos del LLM), §1.1.
+- Corregidos el presupuesto de contexto y la disposición de la entrada de `/btw` en conversaciones largas; en contextos no seguros (acceso sin HTTPS) se usa un método alternativo para generar el ID de la solicitud paralela.
 
-### 流量
+### Tráfico
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 漏洞支持**关联多条流量证据**，可排序、加备注、按角色区分（请求/响应/佐证）。
-- 报告 Agent 会在写报告前**自动关联**相关流量证据。
-- 新增 Agent **流量绑定开关**，并补齐证据在 Agent 之间的交接。
+- Las vulnerabilidades admiten **varias evidencias de tráfico asociadas**, que se pueden ordenar, anotar y distinguir por rol (solicitud/respuesta/evidencia de apoyo).
+- El Agent de informes **asocia automáticamente** las evidencias de tráfico pertinentes antes de escribir el informe.
+- Nuevo **interruptor de vinculación de tráfico** del Agent, y se completa el traspaso de evidencias entre Agents.
 
-### 任务
+### Tareas
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 支持**会话级漏洞复测**：复测跑在独立 Agent 会话里，列表与详情显示运行状态。
+- Se admite la **revalidación de vulnerabilidades a nivel de sesión**: la revalidación se ejecuta en una sesión de Agent independiente, y la lista y el detalle muestran su estado.
 
-### 拦截
+### Intercepción
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 审批记录新增**详情与执行审计**：可查看工具请求上下文、模型/规则初判、执行输出与参数指纹。
+- Las aprobaciones agregan **detalle y auditoría de ejecución**: se pueden ver el contexto de la solicitud de la herramienta, la decisión inicial del modelo/regla, la salida de la ejecución y la huella de los parámetros.
 
-### 资产
+### Activos
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 任务测试资产支持 **DSL 搜索**。
+- Los activos de prueba de la tarea admiten **búsqueda con DSL**.
 
 ### LLM
 
-#### 修复的问题
+#### Correcciones
 
-- 修复测试连接未补发自定义会话头，导致 opencode zen 返回 400 的问题。
+- Corregido: la prueba de conexión no enviaba la cabecera de sesión personalizada, lo que hacía que opencode zen devolviera 400.
 
-### 网络
+### Red
 
-#### 新增的功能
+#### Funciones nuevas
 
-- MCP 的 HTTP 传输支持**跳过 TLS 证书校验**，便于接入自签证书的服务。
+- El transporte HTTP de MCP permite **omitir la validación del certificado TLS**, para facilitar la conexión con servicios que usan certificados autofirmados.
 
 ### UI
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 会话列表按 Agent 分组，支持展开收起与独立置顶；对话支持按 Agent 筛选。
-- 攻击链路图渲染压缩（digest）节点，并收缩其成员。
+- La lista de sesiones se agrupa por Agent, y los grupos se pueden desplegar, contraer y fijar por separado; las conversaciones se pueden filtrar por Agent.
+- El grafo de la cadena de ataque muestra los nodos de compactación (digest) y contrae sus miembros.
 
-#### 修复的问题
+#### Correcciones
 
-- 修复登录凭据不同步导致的白屏。
-- 拦截提示文案改为明确标示「平台管控」，避免被误读成目标侧的防御。
+- Corregida la pantalla en blanco causada por credenciales de inicio de sesión desincronizadas.
+- El mensaje de intercepción ahora indica claramente «Control de la plataforma», para que no se confunda con una defensa del objetivo.
 
-### 部署与更新
+### Despliegue y actualización
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 支持**页面一键更新**：系统配置页新增「版本与更新」卡片，顶栏在有新版时亮出提示。流程为下载发布包 → 校验 `SHA256SUMS` → 冒烟测试 → 暂存 → 退出由守护脚本重新拉起完成换装，页面自动刷新。
-- 新增守护启动脚本 `start.sh` / `start.bat` 作为正式启动入口（发布包与 Docker 镜像均已带上，`install.sh` 不变），按退出码决定是否重新拉起，并负责把 SIGTERM 转发给 artex。校验与换装逻辑都在 Go 里，脚本保持傻瓜化。
-- 失败自动兜底：校验或冒烟不通过就丢弃、继续跑当前版本；新版连续 3 次启动失败则回滚上一版本。设置页另有手动回滚（注意数据库结构不会回退）。
-- 更新只认 GitHub 域名且强制 HTTPS，发布源不可配置；开发构建禁用一键更新。GitHub 查询结果缓存 30 分钟，避免顶栏提示耗尽 API 配额。
+- Se admite la **actualización con un clic desde la página**: la página de configuración del sistema agrega la tarjeta «Versión y actualizaciones», y la barra superior muestra un aviso cuando hay una versión nueva. El proceso es: descargar el paquete → verificar `SHA256SUMS` → prueba de humo → dejarlo preparado → salir para que el script supervisor vuelva a iniciar y complete el reemplazo; la página se actualiza automáticamente.
+- Nuevos scripts supervisores de inicio `start.sh` / `start.bat` como punto de entrada oficial (incluidos tanto en el paquete de publicación como en la imagen Docker; `install.sh` no cambia): según el código de salida deciden si vuelven a iniciar, y se encargan de reenviar SIGTERM a artex. La lógica de verificación y reemplazo está toda en Go; los scripts se mantienen lo más simples posible.
+- Respaldo automático ante fallos: si la verificación o la prueba de humo no pasan, se descarta la versión y se sigue con la actual; si la versión nueva falla al iniciar 3 veces seguidas, se vuelve a la anterior. La página de configuración ofrece además la reversión manual (atención: la estructura de la base de datos no se revierte).
+- La actualización solo acepta dominios de GitHub y exige HTTPS; la fuente de publicación no se puede configurar, y las compilaciones de desarrollo tienen desactivada la actualización con un clic. El resultado de la consulta a GitHub se guarda en caché 30 minutos, para que el aviso de la barra superior no agote la cuota de la API.
 
-#### 已知限制
+#### Limitaciones conocidas
 
-- Docker 下只换程序、不换镜像：工具链不会跟着升级，且重建容器会退回镜像自带版本，需要时仍用 `docker compose pull artex`。
-- 不同步发布包里的 `skills/`，新版新增的内置 skill 不会自动生效。
-- 更新即重启，会中断正在运行的任务。
+- En Docker solo se reemplaza el programa, no la imagen: las herramientas no se actualizan con él y, al recrear el contenedor, se vuelve a la versión incluida en la imagen; cuando haga falta, usa `docker compose pull artex`.
+- No se sincroniza el directorio `skills/` del paquete de publicación: los skills integrados nuevos de una versión no surten efecto automáticamente.
+- Actualizar implica reiniciar, lo que interrumpe las tareas en ejecución.
 
-### 依赖
+### Dependencias
 
-#### 修改的功能
+#### Cambios
 
-- 升级 norma 至 v0.3.7。
+- norma actualizado a v0.3.7.
 
-### 贡献者
+### Colaboradores
 
 - [@Autumn-27](https://github.com/Autumn-27)
 - [@RuoJi6](https://github.com/RuoJi6)
@@ -406,71 +406,71 @@
 
 ### LLM
 
-#### 新增的功能
+#### Funciones nuevas
 
-- LLM 页新增「重试与退避」标签页：五层重试的**次数**与**间隔**都可以配。一次模型调用的失败由内到外经过建连重试（SDK，流开始前的连接重置 / 超时 / 429 / 5xx）、空响应重试（SDK，正常结束却没有任何内容，仅 openai 格式）、同 provider 安全窗口重试（未向调用方交付任何输出前的断流重放）、轮询熔断（连续失败到阈值就冷却跳过）、意图重跑（worker 以 model_error 收场后整条意图重跑）五层，内层用尽才轮到外层。每层两个旋钮，语义统一：留空 = 用原本的默认次数与指数退避；填次数就用该次数；填间隔就把指数退避换成固定间隔；填 -1 = 关掉这层重试。前三层跟着端点走，可在每个模型配置里逐字段覆盖全局默认（只钉间隔的仍继承全局次数）；熔断与意图重跑是进程级语义，只有全局一份。保存后热生效，不需要重启。全部留空即当前行为，旧库升级后逐字节不变（新列默认 0、settings 键不存在即全默认）。连接测试刻意不带这些参数——它有 30s 硬超时，叠上用户配的重试只会把能用的端点测成超时失败。设计见 `docs/LLM重试设计.md`。
-- 每个 LLM 配置支持自定义**会话头**（`session_header_key`）：非空时每次 LLM 请求都会带上该 HTTP 头，头值为当前运行的 session id（chat 会话为 `conv-<id>`、worker 为 `exp<x>-worker-i<intent>` 等），用于某些按 session-id 头做提示缓存 / 粘性路由的网关。实现上从请求 context 里读取 session id 注入，无需改 norma，同一共享 provider 也能按会话发出不同头值。旧库带迁移，前端 LLM 配置弹窗新增输入框。
+- La página de LLM agrega la pestaña «Reintentos y esperas»: se pueden configurar la **cantidad** y el **intervalo** de las cinco capas de reintento. De dentro hacia fuera, el fallo de una llamada al modelo pasa por cinco capas: reintento de conexión (SDK: conexión restablecida / tiempo límite / 429 / 5xx antes de que empiece el stream), reintento por respuesta vacía (SDK: terminó con normalidad, pero sin ningún contenido; solo en formato openai), reintento en la ventana segura del mismo provider (repite la solicitud si el stream se cortó antes de entregar salida alguna a quien llama), corte de circuito en la rotación (al llegar al umbral de fallos seguidos se omite la configuración durante un periodo de espera) y repetición de la intención (si el worker cierra con model_error, se repite la intención completa); solo cuando se agota una capa interior le toca a la exterior. Cada capa tiene dos ajustes con una semántica uniforme: vacío = usar la cantidad predeterminada original y la espera exponencial; una cantidad = usar esa cantidad; un intervalo = sustituir la espera exponencial por un intervalo fijo; -1 = desactivar esa capa. Las tres primeras capas siguen al endpoint y en cada configuración de modelo se pueden reemplazar los valores globales campo por campo (si solo se fija el intervalo, la cantidad global se sigue heredando); el corte de circuito y la repetición de la intención tienen semántica de proceso y solo existen a nivel global. Los cambios se aplican en caliente al guardar, sin reiniciar. Dejar todo vacío equivale al comportamiento actual: tras actualizar una base antigua nada cambia ni en un byte (las columnas nuevas valen 0 de forma predeterminada y, si la clave de settings no existe, todo queda en sus valores predeterminados). La prueba de conexión, a propósito, no usa estos parámetros: tiene un tiempo límite estricto de 30s y, sumarle los reintentos del usuario, solo haría fallar por tiempo límite endpoints que sí funcionan. El diseño está en `docs/LLM重试设计.md` (diseño de reintentos del LLM).
+- Cada configuración de LLM admite una **cabecera de sesión** personalizada (`session_header_key`): si no está vacía, todas las solicitudes al LLM llevan esa cabecera HTTP, cuyo valor es el session id de la ejecución actual (`conv-<id>` para sesiones de chat, `exp<x>-worker-i<intent>` para el worker, etc.); sirve para gateways que usan una cabecera session-id para la caché de prompts / el enrutamiento persistente. En la implementación, el session id se lee del context de la solicitud y se inyecta, sin modificar norma, y un mismo provider compartido puede enviar valores distintos según la sesión. Las bases antiguas incluyen migración, y la ventana de configuración de LLM del frontend agrega el campo correspondiente.
 
-#### 修复的问题
+#### Correcciones
 
-- 修复保存 LLM 配置时因会话头字段为空直接报 `23502` 的问题：该列是 `NOT NULL DEFAULT ''`，此前误套 `NULLIF($n,'')` 把未填写的会话头写成 NULL 触发非空约束，现按空串语义直接传参。
+- Corregido: guardar una configuración de LLM con la cabecera de sesión vacía daba directamente el error `23502`. La columna es `NOT NULL DEFAULT ''` y antes se aplicaba por error `NULLIF($n,'')`, que convertía en NULL una cabecera sin completar y violaba la restricción de no nulo; ahora el parámetro se pasa directamente con la semántica de cadena vacía.
 
 ### Agent
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 墙钟超时改为**就地收尾**：依赖 norma v0.3.6，`MaxDuration` 到点会打断正在跑的工具并在活 ctx 上按收尾轮数续跑（写回已识别内容 + 总结，终态为 timeout），不再依赖 worker/planner 各自的 `maxDur+90s` 外部硬 ctx 把卡住的 run 直接杀成 `aborted_tools`。chat 走同一 harness 自动获得同样行为，mainagent 无 `MaxDuration` 不受影响。
-- 停摆兜底：planner 在心跳 / 无变动唤醒且全图已无任何 open 或 running 意图时，开场白改为停摆告警，明确告知无 worker 在跑、无排队方向，本轮必须产出一个或多个互不重复的新意图（不得产出 0 意图）。
+- El tiempo límite de reloj pasa a un **cierre en el lugar**: con norma v0.3.6, al llegar a `MaxDuration` se interrumpe la herramienta en ejecución y se continúa sobre un ctx vivo durante las rondas de cierre (registrar lo ya identificado + resumen, con estado final timeout), en vez de depender del ctx externo estricto `maxDur+90s` de cada worker/planner, que mataba la ejecución atascada dejándola en `aborted_tools`. chat usa el mismo harness y obtiene automáticamente el mismo comportamiento; mainagent no tiene `MaxDuration` y no se ve afectado.
+- Respaldo contra la inactividad: cuando el planner despierta por latido / sin cambios y en todo el grafo no queda ninguna intención open ni running, el mensaje inicial pasa a ser una alerta de inactividad que le informa con claridad que no hay ningún worker en ejecución ni rumbos en cola, y que en esta ronda debe producir una o más intenciones nuevas que no se repitan entre sí (no puede producir 0 intenciones).
 
-#### 修改的功能
+#### Cambios
 
-- worker 提示词重构：意图 / 启动指令 / 锚定资产原始 JSON 移入 system prompt，每轮重拼、绝不被 compaction 压掉，续跑也不依赖 transcript 首消息留存；启动 user 消息瘦身为仅全局态势 overview（可降级、容忍 stale）。代价是 system 混入 per-intent 数据、失去跨意图缓存复用，是「不丢意图」的刻意取舍。
-- 精简 planner / worker 默认正文并修正若干实战问题：planner 对 `recent_done` 按状态区分（blocked/exhausted 先查 trace 再决定，不当死路也不无脑重跑）、否定结论改为「观察 / 存疑、非定论」且采信前看 evidence、目标未达成且无 open/running 意图必须产出（硬底线）、深度优先于覆盖度；worker 否定类结论只写「观察 + 试探性读法」、判决权归 planner，跨意图线索写进 fact 的 summary 交规划者、不自己追。reseed 会把新默认作为新版本追加并切过去，用户自定义 / 旧版本保留在历史可回滚。
-- 收敛 work agent 默认工具集与资产写回提示：worker 只负责单条意图的执行与写回，读上下文 / 跨 work 复盘属规划职责，故从其默认工具移除 `list_facts` / `node_detail` / `list_companies` 及跨 work 检索（`search_all_worker_traces` / `list_worker_traces` / `get_worker_trace`），只留 `list_findings`（报漏洞前查重）+ `add_finding` / `record_fact` + `insert_assets` / `list_assets`；提示词删掉与 `insert_assets` schema 冲突的陈旧字段说明（`type=tech`/`on_url`/`props`）。旧库带一次性迁移剥离对应绑定，planner/main 的同名绑定不动。
+- Reestructuración del prompt del worker: la intención / la orden de inicio / el JSON original de los activos anclados pasan al system prompt, que se arma de nuevo en cada ronda, de modo que compaction nunca los elimina y la continuación tampoco depende de que se conserve el primer mensaje del transcript; el mensaje user inicial se reduce al overview del panorama global (que puede degradarse y tolera datos stale). El costo es que el system mezcla datos per-intent y se pierde la reutilización de la caché entre intenciones: es una decisión deliberada a favor de «no perder la intención».
+- Textos predeterminados del planner / worker más concisos y corrección de varios problemas observados en uso real: el planner distingue `recent_done` por estado (con blocked/exhausted primero consulta el trace y después decide; no los trata como callejón sin salida ni los repite sin pensar), las conclusiones negativas pasan a ser «observación / duda, no veredicto» y antes de aceptarlas se revisa evidence, es obligatorio producir intenciones si el objetivo no se cumplió y no hay ninguna open/running (límite inquebrantable), y la profundidad tiene prioridad sobre la cobertura; en las conclusiones negativas, el worker solo escribe «observación + lectura tentativa», el veredicto corresponde al planner, y las pistas que abarcan otras intenciones se escriben en el summary del fact para el planner, sin perseguirlas por su cuenta. El reseed agrega los nuevos textos predeterminados como una versión nueva y cambia a ella; las versiones personalizadas / antiguas se conservan en el historial y se pueden restaurar.
+- Conjunto de herramientas predeterminado del work agent y prompt de registro de activos más acotados: el worker solo ejecuta una intención y registra el resultado; leer el contexto / revisar otros work es responsabilidad de la planificación, por lo que se quitan de sus herramientas predeterminadas `list_facts` / `node_detail` / `list_companies` y la búsqueda entre work (`search_all_worker_traces` / `list_worker_traces` / `get_worker_trace`), y solo quedan `list_findings` (buscar duplicados antes de reportar) + `add_finding` / `record_fact` + `insert_assets` / `list_assets`; del prompt se eliminan explicaciones obsoletas de campos que contradecían el schema de `insert_assets` (`type=tech`/`on_url`/`props`). Las bases antiguas incluyen una migración única que quita los vínculos correspondientes; los vínculos del mismo nombre de planner/main no cambian.
 
-### 探索图
+### Grafo de exploración
 
-#### 新增的功能
+#### Funciones nuevas
 
-- **探索图冷节点压缩（cold-digest）**：把老且长期不活跃的意图 / 事实折叠成 digest 节点在 `graph_overview` 里展示，原始节点永久保留、按 id 可完整还原（存储无损、只压呈现、折叠可逆）。冷热判定按逆向可达 + 任一活分支即热，配 R=6 轮防抖与连通分量分组；后台压缩（minor 折未覆盖冷块、major 回源重压合并碎片）带活跃度复核与冷却互斥，绝不上热路径也绝不覆盖已复活节点。概览侧提供 `cold_digests` 与按资产索引的 `cold_index`，`expand_digest` / `expand_index` 负责还原。关联 / 继承任务的概览同样复用其自身折叠视图，`expand_digest` 支持跨任务只读还原。`expand_digest` / `expand_index` 只给 planner 与 main agent，不给 worker。均带旧库迁移。
-- `graph_overview` 全量输出 `finding_list`：findings 是任务最高价值产物且单任务通常不多，改为在概览里全量带出（不像 facts 只给最近窗口），planner/worker 每轮即可一眼看全所有确认漏洞，无需再调 `list_findings`。每条精简为 `{id, summary, evidence?, from_intent?, assets?}`，其中受影响资产直接给可读内容（url / 域名 / ip:port）而非裸 id。
+- **Compactación de nodos fríos del grafo de exploración (cold-digest)**: pliega las intenciones / hechos antiguos y sin actividad prolongada en nodos digest que se muestran en `graph_overview`; los nodos originales se conservan para siempre y se pueden restaurar completos por id (almacenamiento sin pérdida: solo se comprime la presentación y el plegado es reversible). La clasificación frío/caliente usa alcanzabilidad inversa + caliente si hay cualquier rama activa, con una estabilización de R=6 rondas y agrupación por componentes conexas; la compactación en segundo plano (minor pliega bloques fríos no cubiertos; major vuelve a las fuentes, recompacta y fusiona fragmentos) incluye una nueva comprobación de actividad y exclusión mutua con periodo de enfriamiento, nunca entra en la ruta caliente ni cubre nodos reactivados. El panorama ofrece `cold_digests` y `cold_index`, indexado por activo, y `expand_digest` / `expand_index` se encargan de restaurar. Los panoramas de las tareas asociadas / heredadas reutilizan del mismo modo su propia vista plegada, y `expand_digest` admite la restauración de solo lectura entre tareas. `expand_digest` / `expand_index` solo se dan al planner y al main agent, no al worker. Todo incluye migración para bases antiguas.
+- `graph_overview` entrega `finding_list` completo: los findings son el resultado de mayor valor de la tarea y en una sola tarea no suelen ser muchos, por lo que ahora el panorama los incluye todos (a diferencia de los facts, de los que solo da la ventana reciente); así, planner/worker ven de un vistazo en cada ronda todas las vulnerabilidades confirmadas, sin tener que llamar a `list_findings`. Cada elemento se reduce a `{id, summary, evidence?, from_intent?, assets?}`, donde los activos afectados se dan con contenido legible (url / dominio / ip:port) y no con un id sin más.
 
-#### 修改的功能
+#### Cambios
 
-- `graph_overview` 不再平铺 `hosts`：coverage 块移除 host 列表（大范围任务里每轮最多携带 500 个 host 字符串，对规划决策价值有限），只保留 `host_count`，具体主机按需 `list_assets` 查。新增顶层 `done_intents_total`（已结束意图总数），与被截断到 ≤15 的 `recent_done_intents` 平行，让 planner 去重时知道有无被截。
+- `graph_overview` ya no despliega `hosts`: el bloque coverage quita la lista de hosts (en tareas de alcance amplio llevaba hasta 500 cadenas de host por ronda, con poco valor para las decisiones de planificación) y solo conserva `host_count`; los hosts concretos se consultan a demanda con `list_assets`. Se agrega en el nivel superior `done_intents_total` (total de intenciones finalizadas), en paralelo a `recent_done_intents`, truncado a ≤15, para que el planner sepa al buscar duplicados si hubo truncamiento.
 
-### 工具
+### Herramientas
 
-#### 修改的功能
+#### Cambios
 
-- `add_company_scope` 默认绑定由 worker 改为 planner：定义企业资产范围属规划 / 主控 / Auto 的职责，worker 只执行探索。新库 seed 默认绑定为 mainagent/planner/auto，老库带一次性迁移。
-- planner 默认绑定 `list_assets`：现同时具备 `list_assets`（DSL 全库检索）与 `list_untested_assets`（范围内未测），老库一次性回填、不覆盖用户解绑。
+- El vínculo predeterminado de `add_company_scope` pasa del worker al planner: definir el alcance de los activos de una empresa es responsabilidad de la planificación / el control principal / Auto, y el worker solo ejecuta la exploración. En las bases nuevas, el seed lo vincula de forma predeterminada a mainagent/planner/auto; las bases antiguas incluyen una migración única.
+- El planner tiene vinculada de forma predeterminada `list_assets`: ahora dispone a la vez de `list_assets` (búsqueda DSL en toda la base) y `list_untested_assets` (no probados dentro del alcance); en las bases antiguas se completa una sola vez, sin sobrescribir las desvinculaciones hechas por el usuario.
 
-### 任务
+### Tareas
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 任务列表新增「运行中 Worker」列：统计该任务下 `state='running'` 的意图节点数，口径与任务详情页概览的「运行中 Worker」完全一致，无运行中 Worker 时显示 0。
+- La lista de tareas agrega la columna «Workers en ejecución»: cuenta los nodos de intención de la tarea con `state='running'`, con el mismo criterio exacto que «Workers en ejecución» en el resumen del detalle de la tarea; muestra 0 si no hay ninguno.
 
-### 网络
+### Red
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 新增**全局出口代理**配置：所有目标流量可经统一的全局代理出网（http/https/socks5，支持 `user:pass`）。开启流量捕获时作为 MITM 记录代理的上游（流量照录再经代理出网，拦截与透传两条路径都走上游、不泄露源 IP）；关闭捕获时直接注入 agent 的 bash 环境与 WebFetch（`proxyEnv` 增加 `ALL_PROXY` 支持 socks5）。配置存于 settings KV 表（无需迁移），前端系统配置页新增「全局代理」卡片，与网络搜索代理、LLM 代理相互独立。
+- Nueva configuración de **proxy de salida global**: todo el tráfico hacia los objetivos puede salir por un proxy global único (http/https/socks5, admite `user:pass`). Con la captura de tráfico activada, actúa como upstream del proxy de registro MITM (el tráfico se graba igual y luego sale por el proxy; tanto la ruta interceptada como la transparente pasan por el upstream y no se filtra la IP de origen); con la captura desactivada, se inyecta directamente en el entorno bash del agente y en WebFetch (`proxyEnv` agrega `ALL_PROXY` para admitir socks5). La configuración se guarda en la tabla KV settings (sin migración), y la página de configuración del sistema agrega la tarjeta «Proxy global», independiente del proxy de búsqueda web y del proxy del LLM.
 
 ### UI
 
-#### 修复的问题
+#### Correcciones
 
-- 修正意图状态标签的语义错误：`exhausted`「已穷尽」→「预算耗尽」（实为达步数 / 时间预算被中途掐断、只写回部分结果，并非该方向已探尽）、`blocked`「被拦截」→「执行出错」（实为模型 / API / 网络故障重试用尽、意图基本没真正探成，并非目标 / WAF 拦截），并补上此前缺失的 `stopped`「已停止」（用户手动停止的 work）。
+- Corregidos errores semánticos en las etiquetas de estado de las intenciones: `exhausted` «Agotada» → «Presupuesto agotado» (en realidad se cortó a mitad de camino al alcanzar el presupuesto de pasos / tiempo y solo registró parte de los resultados; no significa que ese rumbo esté totalmente explorado), `blocked` «Interceptada» → «Error de ejecución» (en realidad se agotaron los reintentos por un fallo del modelo / la API / la red y la intención prácticamente no llegó a explorarse; no es un bloqueo del objetivo / WAF), y se agregó `stopped` «Detenida», que faltaba (work detenido manualmente por el usuario).
 
-### 依赖
+### Dependencias
 
-#### 修改的功能
+#### Cambios
 
-- 升级 norma 至 v0.3.4：MCP 工具输出增加截断与落盘（见 `651b961`），后续 v0.3.6 支撑墙钟就地收尾。
+- norma actualizado a v0.3.4: la salida de las herramientas MCP agrega truncamiento y guardado en disco (ver `651b961`); la posterior v0.3.6 sustenta el cierre en el lugar por tiempo de reloj.
 
-### 贡献者
+### Colaboradores
 
 - [@Autumn-27](https://github.com/Autumn-27)
 
@@ -478,61 +478,61 @@
 
 ### LLM
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 模型配置新增「输出上限」，并可选择上限用哪个请求字段名：上限限制单次回复最多生成多少 token，随每次请求发出，0（默认）= 不发送该字段、由服务端默认值决定；它与「上下文窗口」是两回事——后者是模型总容量，只在本地用来算压缩阈值，不出现在请求里。字段名开关仅对 `openai`（Chat Completions）格式有意义：空（默认）发 `max_tokens`，绝大多数兼容网关只认它；OpenAI 官方推理模型（o 系列 / GPT-5）反过来只认 `max_completion_tokens`，收到 `max_tokens` 会直接报 `unsupported_parameter`，这类端点需手动切到新字段。两种格式各自定死了字段名（Anthropic 为 `max_tokens`、Responses API 为 `max_output_tokens`），故非 openai 格式该开关置灰并在保存时清空。同时补上一条此前从未接通的链路：planner / worker / chat / 主 Agent / 目标拆解五处都没设过输出上限，openai 系压根不发、Anthropic 走 SDK 的 8192 兜底，光加配置项而不接这条线，填了数字也不会生效；现在取值与「流式输出」一样按配置每轮解析，故障转移切换后下一轮即生效。旧库升级后行为完全不变（新列默认 0 与空字段名）。
-- 后台点「测试」时把每次 HTTP 尝试的状态码与网关原始响应体打进服务端日志（响应体裁到 4K），便于诊断 401、额度文案、空帧、返回 HTML 页面等情况，不再只能看到 UI 折叠后的 ok / err。该日志不依赖「LLM 记录」开关。
+- La configuración del modelo agrega «Límite de salida» y permite elegir con qué nombre de campo se envía en la solicitud: el límite restringe cuántos tokens puede generar como máximo una respuesta y se envía con cada solicitud; 0 (predeterminado) = no enviar el campo y dejar que decida el valor predeterminado del servidor. No es lo mismo que la «ventana de contexto»: esta es la capacidad total del modelo, solo se usa localmente para calcular el umbral de compactación y no aparece en la solicitud. El selector del nombre de campo solo tiene sentido en el formato `openai` (Chat Completions): vacío (predeterminado) envía `max_tokens`, el único que reconoce la gran mayoría de los gateways compatibles; los modelos de razonamiento oficiales de OpenAI (serie o / GPT-5), en cambio, solo reconocen `max_completion_tokens` y, si reciben `max_tokens`, devuelven directamente `unsupported_parameter`, por lo que en esos endpoints hay que cambiar manualmente al campo nuevo. Los otros dos formatos tienen fijo su nombre de campo (`max_tokens` en Anthropic y `max_output_tokens` en Responses API), así que fuera del formato openai el selector se muestra deshabilitado y se vacía al guardar. Además se completó una conexión que nunca había existido: en los cinco lugares (planner / worker / chat / agente principal / desglose de objetivos) nunca se había definido un límite de salida; la familia openai no lo enviaba y Anthropic usaba el respaldo de 8192 del SDK, de modo que agregar la opción sin conectar esta línea no habría tenido efecto alguno. Ahora, como la «salida por streaming», el valor se resuelve en cada ronda según la configuración y se aplica en la ronda siguiente tras una conmutación por error. Después de actualizar una base antigua, el comportamiento no cambia en absoluto (las columnas nuevas valen de forma predeterminada 0 y nombre de campo vacío).
+- Al hacer clic en «Probar», el backend escribe en el log del servidor el código de estado de cada intento HTTP y el cuerpo original de la respuesta del gateway (recortado a 4K), para diagnosticar casos como 401, mensajes de cuota, frames vacíos o páginas HTML devueltas, en vez de ver solo el ok / err resumido de la UI. Este log no depende del interruptor «Registros del LLM».
 
-#### 修改的功能
+#### Cambios
 
-- 任务 LLM 配置链改为任何状态都可修改，不再限制「运行中 / 暂停 / 配置链耗尽」：任务结束（done / failed / timeout）后主 Agent 对话仍走这条链，链上模型出问题时原先既不能改也就没法继续交互。后端 HTTP 与 DB 事务两处终态拦截一并去掉，前端弹窗对终态任务也开放编辑与保存。终态任务保存时不再重开额度阻塞意图（那些意图会被挪到 open，既没有 worker 执行、也不再满足「重跑意图」的条件），想继续跑仍走重跑意图 / 新增目标，由它们把任务重新拉回运行态。
+- La cadena de configuraciones de LLM de la tarea se puede modificar en cualquier estado y ya no se limita a «en ejecución / en pausa / cadena agotada»: después de que la tarea termina (done / failed / timeout), la conversación con el agente principal sigue usando esa cadena y, si fallaba un modelo de ella, antes no se podía cambiar ni, por tanto, seguir interactuando. Se quitaron los dos bloqueos por estado final, en el HTTP del backend y en la transacción de la base de datos, y la ventana del frontend también permite editar y guardar en tareas finalizadas. Al guardar en una tarea finalizada ya no se reabren las intenciones bloqueadas por cuota (pasarían a open sin ningún worker que las ejecutara y dejarían de cumplir la condición de «repetir la intención»); para seguir ejecutando se usa, como antes, repetir la intención / agregar un objetivo, que devuelven la tarea al estado de ejecución.
 
 ### Agent
 
-#### 修改的功能
+#### Cambios
 
-- 「给运行中的 Worker 发消息调方向」改为复用已有的暂停 / 恢复 + transcript resume 机制，行为与主 Agent 对话一致：此前走的是一套自建的介入持久化协议，牵动调度屏障、恢复流程与十余处活动查询过滤。现在消息经下一轮输入注入，意图在专属 goroutine 里直接跑，不受 3 槽 worker 池限制、随发随跑；前端保留消息框并恢复「直接继续」按钮，发送改由 SSE 承载。无 DB schema 改动。取舍：消息仅存内存、不做崩溃恢复，且发消息时该任务可能瞬时超并发一个 worker（低频场景，可接受）。
+- «Enviar un mensaje a un Worker en ejecución para cambiar el rumbo» ahora reutiliza el mecanismo existente de pausa / reanudación + transcript resume, con el mismo comportamiento que la conversación con el agente principal. Antes usaba un protocolo propio de persistencia de intervenciones que afectaba a la barrera de programación, el proceso de recuperación y más de diez filtros de consultas de actividad. Ahora el mensaje se inyecta con la entrada de la ronda siguiente y la intención se ejecuta directamente en una goroutine dedicada, sin el límite de los 3 espacios del grupo de workers: se envía y se ejecuta de inmediato; el frontend conserva el cuadro de mensaje, recupera el botón «Continuar directamente» y el envío pasa a usar SSE. No hay cambios de esquema de la base de datos. Contrapartida: los mensajes solo se guardan en memoria, sin recuperación ante caídas, y al enviar un mensaje la tarea puede superar por un momento la concurrencia en un worker (escenario poco frecuente, aceptable).
 
-### 任务
+### Tareas
 
-#### 修复的问题
+#### Correcciones
 
-- 修复归档大型任务时内存耗尽（OOM）崩溃的问题：归档改为流式写入快照，不再把整个任务一次性读进内存；同时补齐冷归档路径上的三处恢复缺口——现代安装的流量只存在 SQLite 里，此前在 PostgreSQL 提交与 SQLite 提交之间崩溃会让已归档任务的流量滞留在热存储且无从恢复，现在无论有无历史目录都会写暂存日志，缺失的 `journal.json` 也按可丢弃处理。
-- 修复任务较多时系统卡顿的问题：加载对话与加载界面存在明显延迟。任务列表、任务上下文与探索记录的查询一并优化，前端的仪表盘、对话页与任务详情页同步减少了重复请求。
+- Corregida la caída por falta de memoria (OOM) al archivar tareas grandes: el archivado ahora escribe el snapshot en streaming y ya no lee toda la tarea de una vez en memoria. También se cubrieron tres huecos de recuperación en la ruta de archivado en frío: en las instalaciones modernas el tráfico solo existe en SQLite, y antes una caída entre el commit de PostgreSQL y el de SQLite dejaba el tráfico de la tarea ya archivada retenido en el almacenamiento activo y sin forma de recuperarlo; ahora siempre se escribe un registro de preparación, exista o no un directorio histórico, y un `journal.json` faltante también se trata como descartable.
+- Corregida la lentitud del sistema con muchas tareas: había una demora evidente al cargar las conversaciones y la interfaz. Se optimizaron en conjunto las consultas de la lista de tareas, el contexto de la tarea y los registros de exploración, y el panel de control, la página de conversaciones y el detalle de tarea del frontend redujeron también las solicitudes duplicadas.
 
-### 资产
+### Activos
 
-#### 修改的功能
+#### Cambios
 
-- 去掉企业资产范围「最多 256 条规则」的限制：逐个 IP / 域名录入范围的企业很容易撞上这个上限，撞上之后只能拆成多个企业，而范围本身并不因为条数多就更慢。前后端与 demo mock 三处上限一并移除，单条规则仍限 1024 字符，请求正文 2 MiB 的上限保留作兜底（约合四五万条规则）。
+- Eliminado el límite de «256 reglas como máximo» en el alcance de activos de una empresa: las empresas cuyo alcance se ingresa IP por IP o dominio por dominio llegaban fácilmente a ese tope y entonces solo quedaba dividirlas en varias, mientras que el alcance en sí no se vuelve más lento por tener más reglas. Se quitó el límite en los tres lugares (frontend, backend y mock de la demo); cada regla sigue limitada a 1024 caracteres y se conserva como respaldo el tope de 2 MiB del cuerpo de la solicitud (unas cuarenta o cincuenta mil reglas).
 
-### 技能
+### Skills
 
-#### 修复的问题
+#### Correcciones
 
-- 修复上传技能压缩包报「上传失败：zip: unsupported compression」的问题：Go 标准库只内置 Store / Deflate 两种解压器，压缩软件在非默认档位下写出的 bzip2、Zstandard 包一律解不开。现在补上这两种解压器（纯 Go 实现，不引新的外部依赖）；Deflate64 / LZMA / XZ / PPMd 等确实解不了的方式，以及加密压缩包，改为在解压前就报出中文提示，直接点名是哪个文件用了哪种压缩方式、该怎么重新打包，不再把底层英文错误甩给用户。
-- 修复技能内文件名校验把中文文件名判为非法的问题：路径校验原先是 `[A-Za-z0-9-_./]` 的 ASCII 白名单，压缩包里只要有一个中文命名的文件（`参考/说明.md` 之类），整包上传就会以「压缩包含非法路径」失败。改为 Unicode 黑名单：允许各种语言的文件名与空格，仍然拒绝控制字符、非法 UTF-8、零宽与双向控制字符（RLO 文件名伪装）、`\ % # ? * : " < > |` 以及 `..` / 绝对路径 / 空路径段，防目录穿越的行为不变。技能名同样放开——ASCII 仍限小写字母、数字与连字符（agentskills.io 规范），中文等非 ASCII 字母可直接作技能名，但不接受空格、点和路径分隔符。
-- 修复 Windows 压缩软件打出的中文包解压后文件名乱码或整包被拒的问题：这类 zip 不置 UTF-8 标志位、按 GBK 写文件名，现在按 GBK 兜底解码后再做路径校验。同时 `name: "中文技能"` 这种带引号的 frontmatter 也能正确取到技能名。
+- Corregido el error «No se pudo subir: zip: unsupported compression» al subir un skill comprimido: la biblioteca estándar de Go solo incluye los descompresores Store / Deflate, por lo que no podía abrir los paquetes bzip2 o Zstandard que generan los compresores con niveles distintos del predeterminado. Ahora se agregan esos dos descompresores (implementación en Go puro, sin dependencias externas nuevas); para los métodos que de verdad no se pueden descomprimir, como Deflate64 / LZMA / XZ / PPMd, y para los archivos cifrados, se muestra antes de descomprimir un mensaje en chino que indica qué archivo usó qué método de compresión y cómo volver a empaquetarlo, en lugar de lanzarle al usuario el error interno en inglés.
+- Corregido: la validación de nombres de archivo dentro de un skill consideraba no válidos los nombres en chino. La validación de rutas era una lista blanca ASCII `[A-Za-z0-9-_./]`, así que bastaba un archivo con nombre chino dentro del paquete (del tipo `参考/说明.md`, «referencia/instrucciones.md») para que toda la subida fallara con «El archivo comprimido contiene una ruta no válida». Ahora es una lista negra Unicode: permite nombres en cualquier idioma y espacios, y sigue rechazando caracteres de control, UTF-8 no válido, caracteres de ancho cero y de control bidireccional (falsificación de nombres con RLO), `\ % # ? * : " < > |`, así como `..` / rutas absolutas / segmentos de ruta vacíos; la protección contra el recorrido de directorios no cambia. Los nombres de skill se amplían igual: en ASCII siguen limitados a minúsculas, números y guiones (especificación de agentskills.io), y las letras no ASCII, como las chinas, se pueden usar directamente como nombre, aunque no se aceptan espacios, puntos ni separadores de ruta.
+- Corregido: los paquetes en chino creados con compresores de Windows quedaban con nombres de archivo ilegibles al descomprimirse o se rechazaban por completo. Esos zip no activan el indicador UTF-8 y escriben los nombres en GBK; ahora se decodifican como GBK a modo de respaldo antes de validar la ruta. Además, un frontmatter entre comillas como `name: "中文技能"` («skill en chino») también permite obtener correctamente el nombre del skill.
 
 ### UI
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 发现页新增「全部发现」平铺视图并设为默认，与原「按任务分组」视图通过页头 Tab 切换：分组视图要逐个任务展开才看得到漏洞，只想跨任务扫一眼列表时反而绕路。平铺视图是一张跨任务大表（每页 10/20/50/100 条），行为与分组视图完全一致——勾选导出、行内展开看证据与详细报告、行内改名称/类别/严重度、改处置状态、深入、删除。两个视图共用统计卡片与筛选条，切换不丢筛选，当前视图与筛选项一并记在本地；轮询只打当前视图，行内改动会同步写两边缓存，切过去不会看到过期数据。
-- 发现页新增「按资产」视图：左侧资产树（企业 → 根域名 / IP → 子域名 → 服务 → 接口，企业层只在资产确实有归属时才出现），右侧是选中节点整棵子树下的发现，与另外两个视图共用同一张表和同一批筛选条件。树只收有发现的资产，祖先链按需补齐（发现只挂在最深的接口上时，上面几层照样能拼出来），节点上的计数是子树聚合并按发现去重的；资产已删除或本就没关联资产的发现进「未关联资产」桶。与另外两个视图不同，资产视图不轮询——进入视图、改筛选、页内增删改发现、或点树上的刷新按钮时才查询，左树是导航结构，没必要每 5 秒重算。树上每层只显示相对上一层的增量（子域名去掉根域名后缀、服务显示 `https :443`、接口只显示路径），完整值在悬停提示与面包屑里；节点过多时整层丢弃接口/服务层级并给出提示，计数仍计入上层。
+- La página de hallazgos agrega la vista plana «Todos los hallazgos», que pasa a ser la predeterminada y se alterna con la vista original «Agrupar por tarea» mediante las pestañas del encabezado: en la vista agrupada había que desplegar tarea por tarea para ver las vulnerabilidades, un rodeo cuando solo se quiere recorrer la lista de todas las tareas. La vista plana es una tabla única con todas las tareas (10/20/50/100 por página) y se comporta exactamente igual que la agrupada: seleccionar para exportar, desplegar en la fila la evidencia y el informe detallado, cambiar en la fila nombre/categoría/severidad, cambiar el estado de tratamiento, profundizar y eliminar. Ambas comparten tarjetas de estadísticas y barra de filtros, no se pierden los filtros al alternar, y la vista actual y los filtros se recuerdan localmente; el sondeo solo consulta la vista actual, y los cambios en la fila se escriben en las dos cachés, por lo que al alternar no se ven datos desactualizados.
+- La página de hallazgos agrega la vista «Por activo»: a la izquierda, el árbol de activos (empresa → dominio raíz / IP → subdominio → servicio → endpoint; el nivel de empresa solo aparece cuando el activo realmente pertenece a una); a la derecha, los hallazgos de todo el subárbol del nodo elegido, con la misma tabla y el mismo conjunto de filtros que las otras dos vistas. El árbol solo incluye activos con hallazgos y completa a demanda la cadena de ancestros (si un hallazgo solo está asociado al endpoint más profundo, los niveles superiores se arman igual); el conteo de cada nodo agrega su subárbol sin contar hallazgos repetidos; los hallazgos cuyo activo fue eliminado o que nunca tuvieron uno van al grupo «Sin activo asociado». A diferencia de las otras dos vistas, esta no hace sondeo: solo consulta al entrar, al cambiar filtros, al agregar, eliminar o modificar hallazgos en la página o al pulsar el botón de actualizar del árbol, que es una estructura de navegación y no necesita recalcularse cada 5 segundos. Cada nivel del árbol muestra solo lo que agrega respecto del anterior (el subdominio sin el sufijo del dominio raíz, el servicio como `https :443`, el endpoint solo con la ruta), y el valor completo está en el tooltip y en la ruta de navegación; si hay demasiados nodos, se descarta por completo el nivel de endpoints/servicios con un aviso y el conteo se sigue sumando al nivel superior.
 
-#### 修复的问题
+#### Correcciones
 
-- 修复手机端会话详情里会话记录被挤压看不全的问题：窄屏下折叠会话列表，把宽度让给记录本身。
+- Corregido: en el detalle de sesión del celular, los registros quedaban apretados y no se veían completos. En pantallas angostas se contrae la lista de sesiones para ceder el ancho a los registros.
 
-### 依赖
+### Dependencias
 
-#### 修改的功能
+#### Cambios
 
-- 升级 norma v0.3.2 → v0.3.3：新增 `Config.MaxTokensField`，让 OpenAI Chat Completions 的输出上限可以改发 `max_completion_tokens`（推理模型只认这个键）。两个键互斥、只发其中一个，默认仍是 `max_tokens`。
-- 升级 `golang.org/x/mod` v0.37.0 → v0.40.0，修复两处依赖安全告警。
+- norma actualizado de v0.3.2 → v0.3.3: agrega `Config.MaxTokensField`, que permite enviar el límite de salida de OpenAI Chat Completions como `max_completion_tokens` (la única clave que reconocen los modelos de razonamiento). Las dos claves son excluyentes, solo se envía una de ellas y la predeterminada sigue siendo `max_tokens`.
+- `golang.org/x/mod` actualizado de v0.37.0 → v0.40.0, lo que corrige dos alertas de seguridad de dependencias.
 
-### 贡献者
+### Colaboradores
 
 - [@Autumn-27](https://github.com/Autumn-27)
 - [@neouks](https://github.com/neouks)
@@ -542,30 +542,30 @@
 
 ### LLM
 
-#### 修复的问题
+#### Correcciones
 
-- 修复「非流式」开关保存后重新打开又变回「流式」的问题（#69）：配置列表接口的 DTO 漏了 `streaming` 字段，响应从不返回它，前端读到 `undefined` 后一律回落成默认流式；实际写入与 DB 存储本无问题，只是读不回来。DTO 补回该字段（不加 `omitempty`，`false` 也必须出现在响应里）。
-- 测试连接改为校验模型确有回复、并按该配置真实的收发模式来测（#65）：此前只判 HTTP 是否成功，请求通但模型零回复（思考烧光预算 / 正文被安全策略吞掉 / 兼容层丢 `content`）也报「连接成功」，与会话里「不回话」的表现割裂；且测试恒走流式，非流式配置测的其实是另一条通道。现在空回复直接判失败、成功时在提示里展示模型回复，并把当前流式开关一并带入测试，让「测试通过」与「会话跑得通」保持一致。
+- Corregido: el interruptor en «sin streaming» volvía a «streaming» al reabrir la configuración guardada (#69). Al DTO de la API que lista las configuraciones le faltaba el campo `streaming`, la respuesta nunca lo devolvía y el frontend, al leer `undefined`, volvía siempre al streaming predeterminado; la escritura y el almacenamiento en la base de datos funcionaban bien, solo que no se podía leer de vuelta. Se agregó el campo al DTO (sin `omitempty`: `false` también debe aparecer en la respuesta).
+- La prueba de conexión ahora verifica que el modelo realmente responda y usa el modo de envío y recepción real de esa configuración (#65): antes solo comprobaba el éxito HTTP, por lo que también decía «Conexión correcta» cuando la solicitud pasaba pero el modelo no respondía nada (el razonamiento agotó el presupuesto / la política de seguridad se comió el texto / la capa de compatibilidad perdió `content`), en contradicción con el «no responde» visto en la sesión; además, siempre probaba por streaming, así que en las configuraciones sin streaming probaba en realidad otro canal. Ahora una respuesta vacía se considera fallo, en caso de éxito el aviso muestra la respuesta del modelo y la prueba incluye el valor actual del interruptor de streaming, para que «la prueba pasa» y «la sesión funciona» coincidan.
 
 ### Agent
 
-#### 修改的功能
+#### Cambios
 
-- `list_facts` 改为分页 + 关键词过滤，避免事实多时单次调用撑爆上下文（#74）：默认返回最新 20 条，支持 `limit`（上限 100）/ `before` 游标 / `q` 摘要关键词，返回 `{facts, total, has_more, next_before}`；单条 summary 过长按字数截断（全文仍走 `node_detail`）。worker / planner 提示词同步为分页语义。旧库通过一次性迁移把新参数 schema 刷进工具目录表（`SeedTool` 首插入only，否则工具管理页显示「无参数」）。
+- `list_facts` pasa a paginación + filtro por palabra clave, para que una sola llamada no desborde el contexto cuando hay muchos hechos (#74): devuelve de forma predeterminada los 20 más recientes, admite `limit` (máximo 100) / cursor `before` / `q` como palabra clave del resumen, y devuelve `{facts, total, has_more, next_before}`; los summary demasiado largos se truncan por cantidad de caracteres (el texto completo se obtiene con `node_detail`). Los prompts de worker / planner se adaptan a la semántica de paginación. En las bases antiguas, una migración única actualiza el schema de parámetros nuevo en la tabla del catálogo de herramientas (`SeedTool` solo inserta la primera vez; de otro modo, la página de gestión de herramientas mostraría «sin parámetros»).
 
-### 工具
+### Herramientas
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 「工具执行」页新增工具调用次数统计（#72）：工具栏「统计」按钮打开弹窗，按工具展示调用次数、占比与失败次数（次数降序）；沿用列表的任务 / 关键词筛选，统计整个结果集而非当前页，弹窗打开时才拉取。
+- La página «Ejecución de herramientas» agrega estadísticas de cantidad de llamadas (#72): el botón «Estadísticas» de la barra abre una ventana que muestra por herramienta la cantidad de llamadas, el porcentaje y los fallos (por cantidad descendente); usa los mismos filtros de tarea / palabra clave de la lista, calcula sobre todo el conjunto de resultados y no solo la página actual, y consulta los datos solo al abrir la ventana.
 
-### 依赖
+### Dependencias
 
-#### 修改的功能
+#### Cambios
 
-- 升级 norma v0.3.1 → v0.3.2：修复 OpenAI 系响应里被静默丢弃的 reasoning/refusal（Responses 补 `reasoning_text`）、reasoning 字段三名去重、空响应（零内容块）有界重试、压缩边界切断工具配对导致的网关 400（同时修复已烤进 transcript 的存量孤儿）。
+- norma actualizado de v0.3.1 → v0.3.2: corrige el reasoning/refusal que se descartaba en silencio en las respuestas de la familia OpenAI (Responses agrega `reasoning_text`), elimina duplicados entre los tres nombres del campo reasoning, agrega reintentos acotados para respuestas vacías (cero bloques de contenido) y corrige el 400 del gateway causado cuando el límite de compactación cortaba un par de llamada y resultado de herramienta (y repara los huérfanos ya guardados en el transcript).
 
-### 贡献者
+### Colaboradores
 
 - [@Autumn-27](https://github.com/Autumn-27)
 
@@ -573,47 +573,47 @@
 
 ### LLM
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 每个 LLM 配置支持流式/非流式切换（默认流式）：开走流式 SSE；关走真·非流式（`stream:false`、一次性返回完整 JSON），可绕开部分网关糟糕的 SSE 实现（空帧、思考字段丢帧），代价是失去运行中的实时进度与实时 Token 计数。worker / planner / mainagent / chat / goals 均按当前激活配置动态取值；`llmpool` / `llmrec` / 任务运行时三层 Provider 包装均兼容非流式；`llm_profiles` 新增 `streaming` 列并 `ALTER` 补旧库（默认 `true`，旧配置无感）。
-- 支持 OpenAI Responses API 格式的 LLM 配置：每个配置新增第三种格式 `openai-responses`（打 `POST /v1/responses`），与 Chat Completions / Anthropic 并列；`BaseURL` 归一化、默认模型 `gpt-5`；`llm_profiles` 的 `format` 约束加入 `openai-responses` 并幂等迁移补旧库；前端格式下拉新增「OpenAI (Responses API)」。依赖升级 norma v0.3.1（含 `reasoning_content` 回传修复）。
-- 录制 LLM 请求/响应 HTTP 原文：在 HTTP transport 层捕获真实 wire body，保留归一化视图看不到的工具 schema、`tool_use` 块与原始 SSE 帧；norma 内部重试的多次尝试逐次保留；`llm_records` 新增 `raw_request` / `raw_response` 两列并 `ALTER` 补旧库；录制页详情面板增加「原文」视图切换与请求/响应复制按钮（兼容非安全上下文的 `execCommand` 回退）。
+- Cada configuración de LLM permite alternar entre streaming y sin streaming (streaming de forma predeterminada): activado usa SSE por streaming; desactivado usa una solicitud realmente sin streaming (`stream:false`, que devuelve el JSON completo de una vez), lo que permite evitar las implementaciones SSE deficientes de algunos gateways (frames vacíos, pérdida de frames del campo de razonamiento), a costa de perder durante la ejecución el progreso y el conteo de tokens en tiempo real. worker / planner / mainagent / chat / goals toman el valor de forma dinámica de la configuración activa; las tres capas que envuelven al Provider (`llmpool` / `llmrec` / el runtime de la tarea) admiten el modo sin streaming; `llm_profiles` agrega la columna `streaming` y `ALTER` la completa en las bases antiguas (valor predeterminado `true`, sin cambios perceptibles en las configuraciones antiguas).
+- Se admiten configuraciones de LLM con el formato OpenAI Responses API: cada configuración agrega un tercer formato, `openai-responses` (envía a `POST /v1/responses`), junto a Chat Completions / Anthropic; se normaliza `BaseURL` y el modelo predeterminado es `gpt-5`; la restricción `format` de `llm_profiles` incorpora `openai-responses`, con migración idempotente para las bases antiguas; la lista de formatos del frontend agrega «OpenAI (Responses API)». La dependencia norma se actualiza a v0.3.1 (incluye la corrección del reenvío de `reasoning_content`).
+- Grabación del texto HTTP original de las solicitudes/respuestas del LLM: captura el wire body real en la capa HTTP transport y conserva lo que la vista normalizada no muestra: el schema de las herramientas, los bloques `tool_use` y los frames SSE originales; los distintos intentos de los reintentos internos de norma se conservan uno por uno; `llm_records` agrega las columnas `raw_request` / `raw_response` y `ALTER` las completa en las bases antiguas; el panel de detalle de la página de grabación agrega el cambio a la vista «Texto original» y botones para copiar la solicitud/respuesta (con respaldo `execCommand` para contextos no seguros).
 
-### 对话
+### Conversaciones
 
-#### 修改的功能
+#### Cambios
 
-- 会话列表多选改为「多选」模式开关：默认列表不再常驻每行勾选框（观感更干净），表头改为「共 N 个 + 多选」按钮；点「多选」进入选择模式（勾选框、全选、批量删除），「完成」退出并清空选择，批量删除全部成功后自动退出（有失败则留在选择模式便于重试）；单条重命名 / 置顶 / 删除仍走每行 ⋯ 菜单。
+- La selección múltiple de la lista de sesiones pasa a ser un modo que se activa con «Selección múltiple»: la lista ya no muestra siempre una casilla en cada fila (queda más limpia) y el encabezado pasa a ser «N en total + Selección múltiple»; al pulsar «Selección múltiple» se entra en el modo de selección (casillas, seleccionar todo, eliminación por lotes), y «Listo» sale de él y vacía la selección. Si la eliminación por lotes tiene éxito por completo, se sale automáticamente (si algo falla, se permanece en el modo para reintentar); renombrar / fijar / eliminar una sola sesión sigue en el menú ⋯ de cada fila.
 
 ### UI
 
-#### 修改的功能
+#### Cambios
 
-- 任务管理、会话操作与流量查看体验增强（#57）：任务列表列排序偏好可持久化记忆、行内重命名改用图标直接触发（不再经菜单）、抽屉（sheet）交互与流量查看细节优化。
+- Mejoras en la gestión de tareas, las acciones de sesión y la consulta de tráfico (#57): se recuerda de forma persistente la preferencia de orden por columna de la lista de tareas, el cambio de nombre en la fila se activa directamente con un icono (ya no desde el menú) y se optimizan detalles de la interacción del panel lateral (sheet) y de la consulta de tráfico.
 
-#### 修复的问题
+#### Correcciones
 
-- Worker 资产标签只显示域名与 IP，并正确处理空标签的场景。
+- Las etiquetas de activos del Worker solo muestran dominios e IP, y se maneja correctamente el caso de etiquetas vacías.
 
 ### Agent
 
-#### 新增的功能
+#### Funciones nuevas
 
-- planner 判目标时新增「量化验收核对」：目标含可量化验收条件（资产测试覆盖度达到 X%、拿到 N 个 flag、获得某权限）时，`prove_goal` 前必须核对 `graph_overview` 的实测值（`coverage.pct`、findings 计数等），实测未达标则禁止 `prove_goal`、改为派意图补足差距，不得以「主要部分已完成/大体达成」为由提前标 met。修复了目标要求覆盖度 100%、实测仅 40% 却被判完成的问题。
+- El planner agrega una «verificación cuantitativa de aceptación» al evaluar el objetivo: si el objetivo contiene condiciones de aceptación cuantificables (cobertura de pruebas de activos de X%, obtener N flags, conseguir cierto permiso), antes de `prove_goal` debe cotejar los valores medidos de `graph_overview` (`coverage.pct`, conteo de findings, etc.); si la medición no alcanza, se prohíbe `prove_goal` y debe asignar intenciones para cubrir la diferencia, sin marcar met antes de tiempo con el argumento de que «la parte principal está hecha / está cumplido en términos generales». Corrige el problema por el que un objetivo que exigía 100% de cobertura se daba por cumplido con solo 40% medido.
 
-#### 修改的功能
+#### Cambios
 
-- 重写 planner 提示词中「本轮 0 意图」的判定依据：原文将 0 意图描述为「最常见、最重要的原则」，会让规划者在目标未达成、范围内仍有未测面时过早收手。现改为只在两种具体情况下才应产出 0 意图——① 想到的方向都已被 open/running/recent_done 意图覆盖；② 下一步依赖当前正在运行的 work 的产出、而产出尚未出现（应等其跑完、图更新后的下一次唤醒再规划）。并补充反向约束：确有未被覆盖且不依赖在跑 work 的新方向、或目标未达成且仍有未测面时，不要因「0 意图常见」而收手。
-- 强化 worker 提示词中「否定结论的证据门槛」：对「不可注入/端口关闭/无登录入口」等可能让规划者放弃一整条方向的否定结论，要求下结论前先穷尽该意图内的合理手段（换编码/参数/路径/方法）；手段未走完或证据偏弱一律标 `confidence=inferred`，避免用轻率的 `observed` 否定把整条路线焊死（任务早期的错误否定尤其会把方向带偏且难以自愈）。
-- 上述 planner / worker 默认提示词变更通过一次性迁移（`reseedPlannerPrompt` / `reseedWorkerPrompt`，各带 settings flag 守卫）追加为新版本并切为当前版本；旧版本保留在版本历史中，自定义过提示词的用户可在版本记录里恢复。
+- Reescrito el criterio de «0 intenciones en esta ronda» del prompt del planner: el texto original describía las 0 intenciones como «el principio más común y más importante», lo que llevaba al planner a retirarse demasiado pronto con el objetivo sin cumplir y superficie sin probar dentro del alcance. Ahora solo debe producir 0 intenciones en dos situaciones concretas: ① todos los rumbos que se le ocurren ya están cubiertos por intenciones open/running/recent_done; ② el siguiente paso depende del resultado de un work en ejecución que todavía no aparece (debe esperar a que termine y planificar en el siguiente despertar, tras actualizarse el grafo). Se agrega además la restricción inversa: si de verdad hay rumbos nuevos no cubiertos que no dependen de un work en ejecución, o el objetivo no se cumplió y queda superficie sin probar, no hay que retirarse porque «0 intenciones es lo habitual».
+- Reforzado el «umbral de evidencia para conclusiones negativas» del prompt del worker: para conclusiones negativas como «no es inyectable/puerto cerrado/sin punto de inicio de sesión», que pueden hacer que el planner abandone todo un rumbo, se exige agotar antes los medios razonables dentro de la intención (cambiar codificación/parámetros/ruta/método); si no se agotaron o la evidencia es débil, siempre se marca `confidence=inferred`, para no cerrar toda una vía con una negación `observed` hecha a la ligera (las negaciones erróneas al comienzo de la tarea desvían especialmente el rumbo y son difíciles de autocorregir).
+- Los cambios anteriores en los prompts predeterminados de planner / worker se agregan como una versión nueva mediante migraciones únicas (`reseedPlannerPrompt` / `reseedWorkerPrompt`, cada una protegida por un settings flag) y pasan a ser la versión actual; las versiones antiguas se conservan en el historial, y quienes personalizaron sus prompts pueden restaurarlos desde el registro de versiones.
 
-### 运维
+### Operación y mantenimiento
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 新增 `reset-password.sh` 重置管理员（用户名固定 `ARTEX`）密码：支持 local / docker 两种部署，连接信息可显式指定或自动从 `--dsn`/`$ARTEX_PG_DSN`/`config.json` 读取；在库内用 `pgcrypto` 生成与后端登录兼容的 bcrypt 哈希并写回 `settings.auth.password_hash`，重置后无需重启服务。密码经环境变量传入、不进入进程 argv，并做转义防注入。
+- Nuevo `reset-password.sh` para restablecer la contraseña del administrador (nombre de usuario fijo `ARTEX`): admite los despliegues local / docker, y los datos de conexión se pueden indicar de forma explícita o leerse automáticamente de `--dsn`/`$ARTEX_PG_DSN`/`config.json`; genera en la propia base, con `pgcrypto`, un hash bcrypt compatible con el inicio de sesión del backend y lo escribe en `settings.auth.password_hash`, sin necesidad de reiniciar el servicio. La contraseña se pasa por variable de entorno, no entra en el argv del proceso y se escapa para evitar inyecciones.
 
-### 贡献者
+### Colaboradores
 
 - [@Autumn-27](https://github.com/Autumn-27)
 - [@neouks](https://github.com/neouks)
@@ -622,48 +622,48 @@
 
 ### UI
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 任务列表勾选多个任务后可批量修改分类，目标分类支持「未分类」以将任务移出当前分类；整批写入在一个事务内完成，失败项只会是勾选后已被删除的任务。
+- Al seleccionar varias tareas en la lista se puede cambiar su categoría por lotes; la categoría de destino admite «Sin categoría» para sacarlas de la actual. Todo el lote se escribe en una sola transacción, y los únicos elementos fallidos posibles son tareas eliminadas después de seleccionarlas.
 
-#### 修改的功能
+#### Cambios
 
-- 新建任务的「任务分类」由下拉选择改为可搜索输入框：输入即过滤已有分类，库里没有的名称回车（或点下拉里的「创建」）即时新建并选中，选中项以可移除的 tag 展示；仍限单个分类。
+- La «Categoría de tarea» de una tarea nueva pasa de una lista desplegable a un campo con búsqueda: al escribir se filtran las categorías existentes; con Enter (o haciendo clic en «Crear» en la lista) se crea y selecciona al instante un nombre que no existe, y lo elegido se muestra como un tag que se puede quitar; sigue habiendo una sola categoría.
 
-### 对话
+### Conversaciones
 
-#### 修复的问题
+#### Correcciones
 
-- 修复会话已选定 LLM 配置、但全局无激活配置时，发送消息被「LLM 未配置，无法对话」拦截的问题。发送前的检查原本只看全局激活配置，而实际执行会优先用会话所选配置，两处解析逻辑不一致；现统一为同一套（会话/Agent 绑定优先，全局兜底）。
-- 无法对话时的提示按状态细分：完全没有配置提示「添加配置」，有配置但未激活提示「激活或为本会话指定一个配置」，不再一律显示「未配置」，便于定位。
+- Corregido: cuando la sesión ya tenía elegida una configuración de LLM, pero no había ninguna activa a nivel global, el envío de mensajes se bloqueaba con «LLM sin configurar; no se puede conversar». La comprobación previa al envío solo miraba la configuración global activa, mientras que la ejecución real da prioridad a la elegida por la sesión: las dos lógicas no coincidían. Ahora usan la misma (primero el vínculo de la sesión/Agent, con la global como respaldo).
+- El aviso de que no se puede conversar se detalla según el estado: si no hay ninguna configuración, indica «agrega una configuración»; si hay, pero ninguna activa, indica «activa una o asigna una a esta conversación». Ya no muestra siempre «sin configurar», lo que facilita localizar la causa.
 
 ### Agent
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 目标已全部达成的任务，主 Agent 经 `add_intent` 下发的意图可被 Worker 直接领取执行、跑完即止：此时 Planner 不再运行（任务无 open 目标即不进规划），避免其重判目标达成而取消刚下发的意图；frontier 抽干后任务回到已完成。主 Agent 下发意图前会依据意图内容反问用户是否将其登记为正式目标，登记则任务恢复常规自主规划。
+- En las tareas con todos los objetivos cumplidos, un Worker puede tomar y ejecutar directamente las intenciones que el agente principal asigna con `add_intent`, y se detiene al terminarlas: en ese momento el Planner ya no se ejecuta (una tarea sin objetivos open no entra en planificación), lo que evita que vuelva a declarar cumplido el objetivo y cancele la intención recién asignada; cuando se vacía la frontier, la tarea vuelve a completada. Antes de asignar la intención, el agente principal le pregunta al usuario, según su contenido, si quiere registrarla como objetivo formal; si se registra, la tarea recupera la planificación autónoma habitual.
 
-#### 修改的功能
+#### Cambios
 
-- `get_worker_trace` / `get_task_worker_trace` 的 `step_ids` 超过一次上限（5 个）时不再直接报错，改为返回前 5 步的完整内容，并在结果中通过 `returned_step_ids` / `omitted_step_ids` / `notice` 告知本次取了哪些、还有哪些未取，并提示「若已足够则无需再取」。传入的重复与非法 id 会先去重、剔除后再计数。
+- Cuando `step_ids` de `get_worker_trace` / `get_task_worker_trace` supera el máximo por llamada (5), ya no da error directamente, sino que devuelve el contenido completo de los primeros 5 pasos y, en el resultado, indica con `returned_step_ids` / `omitted_step_ids` / `notice` cuáles se obtuvieron y cuáles faltan, además de avisar que «si ya es suficiente, no hace falta pedir más». Los id repetidos y no válidos se quitan antes de contar.
 
-#### 修复的问题
+#### Correcciones
 
-- 任务列表改为按任务 id 降序（最新创建在最前），替换原先的按创建时间排序。同一时刻创建的多个任务时间戳相同、排序不稳定，配合每 10 秒轮询和内存 map 的随机遍历，会导致它们在列表里频繁互换位置。
+- La lista de tareas se ordena por id de tarea descendente (la creada más recientemente, primero), en vez de por hora de creación. Varias tareas creadas en el mismo instante tienen la misma marca de tiempo y su orden es inestable; con el sondeo cada 10 segundos y el recorrido aleatorio del map en memoria, cambiaban de posición entre sí con frecuencia.
 
-### 资产
+### Activos
 
-#### 修复的问题
+#### Correcciones
 
-- 修复企业归属重算被单行脏数据打挂：`assets.ip` 存了主机名（Agent 或资产 API 写入）时，`a.ip::inet` 会抛 `22P02`，导致新增/修改企业资产范围和删除企业全部失败并回滚。改用安全转换 `try_inet()`，非法值跳过而不是中断整条语句。
-- 无法解析的 `ip` 不再静默跳过：企业范围保存后会明确提示有多少条资产的 `ip` 不是合法 IP（含具体 id 和取值），提醒这些资产不会被 IP/CIDR 规则归属；同一信息也写入服务端日志，覆盖没有前端响应的路径（删除企业、scopesentry 同步、Agent 写入）。
-- 任务测试范围的 IP/CIDR 匹配同步改用 `try_inet()`，替换原先只检查字符集的正则守卫（`abc.def` 这类全 hex 字母的主机名此前仍会漏过并触发同样的报错）。
+- Corregido: una sola fila con datos sucios hacía fallar el recálculo de pertenencia a empresas. Cuando `assets.ip` contenía un nombre de host (escrito por el Agent o la API de activos), `a.ip::inet` lanzaba `22P02`, y agregar/modificar el alcance de activos de una empresa o eliminar empresas fallaba por completo y se revertía. Ahora se usa la conversión segura `try_inet()`, que omite los valores no válidos en lugar de interrumpir toda la sentencia.
+- Los `ip` que no se pueden interpretar ya no se omiten en silencio: al guardar el alcance de una empresa se indica claramente cuántos activos tienen un `ip` que no es una IP válida (con id y valor concretos) y se advierte que las reglas de IP/CIDR no les asignarán pertenencia; la misma información se escribe en el log del servidor para cubrir las rutas que no responden al frontend (eliminar empresas, sincronización con scopesentry, escrituras del Agent).
+- La comparación IP/CIDR del alcance de prueba de las tareas también pasa a usar `try_inet()`, en lugar de la comprobación por expresión regular que solo miraba el conjunto de caracteres (los nombres de host formados solo por letras hex, como `abc.def`, se colaban y provocaban el mismo error).
 
-#### 修改的功能
+#### Cambios
 
-- `ip`、`service`、`endpoint` 资产的 `ip` 字段不再接受主机名：`insert_assets` 和资产 API 会逐条返回带 `index` 的错误，并直接给出改正方法（改用 `type=subdomain` 填 `domain`，或先解析 A/AAAA 记录），Agent 可据此自行修正后重插。同批次中的其他资产不受影响，照常入库。
+- El campo `ip` de los activos `ip`, `service` y `endpoint` ya no acepta nombres de host: `insert_assets` y la API de activos devuelven un error por elemento con su `index` e indican directamente cómo corregirlo (usar `type=subdomain` y completar `domain`, o resolver antes el registro A/AAAA), para que el Agent pueda corregirlo y volver a insertar. Los demás activos del lote no se ven afectados y se guardan con normalidad.
 
-### 贡献者
+### Colaboradores
 
 - [@neouks](https://github.com/neouks)
 
@@ -671,148 +671,148 @@
 
 ### Worker
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 运行中的 Worker 支持单项暂停、恢复和取消；暂停保留意图、事实与漏洞，取消会在执行退出后事务性清理当前意图及其直接产物。
-- 增加 `paused` 意图状态、执行栅栏和具名终止原因，防止暂停、取消或任务删除后出现迟到黑板写入。
-- 增加可选任务并发上限；新建、恢复、漏洞深入和队列补位统一通过持久化 FIFO 准入路径。
+- Los Workers en ejecución admiten pausa, reanudación y cancelación individuales; la pausa conserva la intención, los hechos y las vulnerabilidades, y la cancelación limpia en una transacción la intención actual y sus resultados directos una vez que termina la ejecución.
+- Se agregan el estado de intención `paused`, una barrera de ejecución y motivos de terminación con nombre, para evitar escrituras tardías en la pizarra después de una pausa, una cancelación o la eliminación de la tarea.
+- Se agrega un límite opcional de concurrencia de tareas; la creación, la reanudación, la profundización en vulnerabilidades y la ocupación de espacios libres desde la cola pasan todas por una ruta de admisión FIFO persistente.
 
-#### 修改的功能
+#### Cambios
 
-- Worker 单次运行墙钟默认时长由 600 秒调整为 1200 秒；超时任务复活后在下一次真实执行时重新计时。
-- Worker、Planner 和主 Agent 的真实执行状态统一驱动任务状态徽标，修复 Worker 运行时仍显示“空闲”的问题。
-- Worker 会话保留单项控制和当前会话 Token 汇总，模型名称移动到当前会话标题右侧展示。
+- La duración de reloj predeterminada de una ejecución del Worker pasa de 600 a 1200 segundos; las tareas que agotaron el tiempo y se reactivan empiezan a contar de nuevo en su siguiente ejecución real.
+- El estado de ejecución real de Worker, Planner y agente principal determina de manera uniforme la etiqueta de estado de la tarea; corrige que siguiera mostrando “Inactiva” con un Worker en ejecución.
+- La sesión del Worker conserva los controles individuales y el total de tokens de la sesión actual; el nombre del modelo pasa a la derecha del título de la sesión actual.
 
-#### 删除的功能
+#### Funciones eliminadas
 
-- 删除 Worker 多选、全选及批量暂停/继续界面，同时移除 Worker 批量控制 API 和 Mock 契约。
-- 删除 Worker 列表行中的 Token 徽标与 Tooltip，底层完整 Token 账本和任务聚合接口继续保留。
+- Eliminada la interfaz de selección múltiple, seleccionar todo y pausar/continuar Workers por lotes, junto con la API de control por lotes de Workers y su contrato Mock.
+- Eliminados la etiqueta de tokens y el Tooltip de las filas de la lista de Workers; el registro contable completo de tokens y la API de totales de la tarea se conservan.
 
 ### LLM
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 任务支持有序 LLM 配置链；明确识别供应商额度不足时自动切换下一配置，并持久化当前配置、耗尽状态和错误摘要。
-- 运行中和暂停任务支持编辑完整配置链、调整顺序和手动切换当前配置，从下一次 LLM 调用生效。
-- 自动切换、手动切换和全链耗尽写入结构化系统活动，并通过任务活动流弹出可去重提醒。
-- 增加任务角色模型解析接口，统一解析 Main Agent、Planner 和 Worker 下一次调用使用的配置与模型。
-- 增加可选的全局 LLM Pool，支持配置调用顺序、指定模型失败兜底、健康状态、冷却恢复和手动重置。
-- 增加始终开启的 LLM 用量账本，按任务、会话、模型和配置聚合输入、输出及缓存 Token。
+- Las tareas admiten una cadena ordenada de configuraciones de LLM; cuando se reconoce claramente que la cuota del proveedor es insuficiente, se cambia automáticamente a la siguiente configuración y se guardan de forma persistente la configuración actual, el estado de agotamiento y el resumen del error.
+- En tareas en ejecución y en pausa se puede editar la cadena completa, ajustar el orden y cambiar manualmente la configuración actual, con efecto desde la siguiente llamada al LLM.
+- El cambio automático, el cambio manual y el agotamiento de toda la cadena se registran como actividad estructurada del sistema y generan avisos sin duplicados mediante el flujo de actividad de la tarea.
+- Se agrega una API de resolución de modelos por rol de la tarea, que resuelve de manera uniforme la configuración y el modelo que usarán Main Agent, Planner y Worker en su próxima llamada.
+- Se agrega un LLM Pool global opcional, con orden de llamada de las configuraciones, respaldo ante fallos del modelo indicado, estado de salud, recuperación tras el periodo de espera y restablecimiento manual.
+- Se agrega un registro contable del uso del LLM siempre activo, que suma los tokens de entrada, salida y caché por tarea, sesión, modelo y configuración.
 
-#### 修改的功能
+#### Cambios
 
-- 目标拆解、Planner、Worker 和主 Agent 共享任务级 LLM runtime（解析优先级见下）。
-- 故障转移只响应明确的额度、余额或账单错误；普通限流、鉴权、网络、服务端和上下文错误不会错误切换。
-- LLM 配置页改为配置卡片列表和右侧抽屉编辑，并提供 Pool 轮询顺序、优先级、排除项、健康状态和恢复操作。
-- 配置链耗尽信息支持窄屏换行；当前模型由会话列表图标改为当前会话标题旁的文字标签和完整 Tooltip。
-- 任务内各角色解析 LLM 的顺序调整为「Agent 绑定 → 任务配置链 → 全局」：显式绑定模型的角色始终跑在该模型上，未绑定角色才落到任务链，任务链为空时再落到全局。
-- 出站代理留空即直连，不再回退 `HTTP_PROXY`/`HTTPS_PROXY` 环境变量（显式 `ARTEX_LLM_PROXY` 不受影响）；代理输入支持带账号密码的 `socks5://user:pass@host:port`。
+- El desglose de objetivos, Planner, Worker y el agente principal comparten el runtime de LLM de la tarea (la prioridad de resolución se indica más abajo).
+- La conmutación por error solo responde a errores claros de cuota, saldo o facturación; los errores comunes de límite de velocidad, autenticación, red, servidor y contexto no provocan cambios indebidos.
+- La página de configuración de LLM pasa a una lista de tarjetas con edición en un panel lateral derecho, y ofrece el orden de rotación del Pool, la prioridad, las exclusiones, el estado de salud y la recuperación.
+- La información de cadena agotada se ajusta en varias líneas en pantallas angostas; el modelo actual pasa de un icono en la lista de sesiones a una etiqueta de texto junto al título de la sesión actual, con Tooltip completo.
+- El orden en que los roles de la tarea resuelven el LLM pasa a ser «vínculo del Agent → cadena de configuraciones de la tarea → global»: un rol con un modelo vinculado explícitamente siempre se ejecuta con ese modelo; solo los roles sin vínculo usan la cadena de la tarea y, si está vacía, la configuración global.
+- Dejar vacío el proxy de salida significa conexión directa y ya no se recurre a las variables de entorno `HTTP_PROXY`/`HTTPS_PROXY` (un `ARTEX_LLM_PROXY` explícito no se ve afectado); el campo de proxy admite `socks5://user:pass@host:port` con usuario y contraseña.
 
-#### 修复的问题
+#### Correcciones
 
-- 提交前（尚未产出任何输出）的瞬时流式失败在同一 provider 上安全退避重试，显著减少「只跑了一两个工具就中断、无总结、终态 `model_error`」的情况；额度耗尽、上下文过长和 4xx 确定性错误不重试，仍分别交由故障转移与压缩恢复处理。
+- Los fallos transitorios del stream anteriores a la entrega (cuando todavía no se produjo ninguna salida) se reintentan de forma segura con espera progresiva en el mismo provider, lo que reduce notablemente los casos de «se interrumpió tras ejecutar una o dos herramientas, sin resumen y con estado final `model_error`»; la cuota agotada, el contexto demasiado largo y los errores 4xx deterministas no se reintentan y siguen a cargo de la conmutación por error y de la recuperación por compactación, respectivamente.
 
-#### 删除的功能
+#### Funciones eliminadas
 
-- 删除会话列表中的 LLM 图标式标识，避免与 Worker 状态图标混淆。
+- Eliminado el indicador de LLM en forma de icono de la lista de sesiones, para que no se confunda con el icono de estado del Worker.
 
 ### UI
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 任务支持全局分类的创建、重命名、删除和筛选；新建任务可直接选择分类。
-- 增加全局任务模板 CRUD 和右侧管理抽屉；新建任务可加载预设描述与目标，也可将当前内容另存为模板。
-- 新建任务支持关联多个来源任务和多个企业资产范围；企业范围通过单个多行文本框自动识别域名、URL、IP、CIDR、ICP 和企业关键词。
-- 任务测试资产支持实时新增和删除，记录人工、企业、继承或 Agent 发现等来源；Worker 会话标题旁显示当前测试资产及来源摘要。
-- 发现页按任务分组并提供组内独立分页，支持为漏洞填写描述并创建高优先级深入意图。
-- 对话支持重命名、置顶、取消置顶和删除；任务列表支持当前页批量暂停与继续。
-- 流量详情和工具执行详情改为右侧抽屉；HTTP 报文补齐 `Host` 并高亮请求行、状态码、Header、JSON 和标记语言正文。
-- 任务列表操作列新增「详情」与「暂停/继续」按钮；会话发送键位可在系统设置中配置（`Enter` / `Cmd+Enter` 等），Web 搜索区新增代理输入框。
-- 会话标题右侧徽标改为显示 LLM 配置名称，模型 ID 移至 hover Tooltip；任务可设置可选名称，任务列表新增名称列与搜索（空则回退到描述）。
-- 技能页增加使用次数、最近使用时间和缺失依赖统计，便于定位未生效或未安装的技能。
+- Las tareas admiten categorías globales que se pueden crear, renombrar, eliminar y usar como filtro; al crear una tarea se puede elegir directamente la categoría.
+- Se agregan el CRUD global de plantillas de tarea y un panel lateral derecho para gestionarlas; la tarea nueva puede cargar la descripción y los objetivos predefinidos, y el contenido actual se puede guardar como plantilla.
+- Una tarea nueva puede asociarse con varias tareas de origen y varios alcances de activos de empresas; el alcance de la empresa reconoce automáticamente, en un único campo de texto multilínea, dominios, URL, IP, CIDR, ICP y palabras clave de la empresa.
+- Los activos de prueba de la tarea se pueden agregar y eliminar en tiempo real, y registran su origen: manual, empresa, heredado o descubierto por el Agent; junto al título de la sesión del Worker se muestran los activos de prueba actuales y un resumen de su origen.
+- La página de hallazgos agrupa por tarea, con paginación independiente dentro de cada grupo, y permite escribir una descripción para una vulnerabilidad y crear una intención de profundización de alta prioridad.
+- Las conversaciones se pueden renombrar, fijar, desfijar y eliminar; la lista de tareas permite pausar y continuar por lotes las de la página actual.
+- Los detalles de tráfico y de ejecución de herramientas pasan a un panel lateral derecho; los mensajes HTTP completan `Host` y resaltan la línea de solicitud, el código de estado, los Header, el JSON y los cuerpos en lenguajes de marcado.
+- La columna de acciones de la lista de tareas agrega los botones «Detalles» y «Pausar/Continuar»; la tecla para enviar mensajes se puede configurar en el sistema (`Enter` / `Cmd+Enter`, etc.), y la sección de búsqueda web agrega el campo de proxy.
+- La etiqueta a la derecha del título de la sesión pasa a mostrar el nombre de la configuración de LLM, y el ID del modelo pasa al Tooltip de hover; las tareas pueden tener un nombre opcional, y la lista agrega la columna de nombre y su búsqueda (si está vacío, se usa la descripción).
+- La página de skills agrega la cantidad de usos, la fecha del último uso y las dependencias faltantes, para localizar los skills que no surten efecto o no están instalados.
 
-#### 修改的功能
+#### Cambios
 
-- 任务标题改为可聚焦详情链接；任务资产、企业资产、发现任务组和组内漏洞使用服务端真实分页、稳定排序与精确总数。
-- 新增企业改用右侧抽屉，范围录入统一为多行文本并提供实时识别、校验和类型预览。
-- 主 Agent 输入框支持自动增长、`Enter` 发送、`Shift+Enter` 换行，并避免中文输入法组合态误发送。
-- Agent 预览、任务报告和相关详情统一使用共享 Markdown 渲染；删除确认、长错误和移动端抽屉宽度统一修复。
-- 任务模板选择框以模板名称显示和搜索、以模板 ID 提交；恢复系统原始字体尺寸，应用版本统一显示为 `0.3.3`。
-- 任务总计和当前会话 Token 只高亮输入、缓存读取和输出数值；发送按钮使用更简洁的上箭头图标。
-- 任务总览的测试范围显示企业名称而非 ID。
+- El título de la tarea pasa a ser un enlace al detalle que puede recibir el foco; los activos de la tarea, los activos de la empresa, los grupos de tareas en hallazgos y las vulnerabilidades de cada grupo usan paginación real en el servidor, orden estable y totales exactos.
+- La creación de empresas pasa a un panel lateral derecho; el alcance se ingresa siempre como texto multilínea, con reconocimiento, validación y vista previa del tipo en tiempo real.
+- El campo de entrada del agente principal crece automáticamente, envía con `Enter`, agrega un salto de línea con `Shift+Enter` y evita envíos accidentales durante la composición del método de entrada chino.
+- La vista previa de Agents, los informes de tareas y los detalles relacionados usan el mismo renderizado Markdown compartido; se corrigen de manera uniforme la confirmación de eliminación, los errores largos y el ancho del panel lateral en el celular.
+- El selector de plantillas de tarea muestra y busca por nombre y envía el ID de la plantilla; se restaura el tamaño de fuente original del sistema y la versión de la aplicación se muestra de manera uniforme como `0.3.3`.
+- En los tokens totales de la tarea y de la sesión actual solo se resaltan los valores de entrada, lectura de caché y salida; el botón de enviar usa un icono de flecha hacia arriba más sencillo.
+- El alcance de prueba del resumen de la tarea muestra el nombre de la empresa en lugar del ID.
 
-#### 修复的问题
+#### Correcciones
 
-- 含点号的普通文本不再被误判为 ICP 备案号。
-- 修复变量目录中与全局运行时变量（如 `{{.Now}}`）撞名，导致 Agent 编辑器变量列表渲染出重复 key 的问题。
+- El texto común con puntos ya no se confunde con un número de registro ICP.
+- Corregido: los nombres del catálogo de variables que coincidían con variables globales de ejecución (como `{{.Now}}`) hacían que la lista de variables del editor de Agents se renderizara con key duplicadas.
 
-#### 删除的功能
+#### Funciones eliminadas
 
-- 删除任务卡片独立“进入”按钮，统一点击任务标题进入详情。
-- 删除仪表盘“新建任务”按钮、新增企业的 Logo URL 输入项，以及发现页顶部和任务分组中的漏洞数量 Badge。
-- 撤销全局字体增大 10% 的样式，并删除会话列表中的 Worker 选择框、模型图标和行级 Token 统计。
+- Eliminado el botón “Entrar” independiente de la tarjeta de tarea; ahora siempre se entra al detalle haciendo clic en el título.
+- Eliminados el botón “Nueva tarea” del panel de control, el campo Logo URL al crear una empresa y el Badge con la cantidad de vulnerabilidades en la parte superior de la página de hallazgos y en los grupos de tareas.
+- Se revierte el estilo que aumentaba un 10% la fuente global, y se eliminan de la lista de sesiones el selector de Workers, el icono del modelo y las estadísticas de tokens por fila.
 
 ### Agent
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 新任务可直接关联多个已有任务，实时只读继承直接来源任务的目标、事实、漏洞、已完成意图、资产范围和黑板上下文。
-- 黑板读取工具支持按需查询来源任务节点、事实、漏洞和执行轨迹；继承节点带来源标记且所有写工具拒绝修改。
-- 企业范围工具支持域名、URL、IP、CIDR、ICP 和企业关键词；关键词仅作为 Agent 范围提示，不参与资产自动归属。
-- 漏洞深入操作会在原任务创建带资产锚点和 `derived_from` 边的高优先级人工 Worker 意图。
-- 总览新增「目标管理」卡片，支持人工查看、新增、修改和删除目标；新增或修改会通知 Planner 并复活任务，删除硬删目标节点（级联删边与锚点）但不复活。
-- 主 Agent 默认获得 `steer_work` 工具，可对运行中的 Worker 实时注入纠偏指令而不打断、不丢失进展（仍校验意图归属本任务）。
+- Una tarea nueva puede asociarse directamente con varias tareas existentes y heredar en tiempo real, en modo de solo lectura, los objetivos, hechos, vulnerabilidades, intenciones completadas, alcance de activos y contexto de la pizarra de las tareas de origen directas.
+- Las herramientas de lectura de la pizarra permiten consultar a demanda los nodos, hechos, vulnerabilidades y trazas de ejecución de las tareas de origen; los nodos heredados llevan una marca de origen y todas las herramientas de escritura rechazan modificarlos.
+- Las herramientas de alcance de empresa admiten dominios, URL, IP, CIDR, ICP y palabras clave; las palabras clave solo orientan al Agent sobre el alcance y no intervienen en la asignación automática de activos.
+- La acción de profundizar en una vulnerabilidad crea en la tarea original una intención manual de Worker de alta prioridad, con activos anclados y una arista `derived_from`.
+- El resumen agrega la tarjeta «Gestión de objetivos», que permite ver, agregar, modificar y eliminar objetivos manualmente; agregar o modificar notifica al Planner y reactiva la tarea; eliminar borra físicamente el nodo del objetivo (con sus aristas y anclas en cascada), pero no la reactiva.
+- El agente principal recibe de forma predeterminada la herramienta `steer_work`, que permite inyectar en tiempo real instrucciones correctivas a un Worker en ejecución sin interrumpirlo ni perder su avance (se sigue validando que la intención pertenezca a la tarea).
 
-#### 修改的功能
+#### Cambios
 
-- 来源任务意图不进入新任务 frontier，新任务继续使用独立 exploration、执行队列、工作目录和对话历史。
-- 删除运行中的意图不再销毁数据：改为停到 `stopped`、要求填写删除原因、把原因作为事实挂到该意图并写入 payload，规划者按 `cancelled` 触发感知（保留意图内容与原因）。
-- 主 Agent 对话改为服务端活动流驱动，发送失败可恢复输入；打开会话时自动贴底并在详情懒加载后保持最后回复可见。
-- 任务暂停会终止当前 Main Agent、Planner 和 Worker 调用，但不阻止暂停期间用户主动发起新的主 Agent 编排会话。
-- 取消、关闭和流式中断统一保留真实终止原因、已生成内容、运行轮数、耗时、Token 与未返回工具调用。
+- Las intenciones de las tareas de origen no entran en la frontier de la tarea nueva, que sigue usando su propia exploration, cola de ejecución, directorio de trabajo e historial de conversación.
+- Eliminar una intención en ejecución ya no destruye los datos: ahora se detiene en `stopped`, se exige un motivo, que se adjunta a la intención como hecho y se escribe en el payload, y el planner se entera mediante el disparador `cancelled` (se conservan el contenido de la intención y el motivo).
+- La conversación con el agente principal pasa a basarse en el flujo de actividad del servidor, y si falla el envío se puede recuperar lo escrito; al abrir la sesión se desplaza automáticamente al final y mantiene visible la última respuesta después de cargar los detalles de forma diferida.
+- Pausar la tarea termina las llamadas actuales de Main Agent, Planner y Worker, pero no impide que durante la pausa el usuario inicie una nueva sesión de orquestación con el agente principal.
+- La cancelación, el cierre y la interrupción del stream conservan de manera uniforme el motivo real de terminación, el contenido ya generado, las rondas ejecutadas, la duración, los tokens y las llamadas a herramientas sin respuesta.
 
-#### 删除的功能
+#### Funciones eliminadas
 
-- 删除主 Agent 客户端乐观消息回显，避免暂停、失败或并发活动下出现重复消息和跨会话串流。
+- Eliminado el eco optimista de mensajes del cliente del agente principal, para evitar mensajes duplicados y mezcla de streams entre sesiones al pausar, al fallar o con actividad concurrente.
 
-### 约束
+### Restricciones
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 目标拆解阶段先抽取操作约束（allow/deny）再拆目标，主 Agent 运行时可补充；约束按最高优先级注入 Planner 与 Worker 系统提示，去偏后多样性与拓面探索显式服从约束。
-- 总览新增「约束管理」卡片与增删改接口；约束注入范围可按 Planner / Worker 分别开关（默认都开，每轮读取、即时生效）。新表 `task_constraints` 使用 `CREATE TABLE IF NOT EXISTS`，旧库自动补建。
+- El desglose de objetivos primero extrae las restricciones de operación (allow/deny) y después desglosa los objetivos; el agente principal puede agregar otras durante la ejecución. Las restricciones se inyectan con la máxima prioridad en los prompts del sistema de Planner y Worker, y la diversidad tras corregir sesgos y la exploración de nuevas superficies se someten explícitamente a ellas.
+- El resumen agrega la tarjeta «Gestión de restricciones» y las API para agregar, eliminar, modificar y consultar; la inyección se puede activar por separado para Planner / Worker (ambas activadas de forma predeterminada; se lee en cada ronda y se aplica de inmediato). La tabla nueva `task_constraints` usa `CREATE TABLE IF NOT EXISTS` y se crea automáticamente en las bases antiguas.
 
-### 拦截
+### Intercepción
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 命令拦截在正则/字符串规则之外新增模型兜底审批：一条规则都未命中时由模型做 `ALLOW`/`ASK`/`DENY` 语义判定，失败回退动作与审批超时动作可配置；拦截页拆分「拦截规则 / 模型配置」两个 Tab，模型判定结果标注 `[模型]` 前缀与理由。
+- La intercepción de comandos agrega, además de las reglas de expresión regular/cadena, la aprobación de respaldo con modelo: cuando no coincide ninguna regla, el modelo decide semánticamente entre `ALLOW`/`ASK`/`DENY`; se pueden configurar la acción de respaldo ante fallos y la acción al vencer el tiempo de aprobación. La página de intercepción se divide en dos pestañas, «Reglas de intercepción / Configuración del modelo», y las decisiones del modelo llevan el prefijo `[模型]` («[Modelo]») y el motivo.
 
-#### 修复的问题
+#### Correcciones
 
-- 加固裁判输出解析，避免正确的 `DENY` 判定被误当作放行。
+- Reforzado el análisis de la salida del juez, para evitar que una decisión `DENY` correcta se tome por una aprobación.
 
-### 流量
+### Tráfico
 
-#### 修改的功能
+#### Cambios
 
-- 流量录制改为整条 exchange 落 SQLite（大正文溢出到按 hash 去重的 blob 桶），文本正文建 trigram 全文索引，支持任意子串与中文搜索；删除退化为单条 SQL 事务，从数小时降到毫秒级且期间不再停摆录制。新增大 body 流式下载与 `traffic_search` 全文参数；旧文件树数据免迁移，仍可读、可搜、可删。
+- La grabación de tráfico guarda cada exchange completo en SQLite (los cuerpos grandes pasan a contenedores de blobs sin duplicados por hash) y crea un índice de texto completo trigram para los cuerpos de texto, con búsqueda de cualquier subcadena y en chino; la eliminación se reduce a una sola transacción SQL, baja de varias horas a milisegundos y ya no detiene la grabación mientras tanto. Se agregan la descarga en streaming de body grandes y el parámetro de texto completo de `traffic_search`; los datos del árbol de archivos antiguo no requieren migración y se pueden seguir leyendo, buscando y eliminando.
 
-### 任务与资产
+### Tareas y activos
 
-#### 新增的功能
+#### Funciones nuevas
 
-- 创建任务新增「资产覆盖度功能」开关（默认开）：关闭后不计算与展示覆盖度、态势图只显示资产、不自动累积 `task_scope`，相关工具从 Planner / 主 Agent 剔除；企业关联不受此开关影响。
-- `insert_assets` 每条资产新增 `related` 标记（默认 `true`）：仅在开启覆盖度时生效，`false` 只入共享资产库、不计入本任务覆盖度（如顺带发现的旁站或无关资产）。
-- 企业范围和任务测试资产统一支持域名、URL、IP、CIDR、ICP 与关键词文本识别；域名/IP 可创建或复用全局资产，CIDR/ICP/关键词保留为任务范围上下文。
+- La creación de tareas agrega el interruptor «Cobertura de activos» (activado de forma predeterminada): al desactivarlo no se calcula ni se muestra la cobertura, el grafo del panorama solo muestra activos, no se acumula automáticamente `task_scope` y las herramientas relacionadas se quitan del Planner / agente principal; la asociación con empresas no depende de este interruptor.
+- Cada activo de `insert_assets` agrega la marca `related` (`true` de forma predeterminada): solo se aplica con la cobertura activada; con `false`, el activo entra únicamente en la base compartida y no cuenta para la cobertura de la tarea (por ejemplo, sitios vecinos o activos no relacionados descubiertos de paso).
+- El alcance de las empresas y los activos de prueba de las tareas admiten de manera uniforme el reconocimiento en texto de dominios, URL, IP, CIDR, ICP y palabras clave; los dominios/IP pueden crear o reutilizar activos globales, y CIDR/ICP/palabras clave se conservan como contexto del alcance de la tarea.
 
-### 构建
+### Compilación
 
-- `build.sh --release` 支持一次构建 Linux amd64/arm64、macOS amd64/arm64 和 Windows amd64，并生成带 `skills/`、配置示例和 README 的 zip 发布包。
-- 使用 Go linker 去除调试信息并生成 zip 发布包；UPX 改为显式可选，避免其自解压 ELF 在部分 Linux 环境启动时发生段错误。
-- Release Workflow 对 Linux amd64 二进制执行启动冒烟测试，并随发布包提供 `SHA256SUMS`。
+- `build.sh --release` permite compilar de una vez para Linux amd64/arm64, macOS amd64/arm64 y Windows amd64, y genera paquetes zip con `skills/`, el ejemplo de configuración y el README.
+- Usa el linker de Go para quitar la información de depuración y genera paquetes zip; UPX pasa a ser opcional y explícito, para evitar el fallo de segmentación que su ELF autoextraíble produce al iniciar en algunos entornos Linux.
+- El Release Workflow ejecuta una prueba de humo de inicio sobre el binario Linux amd64 y publica `SHA256SUMS` junto con los paquetes.
 
-### 贡献者
+### Colaboradores
 
 - [@neouks](https://github.com/neouks)
 
@@ -820,39 +820,39 @@
 
 ### Added
 
-- 新建任务支持关联多个已有任务，实时、只读继承直接来源任务的事实、漏洞、已完成意图、资产范围和黑板上下文；新任务仍使用独立的执行队列、工作目录和会话历史。
-- 任务支持有序 LLM 配置链。明确识别到供应商额度不足时自动切换到下一配置，并持久化当前配置、耗尽状态和结构化审计活动。
-- 运行中和暂停任务支持编辑 LLM 配置链、调整顺序及手动切换当前配置；自动切换、手动切换和全链耗尽会在任务详情页提示。
-- 运行中的 Worker 支持暂停、恢复和取消。暂停保留黑板数据，取消会在 Worker 停止写入后事务性清理该意图及其直接产出的事实、漏洞和执行记录。
-- 删除任务可选择同时清理关联资产、流量、漏洞和任务落地文件，并增加删除屏障、并发保护和可审计的删除统计。
-- 增加可选的任务并发上限；达到上限的新任务按 FIFO 排队，并在运行槽位释放后自动启动。
-- 增加任务资产分页、公司资产分页、任务分类统计及分页意图 Mock 契约。
-- 增加 `build.sh` 单二进制构建脚本，支持静态前端导出、资源嵌入、跨平台目标和构建版本注入。
+- Una tarea nueva puede asociarse con varias tareas existentes y heredar en tiempo real, en modo de solo lectura, los hechos, vulnerabilidades, intenciones completadas, alcance de activos y contexto de la pizarra de las tareas de origen directas; la tarea nueva sigue usando su propia cola de ejecución, directorio de trabajo e historial de sesiones.
+- Las tareas admiten una cadena ordenada de configuraciones de LLM. Cuando se reconoce claramente que la cuota del proveedor es insuficiente, se cambia automáticamente a la siguiente y se guardan de forma persistente la configuración actual, el estado de agotamiento y una actividad de auditoría estructurada.
+- En tareas en ejecución y en pausa se puede editar la cadena de configuraciones de LLM, ajustar el orden y cambiar manualmente la configuración actual; el cambio automático, el cambio manual y el agotamiento de toda la cadena se avisan en el detalle de la tarea.
+- Los Workers en ejecución admiten pausa, reanudación y cancelación. La pausa conserva los datos de la pizarra; la cancelación, una vez que el Worker deja de escribir, limpia en una transacción la intención y los hechos, vulnerabilidades y registros de ejecución que produjo directamente.
+- Al eliminar una tarea se puede optar por limpiar también los activos, el tráfico, las vulnerabilidades y los archivos guardados en disco asociados; se agregan una barrera de eliminación, protección de concurrencia y estadísticas de eliminación auditables.
+- Se agrega un límite opcional de concurrencia de tareas; al alcanzarlo, las tareas nuevas se ponen en cola FIFO y se inician automáticamente cuando se libera un espacio de ejecución.
+- Se agregan la paginación de activos de la tarea, la paginación de activos de la empresa, las estadísticas por categoría de tarea y el contrato Mock de intenciones paginadas.
+- Se agrega el script `build.sh` para compilar un binario único, con exportación estática del frontend, recursos incrustados, destinos multiplataforma e inyección de la versión de compilación.
 
 ### Changed
 
-- 任务级显式 LLM 配置链与现有全局 LLM Pool 并存；显式链继续采用严格的额度故障转移语义，无显式链时沿用 Agent 绑定和全局配置规则。
-- 主 Agent 输入框支持自动增长的多行输入，`Enter` 发送、`Shift+Enter` 换行，并避免中文输入法组合态误发送。
-- Planner、Worker 和主 Agent 共享任务级 LLM runtime；任务链使用候选模型中最小上下文窗口作为安全压缩阈值。
-- 任务详情页按真实 LLM 调用状态展示运行、空闲和暂停状态；来源任务的事实、漏洞、意图、资产引用和图谱节点统一标记来源并保持只读。
-- Agent 预览、任务报告和相关详情视图统一使用共享 Markdown 渲染组件。
-- LLM 模型配置采用卡片和抽屉交互，模型列表在抽屉内支持独立滚动。
-- 任务暂停不再拦截主 Agent 对话：主 Agent 编排会话独立于任务暂停，暂停中仍可继续发送新消息（暂停只终止当前进行中的那一轮）。
-- Worker 单次 run 的墙钟默认时长由 600 秒调整为 1200 秒。
+- La cadena explícita de configuraciones de LLM por tarea coexiste con el LLM Pool global; la cadena explícita mantiene la semántica estricta de conmutación por error por cuota y, si no existe, se aplican las reglas de vínculo del Agent y de configuración global.
+- El campo de entrada del agente principal admite varias líneas y crece automáticamente, envía con `Enter`, agrega un salto de línea con `Shift+Enter` y evita envíos accidentales durante la composición del método de entrada chino.
+- Planner, Worker y el agente principal comparten el runtime de LLM de la tarea; la cadena de la tarea usa como umbral seguro de compactación la ventana de contexto más pequeña de los modelos candidatos.
+- El detalle de la tarea muestra los estados en ejecución, inactivo y en pausa según el estado real de las llamadas al LLM; los hechos, vulnerabilidades, intenciones, referencias a activos y nodos del grafo de las tareas de origen llevan una marca de origen uniforme y son de solo lectura.
+- La vista previa de Agents, los informes de tareas y las vistas de detalle relacionadas usan el mismo componente compartido de renderizado Markdown.
+- La configuración de modelos de LLM adopta tarjetas y panel lateral, y la lista de modelos tiene desplazamiento propio dentro del panel.
+- La pausa de la tarea ya no bloquea la conversación con el agente principal: su sesión de orquestación es independiente de la pausa y se pueden seguir enviando mensajes nuevos (la pausa solo termina la ronda en curso).
+- La duración de reloj predeterminada de una ejecución del Worker pasa de 600 a 1200 segundos.
 
 ### Fixed
 
-- 移除主 Agent 控制台的乐观回显，改为纯服务端数据渲染，修复暂停或发送失败等场景下消息错乱、串入其他会话内容的问题。
-- 打开主 Agent 会话默认滚动到底并完整显示最后一条回复：最后一条回复的完整内容懒加载展开后自动贴底，不再被顶出屏幕。
-- 修复暂停任务后主 Agent 会话仍继续运行，以及编排 Agent 暂停任务时未同步停止主 Agent 的问题。
-- 修复任务完成、Planner、Worker 或主 Agent 实际运行时，任务状态徽标与操作按钮状态不同步的问题。
-- 修复 Worker 取消、任务删除和并发写入之间可能产生迟到黑板写入或残留文件的问题。
-- 修复 Markdown 预览失效、删除确认长文本溢出、移动端宽度和部分任务详情按钮未对齐的问题。
-- 为所有 Agent 取消路径增加具名终止原因，活动详情可显示取消方、终态、运行轮数、耗时、Token 使用量和未返回的工具调用。
-- 修复后端关闭时父 context 可能抢先覆盖具名 `shutdown` 原因的竞态，以及中文活动摘要按字节截断导致乱码的问题。
-- 修复带部分流式输出的取消事件丢失真实终止原因的问题，同时保留取消前已生成的内容。
+- Se quita el eco optimista de la consola del agente principal, que pasa a renderizar solo datos del servidor; corrige el desorden de mensajes y la aparición de contenido de otras sesiones al pausar, al fallar el envío y en otras situaciones.
+- Al abrir la sesión del agente principal, se desplaza de forma predeterminada hasta el final y muestra completa la última respuesta: cuando su contenido completo se despliega por carga diferida, vuelve a ajustarse al final y ya no queda fuera de la pantalla.
+- Corregido: la sesión del agente principal seguía ejecutándose después de pausar la tarea, y tampoco se detenía cuando el Agent de orquestación pausaba la tarea.
+- Corregido: la etiqueta de estado de la tarea y el estado de los botones de acción no se sincronizaban cuando la tarea terminaba o cuando Planner, Worker o el agente principal estaban realmente en ejecución.
+- Corregido: entre la cancelación de un Worker, la eliminación de una tarea y las escrituras concurrentes podían producirse escrituras tardías en la pizarra o quedar archivos residuales.
+- Corregidos la vista previa de Markdown que no funcionaba, el desbordamiento de textos largos en la confirmación de eliminación, el ancho en el celular y la desalineación de algunos botones del detalle de la tarea.
+- Todas las rutas de cancelación de Agents agregan un motivo de terminación con nombre; el detalle de la actividad puede mostrar quién canceló, el estado final, las rondas ejecutadas, la duración, el uso de tokens y las llamadas a herramientas sin respuesta.
+- Corregidas la condición de carrera por la que, al cerrar el backend, el context padre podía adelantarse y sobrescribir el motivo con nombre `shutdown`, y la aparición de caracteres ilegibles en los resúmenes de actividad en chino por truncarlos por bytes.
+- Corregido: los eventos de cancelación con salida parcial por streaming perdían el motivo real de terminación; además, se conserva el contenido generado antes de cancelar.
 
-### 贡献者
+### Colaboradores
 
 - [@Autumn-27](https://github.com/Autumn-27)
 - [@neouks](https://github.com/neouks)

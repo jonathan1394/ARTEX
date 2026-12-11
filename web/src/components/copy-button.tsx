@@ -9,9 +9,9 @@ import { Button } from "@/components/ui/button";
 import { cn, copyText } from "@/lib/utils";
 
 type CopyButtonProps = {
-  // 要复制的文本;为空则按钮禁用。
+  // Texto que se copia; si está vacío, el botón queda deshabilitado.
   text: string | null | undefined;
-  // 复制成功后的 toast 文案,默认「已复制」。
+  // Texto del toast al copiar con éxito; por defecto «Copiado».
   successMessage?: string;
   label?: React.ReactNode;
   size?: React.ComponentProps<typeof Button>["size"];
@@ -19,12 +19,12 @@ type CopyButtonProps = {
   className?: string;
 };
 
-// CopyButton 统一的「复制到剪贴板」按钮:内置成功/失败反馈,并在 HTTP 非安全上下文
-// 下自动降级(见 copyText)。
+// CopyButton es el botón unificado de «copiar al portapapeles»: incluye aviso de éxito/fallo y,
+// en contextos HTTP no seguros, recurre automáticamente a un método de respaldo (ver copyText).
 export function CopyButton({
   text,
-  successMessage = "Copied",
-  label = "Copy",
+  successMessage = "Copiado",
+  label = "Copiar",
   size = "sm",
   variant = "outline",
   className,
@@ -47,19 +47,12 @@ export function CopyButton({
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 1500);
     } else {
-      toast.error("Copy failed; please select the text manually");
+      toast.error("No se pudo copiar; selecciona el texto manualmente");
     }
   }
 
   return (
-    <Button
-      type="button"
-      size={size}
-      variant={variant}
-      className={cn(className)}
-      disabled={!text}
-      onClick={handleCopy}
-    >
+    <Button type="button" size={size} variant={variant} className={cn(className)} disabled={!text} onClick={handleCopy}>
       {copied ? <CheckIcon /> : <CopyIcon />}
       {label}
     </Button>

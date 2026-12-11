@@ -16,12 +16,12 @@ import (
 	"github.com/Autumn-27/norma/transcript"
 )
 
-// ChatAgent is the generic, task-independent conversational runner behind the chat
-// page. It generalizes MainAgent.Chat: any agent (built-in OR a custom one, by
-// key) can be chatted with, multi-turn history resumed from the transcript. It is
-// a PURE ASSISTANT — base tools are the SDK DefaultTools (Bash/Read/Write/Edit/
-// LS/Glob/Grep) plus whatever skills/MCP the key is made visible; NO pentest
-// graph/task context is injected (that stays exclusive to MainAgent).
+// ChatAgent es el ejecutor conversacional genérico, independiente de las tareas, que está detrás de
+// la página de chat. Generaliza MainAgent.Chat: se puede chatear con cualquier agente (integrado O
+// personalizado, por key), con el historial de varios turnos reanudado desde la transcripción. Es un
+// ASISTENTE PURO: las herramientas base son las DefaultTools del SDK (Bash/Read/Write/Edit/
+// LS/Glob/Grep) más los skills/MCP visibles para esa key; NO se inyecta contexto del grafo ni de la
+// tarea de pentest (eso sigue siendo exclusivo de MainAgent).
 type ChatAgent struct {
 	prov           llm.Provider
 	model          string
@@ -31,29 +31,30 @@ type ChatAgent struct {
 	proxyAddr      string
 	proxyCACert    string
 	webSearch      WebSearchOpts
-	guard          *guard.Guard // optional; nil disables intercept hooks for chat
-	nonStreamingFn func() bool  // resolver: use non-streaming (Complete) path? (nil = streaming)
-	noaEnabledFn   func() bool  // resolver: use experimental noa compaction? (nil = off)
-	maxTokensFn    func() int   // resolver: per-reply output cap (nil/0 = send no cap)
+	guard          *guard.Guard // opcional; nil desactiva los hooks de intercepción para el chat
+	nonStreamingFn func() bool  // resolver: ¿usar la ruta sin streaming (Complete)? (nil = streaming)
+	noaEnabledFn   func() bool  // resolver: ¿usar la compactación experimental noa? (nil = desactivada)
+	maxTokensFn    func() int   // resolver: límite de salida por respuesta (nil/0 = no enviar límite)
 }
 
 func NewChatAgent(prov llm.Provider, model, workDir string, tx *transcript.Store, window int) *ChatAgent {
 	return &ChatAgent{prov: prov, model: model, workDir: workDir, tx: tx, window: window}
 }
 
-// SetNonStreaming wires a resolver deciding whether chat runs use the
-// non-streaming model path (true = non-streaming). nil/unset = streaming.
+// SetNonStreaming conecta un resolver que decide si las ejecuciones de chat usan la ruta del modelo
+// sin streaming (true = sin streaming). nil/sin definir = streaming.
 func (c *ChatAgent) SetNonStreaming(fn func() bool) { c.nonStreamingFn = fn }
 
 func (c *ChatAgent) nonStreaming() bool { return c.nonStreamingFn != nil && c.nonStreamingFn() }
 
-// SetNoaEnabled wires a resolver deciding whether chat runs use the experimental
-// noa context-compression mechanism. nil/unset = off (built-in compaction). Read
-// per run so the settings toggle takes effect without rebuilding the agent.
+// SetNoaEnabled conecta un resolver que decide si las ejecuciones de chat usan el mecanismo
+// experimental de compresión de contexto noa. nil/sin definir = desactivado (compactación integrada).
+// Se lee en cada ejecución para que el interruptor de los ajustes tenga efecto sin reconstruir el
+// agente.
 func (c *ChatAgent) SetNoaEnabled(fn func() bool) { c.noaEnabledFn = fn }
 
-// SetMaxTokens wires a resolver for the per-reply output cap. nil/unset or 0 =
-// send no cap and let the endpoint decide. Read per run, like nonStreaming.
+// SetMaxTokens conecta un resolver para el límite de salida por respuesta. nil/sin definir o 0 = no
+// enviar límite y dejar que decida el endpoint. Se lee en cada ejecución, igual que nonStreaming.
 func (c *ChatAgent) SetMaxTokens(fn func() int) { c.maxTokensFn = fn }
 
 func (c *ChatAgent) maxTokens() int {
@@ -63,61 +64,62 @@ func (c *ChatAgent) maxTokens() int {
 	return c.maxTokensFn()
 }
 
-// SetProxy points the chat agent's WebFetch/Bash at the recording proxy plus the
-// CA cert it trusts (empty addr = direct). Kept for parity with the other agents.
+// SetProxy dirige WebFetch/Bash del agente de chat al proxy de registro, junto con el certificado CA
+// en el que confía (addr vacío = directo). Se mantiene por paridad con los demás agentes.
 func (c *ChatAgent) SetProxy(addr, caCert string) { c.proxyAddr, c.proxyCACert = addr, caCert }
 
-// SetWebSearch selects the web_search backend for the chat agent (off by default).
+// SetWebSearch selecciona el backend de web_search para el agente de chat (desactivado de forma
+// predeterminada).
 func (c *ChatAgent) SetWebSearch(o WebSearchOpts) { c.webSearch = o }
 
-// SetGuard attaches a guard (with user-configured intercept rules) to this chat
-// agent. Must be called before Chat; safe to call multiple times.
+// SetGuard adjunta un guard (con las reglas de intercepción configuradas por el usuario) a este
+// agente de chat. Se debe llamar antes de Chat; es seguro llamarla varias veces.
 func (c *ChatAgent) SetGuard(g *guard.Guard) { c.guard = g }
 
-// chatWorkDirSpec returns a working-directory notice appended to every chat
-// agent's system prompt. Mirrors artifactSpec but without pentest-specific
-// wording ("payload", "抓响应体") that would be odd in a general assistant.
+// chatWorkDirSpec devuelve un aviso sobre el directorio de trabajo que se agrega al system prompt de
+// todos los agentes de chat. Es equivalente a artifactSpec, pero sin la redacción propia del pentest
+// ("payload", «capturar el cuerpo de la respuesta»), que resultaría extraña en un asistente general.
 func chatWorkDirSpec(workDir string) string {
-	return "\n\n**文件输出规约**：需要写文件时，一律写到工作目录 " + workDir + "（这是默认 CWD，相对路径即落在这里，也可用该绝对路径）——不要写 /tmp 或其他绝对路径。"
+	return "\n\n**Norma para los archivos generados**: cuando necesites escribir archivos, hazlo siempre en el directorio de trabajo " + workDir + " (es el CWD predeterminado: las rutas relativas caen aquí y también puedes usar esta ruta absoluta); no escribas en /tmp ni en otras rutas absolutas."
 }
 
-// chatSystem renders the DB-managed prompt body for agentKey. Custom agents have
-// no per-key in-code default, so DefaultAssistantPrompt is the render fallback.
+// chatSystem renderiza el cuerpo del prompt gestionado en la BD para agentKey. Los agentes
+// personalizados no tienen un valor predeterminado por key en el código, así que
+// DefaultAssistantPrompt es el respaldo del renderizado.
 func chatSystem(agentKey, dataDir, workDir string) string {
 	return renderSystem(agentKey, DefaultAssistantPrompt, chatVars{DataDir: dataDir, Now: nowStr()}) + chatWorkDirSpec(workDir)
 }
 
-// chatVars carries the runtime variables a custom agent's prompt may reference.
-// DataDir (server data root) + Now (server wall-clock, refreshed each turn) are the
-// universal ones; any other {{.X}} fails to render and falls back to
+// chatVars lleva las variables de ejecución a las que puede hacer referencia el prompt de un agente
+// personalizado. DataDir (raíz de datos del servidor) + Now (hora del servidor, actualizada en cada
+// turno) son las universales; cualquier otro {{.X}} falla al renderizar y se recurre a
 // DefaultAssistantPrompt.
 type chatVars struct{ DataDir, Now string }
 
-// Chat runs ONE turn of a conversation with the agent identified by agentKey,
-// resuming prior history keyed by sessionID. maxTurns is the per-turn agent step
-// budget (0 = unlimited). maxDuration is the wall-clock run budget per turn
-// (0 = unlimited); the timer resets each time Chat is called, so a new user
-// message always starts a fresh countdown. webSearch gates network search for
-// THIS agent (the global backend/key still come from the chat agent's config,
-// but each agent decides on/off). emit receives each execution step (thinking /
-// tool_use / tool_result / text / result), tagged with the agent key as the
-// worker lane.
+// Chat ejecuta UN turno de una conversación con el agente identificado por agentKey, reanudando el
+// historial previo asociado a sessionID. maxTurns es el presupuesto de pasos del agente por turno
+// (0 = sin límite). maxDuration es el presupuesto de tiempo real de ejecución por turno (0 = sin
+// límite); el temporizador se reinicia cada vez que se llama a Chat, así que un mensaje nuevo del
+// usuario siempre inicia una cuenta regresiva nueva. webSearch controla la búsqueda en la red para
+// ESTE agente (el backend y la key globales siguen viniendo de la configuración del agente de chat,
+// pero cada agente decide si está activada). emit recibe cada paso de la ejecución (thinking /
+// tool_use / tool_result / text / result), etiquetado con la key del agente como carril de worker.
 func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message string, maxTurns int, maxDuration time.Duration, webSearch bool, emit func(db.Activity)) (string, error) {
-	// gate the global web-search opts by this agent's own flag.
+	// condiciona las opciones globales de búsqueda web al indicador propio de este agente.
 	ws := c.webSearch
 	if !webSearch {
 		ws.Enabled = false
 	}
 
-	// Per-session working directory: <workDir>/sessions/<sessionID>/
-	// Isolates file writes across conversations, mirroring how workers use i<intentID>/.
+	// Directorio de trabajo por sesión: <workDir>/sessions/<sessionID>/
+	// Aísla las escrituras de archivos entre conversaciones, igual que los workers usan i<intentID>/.
 	sessionWorkDir := filepath.Join(c.workDir, "sessions", sessionID)
 	_ = os.MkdirAll(sessionWorkDir, 0o755)
 	ctx = intercept.WithReviewWorkingDirectory(ctx, sessionWorkDir)
 
-	// Pure assistant: DefaultTools as the base; AugmentTools layers in the key's
-	// visible skills/MCP and lets the DB tools table filter/override. DefaultTools
-	// have no tools-table rows, so they always pass through.
+	// Asistente puro: DefaultTools como base; AugmentTools agrega los skills/MCP visibles para la key y
+	// permite que la tabla tools de la BD filtre o reemplace. Las DefaultTools no tienen filas en la
+	// tabla tools, así que siempre pasan.
 	base := actool.DefaultTools()
 	ctx = WithRunInfo(ctx, RunInfo{SessionID: sessionID})
 	tools, def, cleanup := AugmentTools(ctx, agentKey, base)
@@ -132,11 +134,12 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 		DeferredTools:   def.Deferred,
 		UnlockSet:       def.Unlock,
 		PermissionMode:  permission.ModeBypass,
-		EnableWebFetch:  true, // 走记录代理留痕；载入代理 CA 验证 MITM 重签的 HTTPS 证书
+		EnableWebFetch:  true, // pasa por el proxy de registro para dejar rastro; carga la CA del proxy para verificar los certificados HTTPS refirmados por el MITM
 		WebFetchProxy:   c.proxyAddr,
 		WebFetchCACert:  c.proxyCACert,
-		// 联网搜索(可选)。ddgs 无需 key；brave-free 需 BraveKey；tavily 需 TavilyKey。
-		// WebSearchProxy 是独立出口代理(http/https/socks5)，与记录流量的 MITM 代理无关；空则直连。
+		// Búsqueda en internet (opcional). ddgs no necesita key; brave-free necesita BraveKey; tavily
+		// necesita TavilyKey. WebSearchProxy es un proxy de salida independiente (http/https/socks5), sin
+		// relación con el proxy MITM que registra el tráfico; si está vacío, la conexión es directa.
 		EnableWebSearch:       ws.Enabled,
 		WebSearchBackend:      ws.Backend,
 		BraveSearchAPIKey:     ws.BraveKey,
@@ -145,40 +148,43 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 		DeepSeekSearchAPIKey:  ws.DeepSeekAPIKey,
 		DeepSeekSearchModel:   ws.DeepSeekModel,
 		WebSearchProxy:        ws.Proxy,
-		BashEnv:               proxyEnv(c.proxyAddr, c.proxyCACert), // Bash 子命令默认走代理+信任 CA
+		BashEnv:               proxyEnv(c.proxyAddr, c.proxyCACert), // los subcomandos de Bash usan el proxy + confían en la CA de forma predeterminada
 		WorkingDir:            sessionWorkDir,
 		MaxTurns:              maxTurns,
 		MaxDuration:           maxDuration,
 		Compaction:            compactionConfig(c.window),
 		Todos:                 actool.NewTodoStore(),
-		// large tool output spills to cmd-output/ under the session dir.
-		// 截断上限用 SDK 默认(tool.Capture 的 30000 字符)。
+		// La salida grande de las herramientas se vuelca a cmd-output/ dentro del directorio de la sesión.
+		// El límite de truncamiento es el predeterminado del SDK (30000 caracteres de tool.Capture).
 		ToolOutputDir: filepath.Join(sessionWorkDir, "cmd-output"),
-		// 命中预算(步数)→ SDK 跑收尾:输出一句总结。Prompt 与收尾轮数按本 agent key 后台可编辑
-		// (自定义 agent 各自一份;留空/0 用通用默认:10 轮)。
+		// Al agotar el presupuesto (pasos) → el SDK ejecuta el cierre: produce un resumen de una frase. El
+		// prompt y el número de rondas de cierre se pueden editar en la administración según la key de este
+		// agente (cada agente personalizado tiene los suyos; vacío/0 usa el valor general predeterminado: 10
+		// rondas).
 		Settlement:   wrapupSettlement(agentKey, nil),
-		NonStreaming: c.nonStreaming(), // 该 profile 选非流式时走 Provider.Complete
-		MaxTokens:    c.maxTokens(),    // 0 = 不发上限,由服务端默认值决定
+		NonStreaming: c.nonStreaming(), // si este profile elige sin streaming, se usa Provider.Complete
+		MaxTokens:    c.maxTokens(),    // 0 = no enviar límite; decide el valor predeterminado del servidor
 	}
 	if c.guard != nil {
 		opts.Hooks = c.guard.Hooks()
 	}
-	if c.tx != nil { // persist raw human↔AI conversation; one accumulating file per thread
+	if c.tx != nil { // guarda la conversación humano↔IA sin procesar; un archivo acumulativo por hilo
 		opts.Transcript = c.tx
 		opts.SessionID = sessionID
 	}
-	// 实验功能:开启后由 noa 接管上下文压缩(归档集中在 <workDir>/noa/<SessionID> 下,持久)。
+	// Función experimental: al activarla, noa se encarga de la compresión del contexto (los archivos se
+	// concentran en <workDir>/noa/<SessionID>, de forma persistente).
 	enableNoa(&opts, c.noaEnabledFn, c.workDir, "chat-"+sessionID, noaWarn("chat-"+sessionID))
 	ctx = attachSideCapture(ctx, &opts)
 	s := agentcore.NewSession(opts)
 	defer s.Close()
-	// reload prior conversation so the agent has context across turns (each Chat is
-	// a fresh session). First turn: no file yet → Resume loads nothing and proceeds.
+	// Recarga la conversación previa para que el agente tenga contexto entre turnos (cada Chat es una
+	// sesión nueva). Primer turno: aún no hay archivo → Resume no carga nada y continúa.
 	if c.tx != nil {
 		_ = s.Resume(sessionID)
 	}
-	// re-unlock skill-gated MCPs from prior Skill() calls in the reloaded history so
-	// revealed tools stay callable across the fresh session.
+	// Vuelve a desbloquear los MCP condicionados a un skill a partir de las llamadas previas a Skill()
+	// del historial recargado, para que las herramientas reveladas sigan disponibles en la sesión nueva.
 	seedUnlockFromHistory(s.Messages(), def.UnlockSkill)
 	text, _, err := captureRunSession(ctx, s, message, func(r db.Activity) {
 		if emit != nil {

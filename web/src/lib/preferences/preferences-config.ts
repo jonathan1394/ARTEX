@@ -1,14 +1,14 @@
 /**
- * How each preference should be saved.
+ * Cómo debe guardarse cada preferencia.
  *
- * "client-cookie"  → write cookie on the browser only.
- * "server-cookie"  → write cookie through a Server Action.
- * "localStorage"   → save only on the client (non-layout stuff).
- * "none"           → no saving, resets on reload.
+ * "client-cookie"  → escribe la cookie solo en el navegador.
+ * "server-cookie"  → escribe la cookie mediante una Server Action.
+ * "localStorage"   → guarda solo en el cliente (lo que no es de layout).
+ * "none"           → no guarda; se reinicia al recargar.
  *
- * Layout-critical prefs (sidebar_variant / sidebar_collapsible)
- * must stay consistent during SSR → so they can’t use localStorage.
- * Others are flexible and can use any persistence.
+ * Las preferencias críticas del layout (sidebar_variant / sidebar_collapsible)
+ * deben mantenerse coherentes durante el SSR → por eso no pueden usar localStorage.
+ * Las demás son flexibles y pueden usar cualquier persistencia.
  */
 
 import type { FontKey } from "@/lib/fonts/registry";
@@ -19,7 +19,7 @@ import type { ThemeMode, ThemePreset } from "./theme";
 export type PreferencePersistence = "none" | "client-cookie" | "server-cookie" | "localStorage";
 
 /**
- * All available preference keys and their value types.
+ * Todas las claves de preferencia disponibles y sus tipos de valor.
  */
 export type PreferenceValueMap = {
   theme_mode: ThemeMode;
@@ -34,27 +34,27 @@ export type PreferenceValueMap = {
 export type PreferenceKey = keyof PreferenceValueMap;
 
 /**
- * Layout-critical keys → these affect SSR UI (sidebar shape)
- * so they must be accessible on the server.
+ * Claves críticas del layout → afectan la interfaz en SSR (forma de la barra lateral),
+ * así que deben ser accesibles en el servidor.
  */
 export const LAYOUT_CRITICAL_KEYS = ["sidebar_variant", "sidebar_collapsible"] as const;
 export type LayoutCriticalKey = (typeof LAYOUT_CRITICAL_KEYS)[number];
 
 /**
- * Everything else is non-critical and can be read from the client.
+ * Todo lo demás no es crítico y se puede leer desde el cliente.
  */
 export type NonCriticalKey = Exclude<PreferenceKey, LayoutCriticalKey>;
 
 /**
- * Layout-critical cannot use "localStorage" because SSR needs the value.
- * So remove it from allowed persistence types for those keys.
+ * Las críticas del layout no pueden usar "localStorage" porque el SSR necesita el valor.
+ * Por eso se quita de los tipos de persistencia permitidos para esas claves.
  */
 type LayoutCriticalPersistence = Exclude<PreferencePersistence, "localStorage">;
 
 /**
- * Final config:
- * - layout-critical keys → restricted persistence
- * - non-critical keys → can use any persistence
+ * Configuración final:
+ * - claves críticas del layout → persistencia restringida
+ * - claves no críticas → pueden usar cualquier persistencia
  */
 type PreferencePersistenceConfig = {
   [K in LayoutCriticalKey]: LayoutCriticalPersistence;
@@ -63,7 +63,7 @@ type PreferencePersistenceConfig = {
 };
 
 /**
- * Default preference values on first load.
+ * Valores predeterminados de las preferencias en la primera carga.
  */
 export const PREFERENCE_DEFAULTS: PreferenceValueMap = {
   theme_mode: "light",
@@ -76,8 +76,8 @@ export const PREFERENCE_DEFAULTS: PreferenceValueMap = {
 };
 
 /**
- * How each preference is persisted.
- * You can change these per-key.
+ * Cómo se persiste cada preferencia.
+ * Se puede cambiar por clave.
  */
 export const PREFERENCE_PERSISTENCE: PreferencePersistenceConfig = {
   theme_mode: "client-cookie",
@@ -85,6 +85,6 @@ export const PREFERENCE_PERSISTENCE: PreferencePersistenceConfig = {
   font: "client-cookie",
   content_layout: "client-cookie",
   navbar_style: "client-cookie",
-  sidebar_variant: "client-cookie", // layout-critical → cannot be "localStorage"
-  sidebar_collapsible: "client-cookie", // layout-critical → cannot be "localStorage"
+  sidebar_variant: "client-cookie", // crítica del layout → no puede ser "localStorage"
+  sidebar_collapsible: "client-cookie", // crítica del layout → no puede ser "localStorage"
 };

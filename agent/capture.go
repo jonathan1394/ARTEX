@@ -14,26 +14,25 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// captureRun drives one agent turn-to-completion over Session.Prompt and emits a
-// coalesced ActivityRecord per execution step (tool_use / tool_result / text /
-// thinking / result). It is shared by every LLM agent in the system (worker,
-// planner, …) so their execution is visible instead of a black box — the old
-// agentcore.Run discarded every event. The emitted records carry only
-// Kind/Tool/ToolUseID/IsError/Summary/Detail; the caller's emit fills in
-// IntentID/Worker. Returns the final assistant text + terminal error.
+// captureRun lleva un turno del agente hasta completarse mediante Session.Prompt y emite un
+// ActivityRecord consolidado por cada paso de ejecución (tool_use / tool_result / text / thinking /
+// result). Lo comparten todos los agentes LLM del sistema (worker, planner, …) para que su ejecución
+// sea visible y no una caja negra; el antiguo agentcore.Run descartaba todos los eventos. Los
+// registros emitidos llevan solo Kind/Tool/ToolUseID/IsError/Summary/Detail; el emit de quien la
+// llama completa IntentID/Worker. Devuelve el texto final del asistente + el error terminal.
 //
-// KindText/KindThinking arrive as streaming deltas (one event per fragment); a
-// contiguous run is coalesced into a single record so the trace shows whole
-// messages, not dozens of fragments.
+// KindText/KindThinking llegan como deltas en stream (un evento por fragmento); una secuencia
+// contigua se consolida en un solo registro para que la traza muestre mensajes completos, no decenas
+// de fragmentos.
 func captureRun(ctx context.Context, opts agentcore.Options, input string, emit func(db.Activity)) (string, harness.TerminalReason, error) {
 	s := agentcore.NewSession(opts)
-	defer s.Close() // release the session's background-task manager (temp dir + processes)
+	defer s.Close() // libera el gestor de tareas en segundo plano de la sesión (directorio temporal + procesos)
 	return captureRunSession(ctx, s, input, emit)
 }
 
-// captureRunSession is captureRun over an existing session, so a caller can run
-// multiple prompts on the SAME conversation (e.g. a settlement round that reuses
-// the worker's accumulated context after the main run hit max_turns).
+// captureRunSession es captureRun sobre una sesión existente, para que quien la llama pueda ejecutar
+// varios prompts en la MISMA conversación (p. ej., una ronda de liquidación que reutiliza el contexto
+// acumulado del worker después de que la ejecución principal alcanzó max_turns).
 func captureRunSession(ctx context.Context, s *agentcore.Session, input string, emit func(db.Activity)) (string, harness.TerminalReason, error) {
 	ctx, auditTrace := intercept.WithTrace(ctx, input, approvalHistory(s.Messages()))
 	defer auditTrace.Finish()
@@ -46,7 +45,7 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 			emit(r)
 		}
 	}
-	toolNames := map[string]string{} // tool_use id -> name, to label results
+	toolNames := map[string]string{} // id de tool_use -> nombre, para etiquetar los resultados
 
 	var tbuf strings.Builder
 	var tkind string
@@ -80,12 +79,12 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 	for ev, err := range s.Prompt(ctx, input) {
 		if err != nil {
 			flush()
-			if ctx.Err() != nil { // engine/user cancellation, not a provider failure
+			if ctx.Err() != nil { // cancelación del motor o del usuario, no un fallo del proveedor
 				sum, detail := terminalText(ctx, &harness.Terminal{Reason: reason, Err: ctx.Err()}, lastTool)
 				rec(activityWithUsage(db.Activity{Kind: "result", Summary: firstLine(sum, 400), Detail: detail}, lastUsage))
 				return finalText, reason, ctx.Err()
 			}
-			rec(activityWithUsage(db.Activity{Kind: "result", IsError: true, Summary: "执行出错: " + err.Error(), Detail: err.Error()}, lastUsage))
+			rec(activityWithUsage(db.Activity{Kind: "result", IsError: true, Summary: "Error de ejecución: " + err.Error(), Detail: err.Error()}, lastUsage))
 			return finalText, reason, err
 		}
 		switch ev.Kind {
@@ -115,10 +114,10 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 		case harness.KindThinking:
 			addDelta("thinking", ev.Text)
 		case harness.KindUsage:
-			// live cumulative token usage (per model turn). Emitted as a non-rendered
-			// "usage" activity carrying only the token fields; the UI uses the latest
-			// one for a running session's live token count. Don't flush() here — the
-			// buffered final-answer text must stay for the KindResult de-dup.
+			// Uso acumulado de tokens en vivo (por turno del modelo). Se emite como una actividad "usage" que no
+			// se renderiza y lleva solo los campos de tokens; la interfaz usa la más reciente para el conteo de
+			// tokens en vivo de una sesión en ejecución. No llames a flush() aquí: el texto de la respuesta final
+			// en el búfer debe conservarse para eliminar duplicados en KindResult.
 			if ev.Usage != nil {
 				u := *ev.Usage
 				lastUsage = &u
@@ -133,18 +132,18 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 				}
 				finalText = ev.Terminal.Text
 				reason = ev.Terminal.Reason
-				// the buffered tail text usually equals Terminal.Text (final answer);
-				// drop it to avoid a duplicate record, the result row carries it.
+				// El texto final en el búfer suele ser igual a Terminal.Text (la respuesta final); se descarta para
+				// evitar un registro duplicado, ya que la fila de resultado lo lleva.
 				if tkind == "text" && strings.TrimSpace(tbuf.String()) == strings.TrimSpace(ev.Terminal.Text) {
 					tbuf.Reset()
 					tkind = ""
 				}
-				flush() // flush any trailing thinking / non-final text
+				flush() // vacía cualquier thinking o texto no final que haya quedado pendiente
 				sum, detail := ev.Terminal.Text, ev.Terminal.Text
 				if sum == "" || ev.Terminal.Reason == harness.ReasonAbortedTools || ev.Terminal.Reason == harness.ReasonAbortedStreaming {
 					sum, detail = terminalText(ctx, ev.Terminal, lastTool)
 				}
-				u := ev.Terminal.Usage // cumulative token usage for this session
+				u := ev.Terminal.Usage // uso acumulado de tokens de esta sesión
 				rec(db.Activity{Kind: "result", IsError: ev.Terminal.Err != nil,
 					Summary: firstLine(sum, 400), Detail: detail,
 					InputTokens: &u.InputTokens, OutputTokens: &u.OutputTokens,
@@ -155,7 +154,7 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 			}
 		}
 	}
-	flush() // safety: any unflushed text if the stream ended without KindResult
+	flush() // seguridad: cualquier texto sin vaciar si el stream terminó sin KindResult
 	return finalText, reason, rerr
 }
 
@@ -171,7 +170,7 @@ func activityWithUsage(activity db.Activity, usage *llm.Usage) db.Activity {
 	return activity
 }
 
-// blocksText concatenates the text of a tool-result's content blocks.
+// blocksText concatena el texto de los bloques de contenido de un resultado de herramienta.
 func blocksText(blocks []llm.ContentBlock) string {
 	var b strings.Builder
 	for _, bl := range blocks {
@@ -185,7 +184,7 @@ func blocksText(blocks []llm.ContentBlock) string {
 	return b.String()
 }
 
-// firstLine returns a single-line, rune-capped preview for the summary column.
+// firstLine devuelve una vista previa de una sola línea, limitada en runas, para la columna summary.
 func firstLine(s string, max int) string {
 	s = strings.TrimSpace(s)
 	if before, _, found := strings.Cut(s, "\n"); found {
@@ -197,9 +196,9 @@ func firstLine(s string, max int) string {
 	return s
 }
 
-// Preserve the recorded session's visible messages, excluding thinking blocks.
-// This is audit context; the judge receives only bounded, paired execution
-// evidence selected from it, never assistant prose or thinking blocks.
+// Conserva los mensajes visibles de la sesión registrada, sin los bloques de thinking. Esto es
+// contexto de auditoría; el juez solo recibe evidencia de ejecución acotada y emparejada que se
+// selecciona de aquí, nunca prosa del asistente ni bloques de thinking.
 func approvalHistory(messages []llm.Message) []db.InterceptContextEntry {
 	var entries []db.InterceptContextEntry
 	for _, message := range messages {

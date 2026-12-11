@@ -4,25 +4,28 @@ import * as React from "react";
 
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 
-// 会话输入框的发送/换行键位。纯前端偏好：只落 localStorage，不入库、不随账号同步，
-// 因此换浏览器需要重设。见 issue #39——0.3.2 把 Ctrl+Enter 发送改成了 Enter 发送，
-// 这里把旧键位还回来作为可选项。
+// Teclas para enviar o saltar de línea en el cuadro de entrada de la sesión. Es una preferencia
+// solo del frontend: se guarda únicamente en localStorage, no va a la base de datos ni se
+// sincroniza con la cuenta, así que al cambiar de navegador hay que volver a configurarla. Ver el
+// issue #39: la 0.3.2 cambió el envío con Ctrl+Enter por el envío con Enter; aquí se devuelve la
+// combinación anterior como opción.
 export type ChatSendMode = "enter" | "ctrl-enter";
 
 export const CHAT_SEND_MODE_KEY = "artex_chat_send_mode";
 export const DEFAULT_CHAT_SEND_MODE: ChatSendMode = "enter";
 
 export const CHAT_SEND_MODE_OPTIONS: { value: ChatSendMode; label: string }[] = [
-  { value: "enter", label: "Enter to send; Shift+Enter for newline" },
-  { value: "ctrl-enter", label: "Ctrl+Enter to send; Enter for newline" },
+  { value: "enter", label: "Enter para enviar; Shift+Enter para salto de línea" },
+  { value: "ctrl-enter", label: "Ctrl+Enter para enviar; Enter para salto de línea" },
 ];
 
 function parseMode(raw: string | null): ChatSendMode {
   return raw === "ctrl-enter" || raw === "enter" ? raw : DEFAULT_CHAT_SEND_MODE;
 }
 
-// 同一标签页内的订阅者集合。localStorage 的 storage 事件只在「其他」标签页触发，
-// 本页在设置里改完后要靠 emit 通知同页的输入框，否则得刷新才生效。
+// Conjunto de suscriptores dentro de la misma pestaña. El evento storage de localStorage solo se
+// dispara en las «otras» pestañas; al cambiar la preferencia en los ajustes de esta página hay que
+// avisar con emit al cuadro de entrada de la misma página, o no surtiría efecto hasta recargar.
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -34,12 +37,14 @@ function subscribe(listener: () => void) {
   };
 }
 
-// 返回的是字符串字面量，Object.is 按值比较，不会让 useSyncExternalStore 陷入循环。
+// Devuelve un literal de cadena; Object.is compara por valor, así que no hace entrar en bucle a
+// useSyncExternalStore.
 function getSnapshot(): ChatSendMode {
   return parseMode(getLocalStorageValue(CHAT_SEND_MODE_KEY));
 }
 
-// 服务端没有 localStorage，先渲染默认值，hydrate 后 getSnapshot 再纠正。
+// En el servidor no hay localStorage: primero se dibuja el valor predeterminado y, tras hydrate,
+// getSnapshot lo corrige.
 function getServerSnapshot(): ChatSendMode {
   return DEFAULT_CHAT_SEND_MODE;
 }
@@ -53,10 +58,12 @@ export function setChatSendMode(mode: ChatSendMode) {
   for (const listener of listeners) listener();
 }
 
-// shouldSubmitOnKey 判断一次按键是否应当发送。
-// isComposing / keyCode 229 是中文等输入法正在选字，必须放行，否则回车选词会误发送。
-// enter 模式只排除 Shift，与 0.3.2 的行为逐字保持一致——不改设置的用户手感不变。
-// ctrl-enter 模式同时接受 Ctrl 与 Cmd（macOS）。
+// shouldSubmitOnKey decide si una pulsación de tecla debe enviar.
+// isComposing / keyCode 229 indica que un método de entrada (chino, etc.) está eligiendo
+// caracteres: hay que dejarlo pasar, o el Enter que confirma la palabra enviaría por error.
+// El modo enter solo excluye Shift, idéntico al comportamiento de la 0.3.2: quien no cambie el
+// ajuste no nota diferencia.
+// El modo ctrl-enter acepta tanto Ctrl como Cmd (macOS).
 export function shouldSubmitOnKey(e: React.KeyboardEvent, mode: ChatSendMode): boolean {
   if (e.key !== "Enter") return false;
   if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return false;

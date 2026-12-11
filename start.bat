@@ -1,27 +1,27 @@
 @echo off
-rem 控制台切 UTF-8，否则本文件里的中文在 GBK 终端下是乱码。
+rem Cambia la consola a UTF-8; si no, los acentos de este archivo se ven mal en terminales con otra codificación.
 chcp 65001 >nul 2>&1
-rem ARTEX 守护启动脚本（Windows）
+rem Script supervisor de arranque de ARTEX (Windows)
 rem
-rem 用法：
-rem   start.bat                  前台运行（Ctrl-C 停止）
-rem   start.bat -addr :9000      额外参数原样透传给 artex
+rem Uso:
+rem   start.bat                  ejecuta en primer plano (Ctrl-C para detener)
+rem   start.bat -addr :9000      los argumentos extra se pasan tal cual a artex
 rem
-rem 它只做一件事：把 artex.exe 跑起来，进程退出后按退出码决定要不要再拉起。
+rem Solo hace una cosa: ejecuta artex.exe y, cuando termina, decide por el código de salida si lo relanza.
 rem
-rem   0      用户正常停止     -> 退出循环
-rem   75     程序请求重启     -> 立刻重跑（页面点了"一键更新"或"回滚"）
-rem   其他   崩溃             -> 退避后重跑（1->2->4…最多 60 秒）
+rem   0      parada normal      -> sale del bucle
+rem   75     pide reiniciar     -> relanza enseguida (se pulsó "actualizar" o "revertir" en la web)
+rem   otro   fallo              -> espera y relanza (1->2->4… hasta 60 segundos)
 rem
-rem 下载、SHA256 校验、换装都不在这里，全部由 artex 自己在启动时完成
-rem （selfupdate 包）。脚本保持傻瓜化，详见 start.sh 顶部的说明。
+rem La descarga, la verificación SHA256 y el reemplazo no se hacen aquí: los realiza artex al arrancar
+rem (paquete selfupdate). El script se mantiene simple; más detalles al principio de start.sh.
 
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 set "BIN=artex.exe"
 if not exist "%BIN%" (
-	echo [artex] 找不到可执行文件 %BIN% 1>&2
+	echo [artex] no se encuentra el ejecutable %BIN% 1>&2
 	exit /b 1
 )
 
@@ -34,19 +34,19 @@ set /a delay=1
 set "code=!ERRORLEVEL!"
 
 if "!code!"=="0" (
-	echo [artex] 正常退出
+	echo [artex] salida normal
 	exit /b 0
 )
 
 if "!code!"=="%RESTART_CODE%" (
-	rem 更新/回滚已就绪：重跑后 artex 会在启动时完成换装。
-	echo [artex] 请求重启（应用新版本）…
+	rem Actualización/reversión lista: al relanzarse, artex completa el reemplazo durante el arranque.
+	echo [artex] reinicio solicitado, se aplica la nueva versión…
 	set /a delay=1
 	goto loop
 )
 
-echo [artex] 异常退出 ^(code=!code!^)，!delay!s 后重启 1>&2
-rem timeout 在被重定向的控制台里会失败，用 ping 兜底（延时 N 秒需要 N+1 次）。
+echo [artex] salida inesperada ^(code=!code!^), se reinicia en !delay!s 1>&2
+rem timeout falla si la consola está redirigida, así que se usa ping (para esperar N segundos hacen falta N+1 envíos).
 set /a pings=!delay!+1
 ping -n !pings! 127.0.0.1 >nul 2>&1
 set /a delay=!delay!*2

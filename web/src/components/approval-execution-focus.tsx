@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import type { Activity, InterceptExecution } from "@/lib/types";
 
-// Resolve one exact persisted call, independently of transcript pagination.
+// Resuelve una llamada persistida exacta, sin depender de la paginación de la transcripción.
 export function useApprovalFocus({ taskId, conversationId }: { taskId?: string; conversationId?: number }) {
   const [state, setState] = React.useState<{
     id: number;
@@ -34,12 +34,13 @@ export function useApprovalFocus({ taskId, conversationId }: { taskId?: string; 
             ? source.conversation_id !== conversationId
             : source.task_id !== taskId || source.conversation_id != null
         ) {
-          throw new Error("Approval source does not match current session");
+          throw new Error("El origen de la aprobación no corresponde a la sesión actual");
         }
         setState({ id, source, loading: false });
       })
       .catch((e) => {
-        if (!cancelled) setState({ id, error: (e as Error).message || "Cannot locate original execution", loading: false });
+        if (!cancelled)
+          setState({ id, error: (e as Error).message || "No se puede ubicar la ejecución original", loading: false });
       });
     return () => {
       cancelled = true;
@@ -56,8 +57,8 @@ export function useApprovalFocus({ taskId, conversationId }: { taskId?: string; 
 
 type HistoryPage = { items: Activity[]; hasMore: boolean };
 
-// Fill the existing transcript continuously back to the call, preserving all
-// intervening messages. Never splice an isolated call into a paginated history.
+// Rellena la transcripción existente de forma continua hacia atrás hasta la llamada, conservando
+// todos los mensajes intermedios. Nunca insertes una llamada aislada en un historial paginado.
 export function useApprovalHistory(
   source: InterceptExecution | undefined,
   loaded: boolean,
@@ -78,13 +79,13 @@ export function useApprovalHistory(
         const page = await loadPage(before);
         if (cancelled) return;
         if (!page.items.length || (before > 0 && page.items[0].seq >= before)) {
-          throw new Error("No matching tool call in session; record may be deleted");
+          throw new Error("La llamada no aparece en la sesión; puede que el registro se haya eliminado");
         }
         mergePage(page);
         current = page.items;
         before = current[0].seq;
         if (!page.hasMore && !current.some((a) => a.seq === source.seq)) {
-          throw new Error("No matching tool call in session");
+          throw new Error("La llamada no aparece en la sesión");
         }
       }
       if (!cancelled) setResult({ source });
@@ -118,19 +119,19 @@ export function ApprovalExecutionFocus({
     >
       <span className={error ? "text-destructive" : "text-muted-foreground"}>
         {error
-          ? `Unable to locate: ${error}`
+          ? `No se pudo ubicar: ${error}`
           : history.ready
-            ? `Approval expanded #${state.id} Corresponding tool call`
-            : `Loading approval... #${state.id} Dialogue location…`}
+            ? `Se abrió la llamada de la aprobación #${state.id}`
+            : `Ubicando la aprobación #${state.id} en la conversación…`}
       </span>
       <div className="flex gap-2">
         {error ? (
           <Button size="sm" variant="outline" onClick={focus.retry}>
-            Retry locate
+            Volver a ubicar
           </Button>
         ) : null}
         <Button size="sm" variant="ghost" onClick={focus.close}>
-          Cancel locate
+          Cancelar
         </Button>
       </div>
     </div>

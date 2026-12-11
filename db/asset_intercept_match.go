@@ -7,41 +7,45 @@ import (
 	"strings"
 )
 
-// 资产拦截规则的匹配/执行层。asset_intercept.go 只负责规则存储，这里负责把
-// 「目标资产」的域名/IP/URL 与启用中的规则做匹配。供 agent 工具（add_intent、
-// insert_assets）在下发意图 / 插入资产前调用，命中则拒绝。
+// Capa de comparación y aplicación de las reglas de intercepción de activos. asset_intercept.go solo se
+// encarga de almacenar las reglas; aquí se comparan el dominio/IP/URL del «activo objetivo» con las
+// reglas activadas. Las herramientas de los agentes (add_intent, insert_assets) la llaman antes de
+// emitir una intención o insertar un activo, y si hay coincidencia se rechaza.
 
-// AssetInterceptKindLabel 返回 kind 的中文标签，用于给 agent 的说明消息。
+// AssetInterceptKindLabel devuelve la etiqueta legible de kind, usada en los mensajes explicativos para
+// el agente.
 func AssetInterceptKindLabel(kind string) string {
 	switch kind {
 	case "exact_domain":
-		return "域名(全等)"
+		return "Dominio (exacto)"
 	case "exact_ip":
-		return "IP(全等)"
+		return "IP (exacta)"
 	case "exact_url":
-		return "URL(全等)"
+		return "URL (exacta)"
 	case "fuzzy_domain":
-		return "域名(模糊)"
+		return "Dominio (aproximado)"
 	case "fuzzy_ip":
-		return "IP(模糊)"
+		return "IP (aproximada)"
 	case "fuzzy_url":
-		return "URL(模糊)"
+		return "URL (aproximada)"
 	case "cidr":
-		return "CIDR 网段"
+		return "Segmento CIDR"
 	}
 	return kind
 }
 
-// Reason 返回一条可读的命中原因，形如：命中资产拦截规则 [域名(模糊): .gov.cn]（备注）。
+// Reason devuelve un motivo de coincidencia legible, con esta forma: Coincide con la regla de
+// intercepción de activos [Dominio (aproximado): .gov.cn] (nota).
 func (r AssetInterceptRule) Reason() string {
-	s := fmt.Sprintf("命中资产拦截规则 [%s: %s]", AssetInterceptKindLabel(r.Kind), r.Pattern)
+	s := fmt.Sprintf("Coincide con la regla de intercepción de activos [%s: %s]", AssetInterceptKindLabel(r.Kind), r.Pattern)
 	if note := strings.TrimSpace(r.Note); note != "" {
-		s += "（" + note + "）"
+		s += " (" + note + ")"
 	}
 	return s
 }
 
-// matchOne 判断单条启用规则是否命中给定的域名/IP/URL 候选串，返回命中的具体值。
+// matchOne determina si una regla activada coincide con los candidatos de dominio/IP/URL dados y
+// devuelve el valor concreto que coincidió.
 func matchOne(r AssetInterceptRule, domains, ips, urls []string) (string, bool) {
 	p := strings.TrimSpace(r.Pattern)
 	if p == "" {
@@ -100,8 +104,10 @@ func matchOne(r AssetInterceptRule, domains, ips, urls []string) (string, bool) 
 	return "", false
 }
 
-// MatchAssetInterceptRules 返回第一条命中给定 域名/IP/URL 候选串的启用规则，及命中的具体值。
-// 供 insert_assets 用原始输入（尚未落库的 assetInputItem）匹配。
+// MatchAssetInterceptRules devuelve la primera regla activada que coincide con los candidatos de
+// dominio/IP/URL dados, junto con el valor concreto que coincidió.
+// La usa insert_assets para comparar con la entrada original (assetInputItem aún sin guardar en la base
+// de datos).
 func MatchAssetInterceptRules(rules []AssetInterceptRule, domains, ips, urls []string) (AssetInterceptRule, string, bool) {
 	for _, r := range rules {
 		if !r.Enabled {
@@ -114,8 +120,10 @@ func MatchAssetInterceptRules(rules []AssetInterceptRule, domains, ips, urls []s
 	return AssetInterceptRule{}, "", false
 }
 
-// interceptCandidates 提取一个已落库资产用于拦截匹配的 域名/IP/URL 候选串。
-// URL 的 host 会被拆出并归类，使「只带 URL」的服务类资产也能被 域名/IP 规则命中。
+// interceptCandidates extrae de un activo ya guardado los candidatos de dominio/IP/URL para la
+// comparación de intercepción.
+// El host de la URL se separa y se clasifica, para que los activos de tipo servicio que «solo traen
+// URL» también puedan coincidir con las reglas de dominio/IP.
 func (a *Asset) interceptCandidates() (domains, ips, urls []string) {
 	add := func(dst *[]string, s string) {
 		if s = strings.TrimSpace(s); s != "" {
@@ -143,7 +151,8 @@ func (a *Asset) interceptCandidates() (domains, ips, urls []string) {
 	return domains, ips, urls
 }
 
-// InterceptLabel 返回资产的简短标识，用于给 agent 的说明消息。
+// InterceptLabel devuelve un identificador breve del activo, usado en los mensajes explicativos para el
+// agente.
 func (a *Asset) InterceptLabel() string {
 	var target string
 	switch {
@@ -156,10 +165,10 @@ func (a *Asset) InterceptLabel() string {
 	default:
 		target = fmt.Sprintf("#%d", a.ID)
 	}
-	return fmt.Sprintf("资产#%d[%s] %s", a.ID, a.Type, target)
+	return fmt.Sprintf("Activo #%d[%s] %s", a.ID, a.Type, target)
 }
 
-// hasEnabledRule 判断规则集里是否存在任一启用规则。
+// hasEnabledRule determina si el conjunto de reglas contiene alguna regla activada.
 func hasEnabledRule(rules []AssetInterceptRule) bool {
 	for _, r := range rules {
 		if r.Enabled {
@@ -169,51 +178,57 @@ func hasEnabledRule(rules []AssetInterceptRule) bool {
 	return false
 }
 
-// AssetGateDecision 是「先拦截后允许」闸门对一组候选串的判定结果。
+// AssetGateDecision es el resultado de la compuerta «primero interceptar, luego permitir» para un grupo
+// de candidatos.
 type AssetGateDecision struct {
 	Allowed bool
-	Reason  string // 被拒原因（不含资产标识）；Allowed=true 时为空
+	Reason  string // motivo del rechazo (sin el identificador del activo); vacío cuando Allowed=true
 }
 
-// EvaluateAssetGate 执行任务级闸门判定：
-//  1. 命中任一启用的 blockRules → 拒绝（拦截原因）。
-//  2. 否则若 allowRules 存在启用项且都不命中 → 拒绝（不在允许范围）。
-//  3. 否则放行。
+// EvaluateAssetGate ejecuta la evaluación de la compuerta a nivel de tarea:
+//  1. Si coincide alguna de las blockRules activadas → rechazar (motivo de la intercepción).
+//  2. Si no, cuando allowRules tiene reglas activadas y ninguna coincide → rechazar (fuera del alcance
+//     permitido).
+//  3. En los demás casos, permitir.
 //
-// allowRules 为空/无启用项时，允许闸门不生效（即不启用白名单，全部放行），
-// 避免「未配置允许规则」把所有资产挡掉。
+// Si allowRules está vacío o no tiene reglas activadas, la compuerta de permiso no se aplica (es decir,
+// no se usa lista blanca y se permite todo), para evitar que «no haber configurado reglas de permiso»
+// bloquee todos los activos.
 func EvaluateAssetGate(blockRules, allowRules []AssetInterceptRule, domains, ips, urls []string) AssetGateDecision {
 	if rule, _, ok := MatchAssetInterceptRules(blockRules, domains, ips, urls); ok {
 		return AssetGateDecision{Allowed: false, Reason: rule.Reason()}
 	}
 	if hasEnabledRule(allowRules) {
 		if _, _, ok := MatchAssetInterceptRules(allowRules, domains, ips, urls); !ok {
-			return AssetGateDecision{Allowed: false, Reason: "不在任务允许(白名单)范围内，不允许测试"}
+			return AssetGateDecision{Allowed: false, Reason: " no está dentro del alcance permitido (lista blanca) de la tarea; no se permite probarlo"}
 		}
 	}
 	return AssetGateDecision{Allowed: true}
 }
 
-// AssetInterceptHit 描述一个被闸门拒绝的资产（拦截命中 或 不在允许范围）。
+// AssetInterceptHit describe un activo rechazado por la compuerta (coincidió con una intercepción o
+// está fuera del alcance permitido).
 type AssetInterceptHit struct {
 	Asset  *Asset
-	Reason string // 可读原因
+	Reason string // motivo legible
 }
 
-// Describe 返回一条可读的说明：资产信息 + 原因。
+// Describe devuelve una explicación legible: información del activo + motivo.
 func (h AssetInterceptHit) Describe() string {
 	return fmt.Sprintf("%s → %s", h.Asset.InterceptLabel(), h.Reason)
 }
 
-// ListAssetInterceptRules 是 *DB 同名方法的透传，让只持有 AssetStore 的调用方
-// （如 agent 工具）也能读取规则。
+// ListAssetInterceptRules delega en el método homónimo de *DB, para que quienes solo tienen un
+// AssetStore (como las herramientas de los agentes) también puedan leer las reglas.
 func (s *AssetStore) ListAssetInterceptRules() ([]AssetInterceptRule, error) {
 	return s.db.ListAssetInterceptRules()
 }
 
-// CheckAssetsIntercept 按 id 载入资产，逐个执行「先拦截后允许」闸门判定，返回所有
-// 被拒的资产。拦截规则 = 全局 ∪ 任务级 block；允许规则 = 任务级 allow（仅本任务）。
-// 无 id 时快速返回。用全局 GetByIDs（不受任务范围过滤）以保证拦截不被 scope 削弱。
+// CheckAssetsIntercept carga los activos por id, aplica a cada uno la compuerta «primero interceptar,
+// luego permitir» y devuelve todos los activos rechazados. Reglas de intercepción = globales ∪ block a
+// nivel de tarea; reglas de permiso = allow a nivel de tarea (solo de esta tarea).
+// Si no hay ids, retorna de inmediato. Usa el GetByIDs global (sin el filtro por alcance de la tarea)
+// para garantizar que scope no debilite la intercepción.
 func (s *AssetStore) CheckAssetsIntercept(taskID int64, ids []int64) ([]AssetInterceptHit, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -231,7 +246,7 @@ func (s *AssetStore) CheckAssetsIntercept(taskID int64, ids []int64) ([]AssetInt
 		blockRules = append(blockRules, tb...)
 		allowRules = ta
 	}
-	// 既无拦截规则、也无启用的允许规则 → 无需判定，全部放行。
+	// Sin reglas de intercepción ni reglas de permiso activadas → no hay nada que evaluar, se permite todo.
 	if len(blockRules) == 0 && !hasEnabledRule(allowRules) {
 		return nil, nil
 	}

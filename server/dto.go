@@ -10,17 +10,17 @@ import (
 	"github.com/Autumn-27/artex/traffic"
 )
 
-// DTO/serialization layer: each handler emits EXACTLY the frontend's spec shapes
-// (artex/web/src/lib/types.ts). These reshape db package structs so the
-// internal DB model never leaks over the API. The db structs and the frontend are
-// the canonical contracts; this file maps one onto the other.
+// Capa de DTO/serialización: cada manejador emite EXACTAMENTE las formas que especifica el frontend
+// (artex/web/src/lib/types.ts). Adapta los structs del paquete db para que el modelo interno de la
+// BD nunca se filtre por la API. Los structs de db y el frontend son los contratos canónicos; este
+// archivo traduce uno al otro.
 
 func i64s(v int64) string { return strconv.FormatInt(v, 10) }
 
 func rfc3339(t time.Time) string { return t.Format(time.RFC3339) }
 
-// rawString stringifies a json.RawMessage, returning "" for empty/nil so omitempty
-// fields drop out.
+// rawString convierte un json.RawMessage en cadena y devuelve "" si está vacío o es nil, para que
+// los campos omitempty se omitan.
 func rawString(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
@@ -28,11 +28,11 @@ func rawString(raw json.RawMessage) string {
 	return string(raw)
 }
 
-// ---- Task (frontend "Task") ---- created_at as RFC3339, plus a derived status.
+// ---- Task ("Task" en el frontend) ---- created_at en RFC3339, más un estado derivado.
 type TaskDTO struct {
 	ID                 string             `json:"id"`
 	ExplorationID      int64              `json:"exploration_id"`
-	Name               string             `json:"name"` // 可选任务名称;空=未命名
+	Name               string             `json:"name"` // nombre opcional de la tarea; vacío = sin nombre
 	CategoryID         *int64             `json:"category_id,omitempty"`
 	CategoryName       string             `json:"category_name,omitempty"`
 	Pinned             bool               `json:"pinned"`
@@ -41,18 +41,18 @@ type TaskDTO struct {
 	Goal               string             `json:"goal"`
 	Status             string             `json:"status"` // created | running | paused | done | failed
 	CreatedAt          string             `json:"created_at"`
-	CreatedUnix        int64              `json:"created_unix"`       // created_at as unix seconds (for run-duration calc)
-	CompletedAt        string             `json:"completed_at"`       // RFC3339 finish time (done/failed); "" if unfinished
-	CompletedUnix      int64              `json:"completed_unix"`     // completed_at as unix seconds (0 if unfinished)
-	LastActivity       int64              `json:"last_activity_unix"` // unix seconds of the last activity (0 if none)
+	CreatedUnix        int64              `json:"created_unix"`       // created_at en segundos unix (para calcular la duración de la ejecución)
+	CompletedAt        string             `json:"completed_at"`       // hora de finalización en RFC3339 (done/failed); "" si no ha terminado
+	CompletedUnix      int64              `json:"completed_unix"`     // completed_at en segundos unix (0 si no ha terminado)
+	LastActivity       int64              `json:"last_activity_unix"` // segundos unix de la última actividad (0 si no hay ninguna)
 	Paused             bool               `json:"paused"`
 	Queued             bool               `json:"queued"`
-	Tokens             TokenTotalDTO      `json:"tokens"` // whole-task token consumption
+	Tokens             TokenTotalDTO      `json:"tokens"` // consumo de tokens de toda la tarea
 	GoalsTotal         int                `json:"goals_total"`
 	GoalsMet           int                `json:"goals_met"`
-	InFlight           int                `json:"in_flight"`                // 运行中 Worker 数（state=running 的意图）
-	Findings           FindingSeverityDTO `json:"findings"`                 // 该任务已登记的漏洞数（findings 表，按严重度分档）
-	LLMProfileID       *int64             `json:"llm_profile_id,omitempty"` // LLM profile used for this task; nil = default
+	InFlight           int                `json:"in_flight"`                // número de workers en ejecución (intenciones con state=running)
+	Findings           FindingSeverityDTO `json:"findings"`                 // número de vulnerabilidades registradas en esta tarea (tabla findings, por nivel de severidad)
+	LLMProfileID       *int64             `json:"llm_profile_id,omitempty"` // perfil LLM usado en esta tarea; nil = por defecto
 	LLMProfileIDs      []int64            `json:"llm_profile_ids"`
 	ActiveLLMProfileID *int64             `json:"active_llm_profile_id,omitempty"`
 	LLMFailoverState   string             `json:"llm_failover_state"`
@@ -60,10 +60,11 @@ type TaskDTO struct {
 	SourceTaskIDs      []string           `json:"source_task_ids"`
 	ArchiveBlockedBy   string             `json:"archive_blocked_by_task_id,omitempty"`
 	CompanyIDs         []int64            `json:"company_ids"`
-	CoverageEnabled    bool               `json:"coverage_enabled"` // 资产覆盖度功能开关(创建时定)
+	CoverageEnabled    bool               `json:"coverage_enabled"` // interruptor de la función de cobertura de activos (se fija al crear)
 }
 
-// FindingSeverityDTO 是任务列表里按严重度分档的漏洞计数（严重/高/中/低）。
+// FindingSeverityDTO es el conteo de vulnerabilidades por nivel de severidad en la lista de tareas
+// (crítica/alta/media/baja).
 type FindingSeverityDTO struct {
 	Critical int `json:"critical"`
 	High     int `json:"high"`
@@ -84,7 +85,7 @@ func applyTaskArchiveBlocker(dto *TaskDTO, blockers map[int64]int64) {
 	}
 }
 
-// TokenTotalDTO is a whole-task (all agents) token aggregate.
+// TokenTotalDTO es un agregado de tokens de toda la tarea (todos los agentes).
 type TokenTotalDTO struct {
 	InputTokens      int `json:"input_tokens"`
 	OutputTokens     int `json:"output_tokens"`
@@ -137,7 +138,7 @@ func taskDTO(t *Task, status string) TaskDTO {
 	}
 }
 
-// completedRFC renders a unix completion time as RFC3339, or "" when unset (0).
+// completedRFC da formato RFC3339 a una hora de finalización unix, o "" cuando no está definida (0).
 func completedRFC(unix int64) string {
 	if unix == 0 {
 		return ""
@@ -145,7 +146,7 @@ func completedRFC(unix int64) string {
 	return rfc3339(time.Unix(unix, 0))
 }
 
-// ---- TrafficExchange (frontend "TrafficExchange") ---- ts as RFC3339.
+// ---- TrafficExchange ("TrafficExchange" en el frontend) ---- ts en RFC3339.
 type TrafficExchangeDTO struct {
 	ID          string `json:"id"`
 	TS          string `json:"ts"`
@@ -174,7 +175,7 @@ func trafficDTOs(ex []traffic.ExchangeMeta) []TrafficExchangeDTO {
 	return out
 }
 
-// ---- TaskNode (frontend "TaskNode") — frontier, intents, exploration graph nodes ----
+// ---- TaskNode ("TaskNode" en el frontend): frontera, intenciones, nodos del grafo de exploración ----
 
 type TaskNodeDTO struct {
 	ID           string `json:"id"`
@@ -186,7 +187,7 @@ type TaskNodeDTO struct {
 	TS           string `json:"ts"`
 	SourceTaskID string `json:"source_task_id,omitempty"`
 	Inherited    bool   `json:"inherited,omitempty"`
-	DeleteReason string `json:"delete_reason,omitempty"` // 意图假删除(state='deleted')时的删除原因
+	DeleteReason string `json:"delete_reason,omitempty"` // motivo del borrado cuando la intención tiene borrado lógico (state='deleted')
 }
 
 func taskNodeDTO(n *db.Node) TaskNodeDTO {
@@ -207,8 +208,9 @@ func taskNodeDTO(n *db.Node) TaskNodeDTO {
 	return d
 }
 
-// GoalDTO is a goal node with its payload unpacked into text/vulnclass — the shape
-// the 总览「目标管理」UI works with (vs TaskNodeDTO which carries raw payload JSON).
+// GoalDTO es un nodo de objetivo con su payload desempaquetado en text/vulnclass: la forma con la
+// que trabaja la interfaz de «Gestión de objetivos» en Resumen (a diferencia de TaskNodeDTO, que
+// lleva el JSON del payload en bruto).
 type GoalDTO struct {
 	ID        string `json:"id"`
 	Text      string `json:"text"`
@@ -242,7 +244,8 @@ func goalDTOs(in []*db.Node) []GoalDTO {
 	return out
 }
 
-// ConstraintDTO is one operation constraint (allow/deny) for the 总览「约束管理」UI.
+// ConstraintDTO es una restricción de operación (allow/deny) para la interfaz de «Restricciones de
+// operación» en Resumen.
 type ConstraintDTO struct {
 	ID     string `json:"id"`
 	Kind   string `json:"kind"` // allow | deny
@@ -259,7 +262,7 @@ func taskNodeDTOs(in []*db.Node) []TaskNodeDTO {
 	return out
 }
 
-// ---- Edge (frontend "Edge") — exploration edges and asset edges ----
+// ---- Edge ("Edge" en el frontend): aristas de exploración y aristas de activos ----
 
 type EdgeDTO struct {
 	Src string `json:"src"`
@@ -279,7 +282,7 @@ func edgeDTOs(in []db.Edge) []EdgeDTO {
 	return out
 }
 
-// ---- Coverage asset references ----
+// ---- Referencias a activos de cobertura ----
 
 type CoverageAssetRefDTO struct {
 	ID           int64  `json:"id"`
@@ -300,7 +303,7 @@ func coverageAssetRefDTO(ref db.AssetRef) CoverageAssetRefDTO {
 	return out
 }
 
-// ---- Finding (frontend "Finding") ----
+// ---- Finding ("Finding" en el frontend) ----
 
 type FindingDTO struct {
 	TrafficCount          int                        `json:"traffic_count"`
@@ -310,14 +313,14 @@ type FindingDTO struct {
 	TrafficBindings       []db.FindingTrafficBinding `json:"traffic_bindings,omitempty"`
 
 	ID        string `json:"id"`
-	FindingID string `json:"finding_id,omitempty"` // standalone findings-table id — the handle for status updates
+	FindingID string `json:"finding_id,omitempty"` // id independiente de la tabla findings: el identificador para actualizar el estado
 	VulnClass string `json:"vulnclass"`
-	Name      string `json:"name,omitempty"` // 漏洞名称;为空时前端回退展示 vulnclass
+	Name      string `json:"name,omitempty"` // nombre de la vulnerabilidad; si está vacío, el frontend muestra vulnclass como respaldo
 	Severity  string `json:"severity"`       // critical | high | medium | low
 	Status    string `json:"status"`         // pending | in_progress | confirmed | resolved | fixed | false_positive | ignored | duplicate | risk_accepted
 	Summary   string `json:"summary"`
 	Evidence  string `json:"evidence"`
-	Report    string `json:"report,omitempty"` // 详细报告(Markdown);仅详情接口返回,列表为空
+	Report    string `json:"report,omitempty"` // informe detallado (Markdown); solo lo devuelve el endpoint de detalle, en la lista va vacío
 
 	IntentID        string            `json:"intent_id,omitempty"`
 	ParamID         string            `json:"param_id,omitempty"`
@@ -329,14 +332,14 @@ type FindingDTO struct {
 	TS              string            `json:"ts"`
 }
 
-// FindingAssetDTO is one asset a finding is anchored to, pre-labelled for display.
+// FindingAssetDTO es un activo al que está anclado un hallazgo, con su etiqueta ya preparada para mostrar.
 type FindingAssetDTO struct {
 	ID    string `json:"id"`
 	Type  string `json:"type"`
 	Label string `json:"label"`
 }
 
-// assetLabel renders an asset's most identifying field for compact display.
+// assetLabel genera el campo que mejor identifica a un activo, para mostrarlo de forma compacta.
 func assetLabel(a *db.Asset) string {
 	switch {
 	case a.URL != "":
@@ -367,7 +370,7 @@ func assetLabel(a *db.Asset) string {
 	}
 }
 
-// findingPayload mirrors the JSON written by the worker's report_finding tool
+// findingPayload refleja el JSON que escribe la herramienta report_finding del worker
 // (agent/tools.go addFinding): {vulnclass, severity, summary, evidence:{by,poc}}.
 type findingPayload struct {
 	VulnClass string          `json:"vulnclass"`
@@ -397,12 +400,13 @@ func findingDTO(n *db.Node) FindingDTO {
 	return d
 }
 
-// findingDTOsForTask converts a task's finding nodes to DTOs, stamping each with
-// the owning task's id/description so the global 发现 page can group across tasks.
-// meta maps node id → the standalone findings row (id + status + asset ids), so the
-// per-task view shows the same triage state and anchored assets as the global page;
-// nodes with no row keep the 'pending' default and no finding_id (not editable).
-// assets pre-resolves the anchored asset rows for label rendering.
+// findingDTOsForTask convierte los nodos de hallazgo de una tarea en DTO y pone en cada uno el
+// id/la descripción de la tarea propietaria, para que la página global de Hallazgos pueda agrupar
+// entre tareas. meta asocia el id del nodo → la fila independiente de findings (id + estado + ids de
+// activos), así la vista por tarea muestra el mismo estado de triaje y los mismos activos anclados
+// que la página global; los nodos sin fila conservan el valor por defecto 'pending' y no tienen
+// finding_id (no se pueden editar). assets trae ya resueltas las filas de los activos anclados para
+// generar las etiquetas.
 func findingDTOsForTask(t *Task, in []*db.Node, meta map[int64]db.FindingMeta, assets map[int64]*db.Asset) []FindingDTO {
 	return findingDTOsForOwner(t.ID, t.Description, in, meta, assets)
 }
@@ -424,8 +428,8 @@ func findingDTOsForOwner(taskID, description string, in []*db.Node, meta map[int
 	return out
 }
 
-// findingAssetDTOs maps anchored asset ids to display DTOs, skipping ids whose
-// asset row is missing (e.g. deleted).
+// findingAssetDTOs convierte los ids de activos anclados en DTO para mostrar y omite los ids cuya
+// fila de activo no existe (p. ej. fue eliminada).
 func findingAssetDTOs(ids []int64, assets map[int64]*db.Asset) []FindingAssetDTO {
 	var out []FindingAssetDTO
 	for _, aid := range ids {
@@ -436,8 +440,8 @@ func findingAssetDTOs(ids []int64, assets map[int64]*db.Asset) []FindingAssetDTO
 	return out
 }
 
-// findingFromDB converts a standalone DBFinding row to a FindingDTO. task_id and
-// task_description are empty when the originating task has been deleted (NULL).
+// findingFromDB convierte una fila independiente DBFinding en un FindingDTO. task_id y
+// task_description van vacíos cuando la tarea de origen fue eliminada (NULL).
 func findingFromDB(f *db.DBFinding, assets map[int64]*db.Asset) FindingDTO {
 	status := f.Status
 	if status == "" {
@@ -463,12 +467,12 @@ func findingFromDB(f *db.DBFinding, assets map[int64]*db.Asset) FindingDTO {
 		d.TaskDescription = f.TaskDescription
 	}
 	if f.NodeID != nil {
-		d.IntentID = "" // node_id is the finding node, not the intent; keep IntentID empty
+		d.IntentID = "" // node_id es el nodo del hallazgo, no la intención; IntentID se deja vacío
 	}
 	return d
 }
 
-// ---- Activity (frontend "Activity") ----
+// ---- Activity ("Activity" en el frontend) ----
 
 type ActivityDTO struct {
 	Seq          int64           `json:"seq"`                 // db Activity.ID
@@ -484,8 +488,8 @@ type ActivityDTO struct {
 	Metadata     json.RawMessage `json:"metadata,omitempty"`
 	SourceTaskID string          `json:"source_task_id,omitempty"`
 	Inherited    bool            `json:"inherited,omitempty"`
-	MainSeg      *int            `json:"main_seg,omitempty"` // main-agent conversation segment (nil for non-mainagent rows)
-	// token usage (set only on kind='result'); used for per-session token totals.
+	MainSeg      *int            `json:"main_seg,omitempty"` // segmento de conversación del agente principal (nil en filas que no son mainagent)
+	// uso de tokens (solo se llena en kind='result'); sirve para los totales de tokens por sesión.
 	InputTokens      *int `json:"input_tokens,omitempty"`
 	OutputTokens     *int `json:"output_tokens,omitempty"`
 	CacheReadTokens  *int `json:"cache_read_tokens,omitempty"`
@@ -507,7 +511,7 @@ func activityDTO(a db.Activity) ActivityDTO {
 		ToolUseID:        a.ToolUseID,
 		IsError:          a.IsError,
 		Summary:          a.Summary,
-		Detail:           a.Detail, // list endpoint leaves this empty (lazy)
+		Detail:           a.Detail, // el endpoint de lista lo deja vacío (carga diferida)
 		Metadata:         a.Metadata,
 		InputTokens:      a.InputTokens,
 		OutputTokens:     a.OutputTokens,
@@ -530,7 +534,7 @@ func activityDTOs(in []db.Activity) []ActivityDTO {
 	return out
 }
 
-// ---- Agent (frontend "Agent") — string id ----
+// ---- Agent ("Agent" en el frontend): id de tipo string ----
 
 type AgentDTO struct {
 	ID               string `json:"id"`
@@ -544,12 +548,12 @@ type AgentDTO struct {
 	RunSecs          int    `json:"run_seconds"`
 	WebSearch        bool   `json:"web_search"`
 	InteractiveShell bool   `json:"interactive_shell"`
-	LLMProfileID     *int64 `json:"llm_profile_id"` // 绑定的 LLM 配置;null=跟随任务/全局
-	// P3 触发后处理策略(仅自定义 agent 有意义)。
+	LLMProfileID     *int64 `json:"llm_profile_id"` // configuración LLM vinculada; null = sigue la de la tarea/global
+	// Estrategia de posprocesamiento de disparos P3 (solo tiene sentido en agentes personalizados).
 	TriggerRunMode     string `json:"trigger_run_mode"`
 	TriggerMergeMode   string `json:"trigger_merge_mode"`
 	TriggerMaxParallel int    `json:"trigger_max_parallel"`
-	// binding counts (populated only by the list endpoint) — shown on agent cards.
+	// conteos de vinculaciones (solo los llena el endpoint de lista): se muestran en las tarjetas de agentes.
 	McpCount   int `json:"mcp_count"`
 	SkillCount int `json:"skill_count"`
 	ToolCount  int `json:"tool_count"`
@@ -583,7 +587,7 @@ func agentDTOs(in []*db.Agent) []AgentDTO {
 	return out
 }
 
-// ---- LLMProfile (frontend "LLMProfile") — string id ----
+// ---- LLMProfile ("LLMProfile" en el frontend): id de tipo string ----
 
 type LLMProfileDTO struct {
 	ID              string  `json:"id"`
@@ -599,23 +603,30 @@ type LLMProfileDTO struct {
 	ThinkingType    string  `json:"thinking_type"`
 	ReasoningEffort string  `json:"reasoning_effort"`
 	IsDefault       bool    `json:"is_default"`
-	// 轮询(故障转移)参数：priority 越大越先被选中(激活配置恒为链首)；
-	// pool_exclude=true 则不作为故障转移目标，但仍可被 agent/任务显式绑定。
+	// Parámetros de rotación (conmutación por error): a mayor priority, antes se elige (la configuración
+	// activa siempre va a la cabeza de la cadena); pool_exclude=true → no sirve como destino de la
+	// conmutación, pero un agente/una tarea todavía puede vincularla explícitamente.
 	Priority    int  `json:"priority"`
 	PoolExclude bool `json:"pool_exclude"`
-	// 收发模式：true=流式(SSE) | false=非流式。没有 omitempty —— false 必须出现在
-	// 响应里，否则前端读不到「非流式」，开关会回落成默认的流式。
+	// Modo de envío y recepción: true = stream (SSE) | false = sin stream. No lleva omitempty: false
+	// debe aparecer en la respuesta; si no, el frontend no puede leer «sin stream» y el interruptor
+	// vuelve al valor por defecto, con stream.
 	Streaming bool `json:"streaming"`
-	// 单次回复输出上限(0=不发送，由服务端默认值决定)，以及它用哪个请求字段名
-	// (''=max_tokens | 'max_completion_tokens'，仅 openai 格式有意义)。
+	// Límite de salida de una sola respuesta (0 = no se envía, lo decide el valor por defecto del
+	// servidor del proveedor) y el nombre del campo de la solicitud que usa (''=max_tokens |
+	// 'max_completion_tokens', solo tiene sentido en el formato openai).
 	MaxTokens      int    `json:"max_tokens"`
 	MaxTokensField string `json:"max_tokens_field"`
-	// 自定义会话头名：非空时每次请求带该 HTTP 头，头值=当前会话/意图的 session id。
-	// ''=不发送。用于按 session-id 头做提示缓存/粘性路由的网关。
+	// Nombre del encabezado de sesión personalizado: si no está vacío, cada solicitud lleva ese
+	// encabezado HTTP, con el session id de la sesión/intención actual como valor. '' = no se envía. Es
+	// para gateways que usan el encabezado session-id para la caché de prompts o el enrutamiento
+	// persistente.
 	SessionHeaderKey string `json:"session_header_key"`
-	// 本配置对重试的覆盖(建连/空响应/同 provider 安全窗口)。每项 attempts:
-	// 0=继承全局策略 | -1=关闭该层重试 | >0=次数；interval_ms: 0=用默认指数退避 |
-	// >0=改用该固定毫秒间隔。全 0 = 完全跟随全局，即历史行为。
+	// Sobrescritura de reintentos de esta configuración (conexión/respuesta vacía/ventana segura en el
+	// mismo provider). En cada una, attempts: 0 = hereda la política global | -1 = desactiva los
+	// reintentos de esa capa | >0 = número de reintentos; interval_ms: 0 = usa la espera exponencial por
+	// defecto | >0 = usa ese intervalo fijo en milisegundos. Todo en 0 = sigue por completo la global, es
+	// decir, el comportamiento histórico.
 	Retry db.RetryOverride `json:"retry"`
 }
 
@@ -652,7 +663,7 @@ func llmProfileDTOs(in []*db.LLMProfile) []LLMProfileDTO {
 	return out
 }
 
-// idStrings formats a slice of int64 ids as strings (for visibility agent ids).
+// idStrings da formato de cadenas a un slice de ids int64 (para los ids de agentes de visibilidad).
 func idStrings(in []int64) []string {
 	out := make([]string, 0, len(in))
 	for _, v := range in {

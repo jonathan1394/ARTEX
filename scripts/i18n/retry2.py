@@ -1,4 +1,4 @@
-# Used to produce the ARTEX English UI build.
+# Se usó para generar la versión en inglés de la interfaz de ARTEX.
 import json, os, subprocess, time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -15,7 +15,7 @@ SCHEMA = json.dumps({
 })
 
 def run_agy_json(prompt, schema, timeout=1800):
-    """Run agy with model fallback; returns raw stdout (may embed NDJSON)."""
+    """Ejecuta agy con modelo de respaldo; devuelve el stdout sin procesar (puede incluir NDJSON)."""
     import subprocess
     for m in ["gpt-oss-120b-medium", "gemini-3.8-flash-low"]:
         cmd = ["agy", "--model", m, "--dangerously-skip-permissions",
@@ -24,12 +24,12 @@ def run_agy_json(prompt, schema, timeout=1800):
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                                cwd=BASE)
         except subprocess.TimeoutExpired:
-            print(f"[{m}] timeout", flush=True)
+            print(f"[{m}] tiempo límite agotado", flush=True)
             continue
         out = (r.stdout or "").strip()
         if out and '"structured_output"' in out:
             return out, m
-        print(f"[{m}] bad/empty output", flush=True)
+        print(f"[{m}] salida vacía o no válida", flush=True)
     return "", None
 
 
@@ -38,7 +38,7 @@ trans = {}
 if os.path.exists(OUT):
     trans = json.load(open(OUT, encoding="utf-8"))
 todo = [s for s in strings if s["id"] not in trans]
-print(f"todo={len(todo)}", flush=True)
+print(f"pendientes={len(todo)}", flush=True)
 
 def parse_structured(out):
     for line in out.splitlines()[::-1]:
@@ -73,7 +73,7 @@ def translate_batch(batch, idx):
     return None
 
 batches = [todo[i:i+CHUNK] for i in range(0, len(todo), CHUNK)]
-print(f"batches: {len(batches)} x {CHUNK}", flush=True)
+print(f"lotes: {len(batches)} x {CHUNK}", flush=True)
 
 def run_one(idx):
     res = translate_batch(batches[idx], idx)
@@ -82,7 +82,7 @@ def run_one(idx):
         json.dump(trans, open(OUT, "w", encoding="utf-8"), ensure_ascii=False)
         print(f"[t{idx}] ok {len(trans)}", flush=True)
     else:
-        print(f"[t{idx}] FAILED", flush=True)
+        print(f"[t{idx}] FALLÓ", flush=True)
     return idx
 
 with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
@@ -90,4 +90,4 @@ with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
 
 json.dump(trans, open(OUT, "w", encoding="utf-8"), ensure_ascii=False)
 missing = [s["id"] for s in strings if s["id"] not in trans]
-print(f"ALL DONE missing={len(missing)}", flush=True)
+print(f"TODO LISTO faltantes={len(missing)}", flush=True)

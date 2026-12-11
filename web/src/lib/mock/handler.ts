@@ -1,6 +1,7 @@
-// Mock 路由：把 (method, path) 映射到 lib/mock/data 的静态数据。
-// 未命中的一律返回安全默认（[] / {} / {ok:true}），保证任何页面都不崩。
-// 只在 NEXT_PUBLIC_MOCK=1 时经由 api.ts 的 http() 短路进入这里。
+// Rutas mock: asigna (method, path) a los datos estáticos de lib/mock/data.
+// Lo que no coincide devuelve siempre un valor predeterminado seguro ([] / {} / {ok:true}), para
+// que ninguna página se caiga.
+// Solo se llega aquí con NEXT_PUBLIC_MOCK=1, mediante el atajo de http() en api.ts.
 
 import {
   classifyCompanyScopeLine,
@@ -37,8 +38,9 @@ import * as D from "./data";
 
 const delay = (ms = 120) => new Promise((r) => setTimeout(r, ms));
 
-// Requests mutate a runtime copy, never the exported fixtures. This keeps module
-// initialization deterministic for tests/HMR while preserving state across mock calls.
+// Las peticiones modifican una copia en tiempo de ejecución, nunca los datos exportados. Así la
+// inicialización del módulo es determinista para pruebas/HMR y se conserva el estado entre
+// llamadas al mock.
 const mockInterceptHistory = structuredClone(D.interceptHistory);
 const mockInterceptPending = structuredClone(D.interceptPending);
 const mockInterceptDetails = structuredClone(D.interceptDetails);
@@ -51,10 +53,12 @@ const mockConversations = structuredClone(D.conversations);
 const mockRetests: FindingRetest[] = [];
 const mockRetestMessages: Record<number, Activity[]> = {};
 
-// ── 关联流量证据(finding traffic) ─────────────────────────────────────────────
-// 后端把请求/响应快照独立存到 evidence 表,前端详情页用 FindingTrafficPanel 展示。
-// demo 里为部分漏洞预置绑定,快照直接引用 mock 抓包(data.traffic.exchanges),
-// 其余漏洞返回空绑定。缺了这套路由,详情页会因读到空对象、访问 bindings.length 崩整页。
+// ── Evidencia de tráfico asociado (finding traffic) ───────────────────────────
+// El backend guarda aparte, en la tabla evidence, las capturas de petición/respuesta, y la página
+// de detalle las muestra con FindingTrafficPanel. En la demo se predefinen vínculos para algunas
+// vulnerabilidades, con capturas que apuntan directo al tráfico mock (data.traffic.exchanges); las
+// demás devuelven vínculos vacíos. Sin estas rutas, la página de detalle leería un objeto vacío y,
+// al acceder a bindings.length, se caería entera.
 const mockExchangeById = new Map((D.traffic.exchanges ?? []).map((exchange) => [exchange.id, exchange]));
 
 interface MockBindingSeed {
@@ -63,8 +67,9 @@ interface MockBindingSeed {
   note?: string;
 }
 
-// 每条漏洞预置的流量证据(finding id → 绑定的抓包)。选取与漏洞语义对应的请求,
-// 让 demo 详情页的「关联流量」区块看起来真实。
+// Evidencia de tráfico predefinida de cada vulnerabilidad (finding id → capturas vinculadas). Se
+// eligen peticiones que correspondan a la semántica de la vulnerabilidad, para que el bloque
+// «Tráfico asociado» de la página de detalle de la demo se vea real.
 const mockFindingTrafficSeeds: Record<string, MockBindingSeed[]> = {
   "f-1": [{ traffic_id: "x-2", role: "proof", note: "q Parameter injection payload: response shows MSSQL error." }],
   "f-2": [
@@ -82,7 +87,7 @@ const mockFindingTrafficSeeds: Record<string, MockBindingSeed[]> = {
   "f-17": [{ traffic_id: "x-19", role: "proof", note: "psexec Log into domain controller using svc_deploy DC01." }],
 };
 
-// demo 用固定报文正文,避免详情页 Request/Response 空白。
+// La demo usa cuerpos de mensaje fijos para que Request/Response no aparezcan en blanco en el detalle.
 const mockEvidenceBodies: Record<string, { req: string; resp: string }> = {
   "x-2": {
     req: "q=1' AND 1=CONVERT(int,@@version)--",
@@ -103,7 +108,8 @@ const mockEvidenceBodies: Record<string, { req: string; resp: string }> = {
   "x-19": { req: "[psexec] acme/svc_deploy@10.10.10.10", resp: "[*] Got SYSTEM on DC01" },
 };
 
-// 运行期状态:finding id → 绑定列表(可增删改序,demo 内存态)。首次访问按种子初始化。
+// Estado en tiempo de ejecución: finding id → lista de vínculos (se puede agregar, quitar, editar y
+// reordenar; la demo lo guarda en memoria). Se inicializa con la semilla en el primer acceso.
 const mockFindingTraffic: Record<string, FindingTrafficBinding[]> = {};
 const mockFindingTrafficVersion: Record<string, number> = {};
 let mockBindingSeq = 900;
@@ -115,7 +121,7 @@ function mockBuildSnapshot(trafficId: string): TrafficEvidenceSnapshot {
   try {
     if (exchange) pathAndQuery = new URL(exchange.url).pathname + new URL(exchange.url).search;
   } catch {
-    // 保底用根路径。
+    // Como último recurso se usa la ruta raíz.
   }
   const body = mockEvidenceBodies[trafficId];
   return {
@@ -157,7 +163,8 @@ function mockTrafficSummary(findingID: string): FindingTraffic {
   const bindings = mockTrafficBindings(findingID).map((binding, index) => ({
     ...binding,
     position: index,
-    // 列表/摘要接口剥掉报文头,与后端 trafficSummary 一致。
+    // Los endpoints de lista/resumen quitan las cabeceras del mensaje, igual que trafficSummary del
+    // backend.
     snapshot: { ...binding.snapshot, req_head: "", resp_head: "" },
   }));
   const version = mockFindingTrafficVersion[findingID] ?? 1;
@@ -461,8 +468,9 @@ function mockAssetMatchesDSL(asset: Asset, dsl: string): boolean {
   return query.split(/\s+/).every((term) => haystack.includes(term));
 }
 
-// mockFilterFindings 应用发现页的公共筛选(严重度/状态/类型/任务/关键词),资产
-// 子树筛选另走 mockApplyAssetScope —— 与后端 FindingFilter.where() 的分工一致。
+// mockFilterFindings aplica los filtros comunes de la página de hallazgos (severidad/estado/tipo/
+// tarea/palabra clave); el filtro por subárbol de activos va aparte en mockApplyAssetScope, con el
+// mismo reparto que FindingFilter.where() del backend.
 function mockFilterFindings(q: URLSearchParams): (typeof mockFindings)[number][] {
   let list = mockFindings.filter((finding) => mockFindingMatchesQuery(finding, q.get("q")));
   const severity = q.get("severity");
@@ -487,15 +495,17 @@ function mockFindingMatchesQuery(finding: (typeof mockFindings)[number], query: 
   );
 }
 
-// ── 「按资产」视图 ────────────────────────────────────────────────────────────
-// 后端把树建在 db/finding_assets.go 里(只收有发现的资产 + 逐层补齐祖先,计数沿
-// 祖先链去重累加)。这里用同一套父子优先级在内存里重放一遍,让 demo 模式的层级、
-// 计数、子树筛选与真后端保持一致。
+// ── Vista «Por activo» ───────────────────────────────────────────────────────
+// El backend arma el árbol en db/finding_assets.go (solo incluye activos con hallazgos + completa
+// los ancestros nivel por nivel; los conteos se deduplican y se acumulan por la cadena de
+// ancestros). Aquí se repite en memoria con la misma prioridad padre-hijo, para que en modo demo la
+// jerarquía, los conteos y el filtro por subárbol coincidan con el backend real.
 
 const UNASSIGNED_ASSET = "__none__";
 
 function mockAssetLabel(asset: (typeof mockAssets)[number]): string {
-  // 没有 URL 的服务补端口,否则标签会和宿主 IP/域名那行完全一样(与后端一致)。
+  // A los servicios sin URL se les agrega el puerto; si no, su etiqueta sería idéntica a la fila de la
+  // IP/dominio anfitrión (igual que en el backend).
   if (asset.type === "service" && !asset.url) {
     const host = asset.domain || asset.ip;
     if (host && asset.port) return `${host}:${asset.port}`;
@@ -503,7 +513,8 @@ function mockAssetLabel(asset: (typeof mockAssets)[number]): string {
   return asset.url || asset.domain || asset.ip || asset.app_name || `#${asset.id}`;
 }
 
-// mockAssetHost 与后端 hostPortOf 一致:优先 domain,其次 URL 里的 host,最后 ip。
+// mockAssetHost coincide con hostPortOf del backend: primero domain, luego el host de la URL y al
+// final ip.
 function mockAssetHost(asset: (typeof mockAssets)[number]): { host: string; port: number } {
   let host = asset.domain ?? "";
   let port = asset.port ?? 0;
@@ -513,7 +524,7 @@ function mockAssetHost(asset: (typeof mockAssets)[number]): { host: string; port
       host = url.hostname.replace(/^\[|\]$/g, "");
       if (!port) port = Number(url.port) || (url.protocol === "https:" ? 443 : 80);
     } catch {
-      // 非法 URL 就退回 ip。
+      // Si la URL no es válida, se recurre a ip.
     }
   }
   if (!host) host = asset.ip ?? "";
@@ -536,14 +547,16 @@ interface MockAssetTreeNode {
   last_found_at: string;
 }
 
-// mockBuildAssetTree 从一批(已按其它条件筛过的)发现构建资产树。
+// mockBuildAssetTree arma el árbol de activos a partir de un lote de hallazgos (ya filtrados por las
+// demás condiciones).
 function mockBuildAssetTree(list: (typeof mockFindings)[number][]): MockAssetTreeNode[] {
   const hit = new Set<number>();
   for (const finding of list) {
     for (const ref of finding.assets ?? []) hit.add(Number(ref.id));
   }
 
-  // 收集命中的资产 + 逐层补齐祖先(宿主 service / 子域名 / IP / 根域名)。
+  // Reúne los activos que coinciden + completa los ancestros nivel por nivel (service anfitrión /
+  // subdominio / IP / dominio raíz).
   const picked = new Map<number, (typeof mockAssets)[number]>();
   for (const asset of mockAssets) if (hit.has(asset.id)) picked.set(asset.id, asset);
   for (let round = 0; round < 4; round++) {
@@ -591,7 +604,7 @@ function mockBuildAssetTree(list: (typeof mockFindings)[number][]): MockAssetTre
     });
   }
 
-  // 父子关系:与 db/finding_assets.go 的 firstOf 优先级顺序一致。
+  // Relación padre-hijo: mismo orden de prioridad que firstOf en db/finding_assets.go.
   const find = (predicate: (a: (typeof mockAssets)[number]) => boolean) => {
     const asset = [...picked.values()].find(predicate);
     return asset ? key(asset.id) : "";
@@ -625,7 +638,8 @@ function mockBuildAssetTree(list: (typeof mockFindings)[number][]): MockAssetTre
     }
   }
 
-  // 企业层:只给确实有归属的顶层资产(根域名 / IP / 应用)补,没有归属就自己是顶层。
+  // Nivel de empresa: solo se agrega a los activos de nivel superior que de verdad pertenecen a una
+  // (dominio raíz / IP / aplicación); si no pertenecen a ninguna, quedan ellos mismos en el nivel superior.
   for (const node of [...nodes.values()]) {
     if (node.parent || !node.company_id) continue;
     if (!["root_domain", "ip", "app"].includes(node.kind)) continue;
@@ -651,7 +665,8 @@ function mockBuildAssetTree(list: (typeof mockFindings)[number][]): MockAssetTre
     parentOf.set(node.key, companyKey);
   }
 
-  // 计数:一条发现沿它每个资产的祖先链向上,收集去重后的 key 集合再逐个 +1。
+  // Conteo: cada hallazgo sube por la cadena de ancestros de cada uno de sus activos, se reúne el
+  // conjunto de keys sin duplicados y se suma 1 a cada una.
   const unassigned: MockAssetTreeNode = {
     key: UNASSIGNED_ASSET,
     kind: "none",
@@ -699,8 +714,9 @@ function mockBuildAssetTree(list: (typeof mockFindings)[number][]): MockAssetTre
   return out;
 }
 
-// mockAssetScopeIds 把资产树节点 key 展开成整棵子树的资产 id 集合,与后端
-// applyAssetScope 同义。miss=true 表示该节点在当前筛选下不存在 → 结果恒空。
+// mockAssetScopeIds expande la key de un nodo del árbol al conjunto de ids de activos de todo su
+// subárbol, con el mismo sentido que applyAssetScope del backend. miss=true significa que el nodo
+// no existe con el filtro actual → el resultado siempre es vacío.
 function mockAssetScopeIds(
   scope: string,
   list: (typeof mockFindings)[number][],
@@ -729,8 +745,9 @@ function mockAssetScopeIds(
   return { ids, none: false, miss: ids.size === 0 };
 }
 
-// mockApplyAssetScope 按 asset_scope 收窄一批发现。「未关联」同时收 assets 为空
-// 与指向已删资产的发现,和树上那个桶的口径一致。
+// mockApplyAssetScope acota un lote de hallazgos según asset_scope. «Sin asociar» incluye tanto los
+// hallazgos con assets vacío como los que apuntan a activos eliminados, con el mismo criterio que
+// ese grupo del árbol.
 function mockApplyAssetScope(
   list: (typeof mockFindings)[number][],
   scope: string | null,
@@ -815,8 +832,9 @@ function mockProfileResolution(profileID: number | undefined, source: TaskLLMRes
   };
 }
 
-// Mirrors the backend precedence in server/task_resolution.go:
-// Agent 绑定 → 任务 LLM 配置链 → 全局配置 → 环境配置。
+// Replica la precedencia del backend en server/task_resolution.go:
+// vínculo del agente → cadena de configuraciones LLM de la tarea → configuración global →
+// configuración del entorno.
 function mockRoleResolution(task: Task, agentKey: "mainagent" | "planner" | "worker"): TaskLLMResolution {
   const agent = D.agents.find((item) => item.key === agentKey);
   if (agent?.llm_profile_id) {
@@ -906,9 +924,9 @@ function sendMockWorkerMessage(
     return { ok: false, state: intent.state, error: "Message cannot exceed 4000 characters" };
   }
 
-  // The real endpoint transitions the intent paused->running, records the user turn,
-  // and runs it in a dedicated goroutine outside the worker pool. Keep the mock in
-  // sync: flip to running immediately and emit the visible user activity.
+  // El endpoint real pasa la intención de paused a running, registra el turno del usuario y la ejecuta
+  // en una goroutine dedicada fuera del pool de workers. Mantén el mock sincronizado: cambia a
+  // running de inmediato y emite la actividad visible del usuario.
   intent.state = "running";
   const activitySeq = nextMockWorkerMessageActivitySeq++;
   const workerMessage: MockWorkerMessage = {
@@ -1054,12 +1072,12 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     };
   }
 
-  // ── auth：让 demo 直接进主界面 ──
+  // ── autenticación: deja que la demo entre directo a la interfaz principal ──
   if (path === "/auth/status") return { initialized: true };
   if (path === "/auth/login" || path === "/auth/init") return { token: "mock-demo" };
   if (path === "/auth/change-password") return { ok: true };
 
-  // ── task cold archives ──
+  // ── archivos en frío de tareas ──
   if (path === "/task-archives" && m === "GET") {
     const page = Math.max(1, Number(q.get("page")) || 1);
     const size = Math.min(100, Math.max(1, Number(q.get("size")) || 20));
@@ -1160,7 +1178,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return publicMockTaskArchive(mockArchiveTask(seg[1]));
   }
 
-  // ── tasks ──
+  // ── tareas ──
   if (path === "/tasks" && m === "GET") {
     sortMockTasks();
     return { tasks: mockTasks.map(publicMockTask), active: mockActiveTask };
@@ -1383,8 +1401,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
         findingsDeleted++;
       }
     } else {
-      // PostgreSQL uses ON DELETE SET NULL for retained findings. Keep the mock
-      // grouped view consistent by moving them into the unassigned/deleted bucket.
+      // PostgreSQL usa ON DELETE SET NULL para los hallazgos conservados. Mantén coherente la vista
+      // agrupada del mock moviéndolos al grupo sin asignar/eliminado.
       for (const finding of mockFindings) {
         if (finding.task_id !== id) continue;
         finding.task_id = undefined;
@@ -1462,7 +1480,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       }
       const numId = Number(id.replace(/\D/g, "")) || 0;
       if (b.mode === "hard") {
-        // 真删除:从列表移除,返回级联删除计数。
+        // Borrado real: se quita de la lista y se devuelve el conteo del borrado en cascada.
         mockIntents.splice(index, 1);
         return {
           id: numId,
@@ -1475,7 +1493,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
           },
         };
       }
-      // 假删除(默认):置 deleted + 记删除原因,保留节点。
+      // Borrado lógico (predeterminado): se marca deleted + se guarda el motivo y se conserva el nodo.
       intent.state = "deleted";
       intent.delete_reason = String(b.reason ?? "");
       return { id: numId, state: "deleted" };
@@ -1514,12 +1532,12 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { active: mockActiveTask };
   }
 
-  // ── 覆盖度 / 覆盖图 / 资产关联（任务维度）──
+  // ── Cobertura / mapa de cobertura / asociaciones de activos (a nivel de tarea) ──
   if (seg[0] === "tasks" && seg[2] === "coverage" && seg.length === 3) return D.coverage;
   if (seg[0] === "tasks" && seg[2] === "coverage-graph") return D.coverageGraph;
   if (seg[0] === "tasks" && seg[2] === "asset-refs") return D.assetRefsFor(Number(q.get("asset_id") ?? 0));
 
-  // ── 任务测试范围（增删查）──
+  // ── Alcance de prueba de la tarea (agregar, eliminar, consultar) ──
   if (seg[0] === "tasks" && seg[2] === "scope" && seg.length === 3 && m === "GET") {
     return { scope: mockTaskScopes.get(seg[1]) ?? [] };
   }
@@ -1548,7 +1566,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { ok: true };
   }
 
-  // ── 全局 llm_usage 聚合（仪表盘新版视图，demo）──
+  // ── Agregado global de llm_usage (nueva vista del panel, demo) ──
   if (path === "/tokens/usage")
     return {
       by_profile: [
@@ -1587,7 +1605,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       ],
     };
 
-  // ── 按模型 token 用量（demo：一条示例）──
+  // ── Uso de tokens por modelo (demo: un ejemplo) ──
   if (path === "/llm/records/by-model")
     return {
       models: [
@@ -1610,16 +1628,17 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       ],
     };
 
-  // ── 工作空间文件管理器（demo：静态示例树；写/建/删走下方写兜底 {ok:true}）──
+  // ── Administrador de archivos del espacio de trabajo (demo: árbol de ejemplo estático;
+  // escribir/crear/eliminar van por el respaldo de escritura de abajo {ok:true}) ──
   if (path === "/workspace/list") return D.workspaceList(q.get("path") ?? "");
   if (path === "/workspace/read") return D.workspaceRead(q.get("path") ?? "");
 
-  // ── stats ──
+  // ── estadísticas ──
   if (path === "/stats") {
     return D.stats(task, { tasks: mockTasks, findings: mockFindings, activeTask: mockActiveTask });
   }
 
-  // ── assets ──
+  // ── activos ──
   if (path === "/assets/counts") return mockAssetCounts(q.get("task_id"));
   if (path === "/assets" && m === "GET") {
     const type = q.get("type") ?? "";
@@ -1795,7 +1814,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { assets };
   }
 
-  // ── companies ──
+  // ── empresas ──
   if (path === "/companies" && m === "GET") return structuredClone(mockCompanies);
   if (path === "/companies" && m === "POST") {
     const name = String(b.name ?? "").trim();
@@ -1843,11 +1862,12 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { deleted: 1, assets_deleted: assetsDeleted };
   }
 
-  // ── exploration ──
+  // ── exploración ──
   if (path === "/exploration/frontier") return D.frontier;
   if (path === "/exploration/findings/stats") {
     const vulnclasses = Array.from(new Set(mockFindings.map((f) => f.vulnclass))).sort();
-    // 「按任务」下拉:有漏洞的任务 + 描述 + 条数(mock 任务 id 是字符串,直接当 id 用)。
+    // Desplegable «por tarea»: tareas con vulnerabilidades + descripción + cantidad (en el mock el id de
+    // la tarea es una cadena y se usa directo como id).
     const taskMap = new Map<string, { name: string; description: string; count: number }>();
     for (const f of mockFindings) {
       if (!f.task_id) continue;
@@ -2002,7 +2022,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       queued: false,
     };
   }
-  // 关联流量证据:列表 / 绑定 / 编辑 / 解绑 / 排序 / 单条报文详情(demo 内存态)。
+  // Evidencia de tráfico asociado: listar / vincular / editar / desvincular / ordenar / detalle de un
+  // mensaje (la demo lo guarda en memoria).
   // seg = ["exploration","findings",<id>,"traffic", ...]
   if (seg[0] === "exploration" && seg[1] === "findings" && seg[3] === "traffic") {
     const findingID = seg[2];
@@ -2012,7 +2033,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       mockFindingTrafficVersion[findingID] = (mockFindingTrafficVersion[findingID] ?? 1) + 1;
     };
 
-    // 单条报文详情:GET /traffic/{binding_id}
+    // Detalle de un mensaje: GET /traffic/{binding_id}
     if (seg.length === 5 && seg[4] !== "order" && m === "GET") {
       const binding = bindings.find((item) => item.id === seg[4]);
       if (!binding) throw new Error("Evidence does not exist");
@@ -2023,7 +2044,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
         response: mockEvidencePreview(body.resp),
       };
     }
-    // 报文正文分页:GET /traffic/{binding_id}/body —— demo 正文不截断,直接返回空续页。
+    // Paginación del cuerpo del mensaje: GET /traffic/{binding_id}/body; en la demo el cuerpo no se
+    // trunca, así que se devuelve directamente una página de continuación vacía.
     if (seg.length === 6 && seg[5] === "body" && m === "GET") {
       const binding = bindings.find((item) => item.id === seg[4]);
       if (!binding) throw new Error("Evidence does not exist");
@@ -2031,7 +2053,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       const side = q.get("side") === "request" ? body.req : body.resp;
       return mockEvidencePreview(side);
     }
-    // 绑定流量:POST /traffic
+    // Vincular tráfico: POST /traffic
     if (seg.length === 4 && m === "POST") {
       const refs = Array.isArray(b.traffic_refs) ? (b.traffic_refs as MockBindingSeed[]) : [];
       for (const ref of refs) {
@@ -2050,14 +2072,14 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       bumpVersion();
       return mockTrafficSummary(findingID);
     }
-    // 排序:PUT /traffic/order
+    // Ordenar: PUT /traffic/order
     if (seg.length === 5 && seg[4] === "order" && m === "PUT") {
       const order = Array.isArray(b.binding_ids) ? (b.binding_ids as string[]) : [];
       bindings.sort((left, right) => order.indexOf(left.id) - order.indexOf(right.id));
       bumpVersion();
       return mockTrafficSummary(findingID);
     }
-    // 编辑说明 / 解绑:PATCH|DELETE /traffic/{binding_id}
+    // Editar la nota / desvincular: PATCH|DELETE /traffic/{binding_id}
     if (seg.length === 5 && (m === "PATCH" || m === "DELETE")) {
       const index = bindings.findIndex((item) => item.id === seg[4]);
       if (index < 0) throw new Error("Evidence does not exist");
@@ -2070,10 +2092,11 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       bumpVersion();
       return mockTrafficSummary(findingID);
     }
-    // 列表:GET /traffic
+    // Listar: GET /traffic
     return mockTrafficSummary(findingID);
   }
-  // 单条 finding:GET 详情 / PATCH 改状态/严重度/名称/类别(demo 直接改内存对象)。
+  // Un solo finding: GET detalle / PATCH cambia estado/severidad/nombre/categoría (la demo modifica
+  // directo el objeto en memoria).
   if (seg[0] === "exploration" && seg[1] === "findings" && seg.length === 3 && seg[2] !== "stats") {
     const f = mockFindings.find((x) => x.id === seg[2]);
     if (!f) return {};
@@ -2099,8 +2122,9 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     };
   }
   if (path === "/exploration/findings") {
-    // finding_id=id：真后端用独立表行 id 作为状态/详情句柄,mock 里用自身 id 顶上。
-    // report 仅详情接口返回,列表剥掉(与后端一致)。
+    // finding_id=id: el backend real usa el id de fila de una tabla aparte como referencia de
+    // estado/detalle; en el mock se usa el propio id en su lugar.
+    // report solo lo devuelve el endpoint de detalle; en la lista se quita (igual que el backend).
     const withFid = (f: (typeof mockFindings)[number]) => ({
       ...f,
       report: undefined,
@@ -2117,7 +2141,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
           ...(f.task_id !== task ? { inherited: true, source_task_id: f.task_id } : {}),
         }));
     }
-    // 全局:带 page/limit → 分页对象;否则裸数组(dashboard)。
+    // Global: con page/limit → objeto paginado; si no, arreglo simple (dashboard).
     if (!q.has("page") && !q.has("limit")) return mockFindings.map(withFid);
     const sev = { critical: 4, high: 3, medium: 2, low: 1 } as const;
     const list = mockApplyAssetScope(mockFilterFindings(q), q.get("asset_scope"));
@@ -2156,8 +2180,9 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     };
   }
   if (path === "/exploration/graph") return D.explorationGraph;
-  // 播报板:和后端 /exploration/nodes 同语义 —— 按创建顺序(mock 里用 ts + id)分页,
-  // 并带上这一页涉及的边与边另一端的节点。
+  // Tablero de transmisión: misma semántica que /exploration/nodes del backend: pagina por orden de
+  // creación (en el mock, con ts + id) e incluye las aristas de esta página y los nodos de su otro
+  // extremo.
   if (path === "/exploration/nodes") {
     const all = D.explorationGraph.nodes;
     const kinds = new Set((q.get("kind") ?? "").split(",").filter(Boolean));
@@ -2172,7 +2197,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       .filter(
         (n) =>
           !needle ||
-          // 内容 / 来源 / 节点 id 任一命中即可(id 兼容「#41」写法)。
+          // Basta con que coincida el contenido, el origen o el id del nodo (el id admite la forma «#41»).
           `${n.payload ?? ""} ${n.origin} ${n.id}`.toLowerCase().includes(needle.replace(/^#/, "")),
       )
       .sort((a, b) => {
@@ -2190,7 +2215,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
         if (node) refs[id] = node;
       }
     }
-    // 顺带带上本页节点(含邻居)锚定的资产,供展开时展示。
+    // De paso se incluyen los activos anclados a los nodos de esta página (vecinos incluidos), para
+    // mostrarlos al expandir.
     const assets: Record<string, ReturnType<typeof D.nodeAssetsFor>> = {};
     for (const id of new Set([...onPage, ...Object.keys(refs)])) {
       const anchored = D.nodeAssetsFor(id);
@@ -2211,7 +2237,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (path === "/tokens/daily") return D.dailyTokens;
   if (path === "/tokens/conversations") return D.convTokens;
 
-  // ── traffic / audit / settings ──
+  // ── tráfico / auditoría / ajustes ──
   if (path === "/audit") return D.audit;
   if (path === "/traffic" && m === "DELETE") return { deleted: 0 };
   if (path === "/traffic/hosts" && m === "DELETE") return { deleted: (b.hosts as unknown[])?.length ?? 0 };
@@ -2226,7 +2252,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { reply: "(demo) I've injected this suggestion as a high-priority intent; the work agent will execute it soon.", mode: "hint" };
   if (path === "/gc") return { removed: 0 };
 
-  // ── 工具执行历史 ──
+  // ── Historial de ejecución de herramientas ──
   if (path === "/commands" && m === "GET") return { commands: D.commandRecords, total: D.commandRecords.length };
   if (path === "/commands/stats" && m === "GET") {
     const tally = new Map<string, { tool: string; total: number; errors: number }>();
@@ -2266,7 +2292,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (seg[0] === "llm" && seg[1] === "profiles" && seg.length === 3 && m === "DELETE")
     return { deleted: Number(seg[2]) };
 
-  // ── agents ──
+  // ── agentes ──
   if (path === "/agents" && m === "GET") return { agents: D.agents };
   if (path === "/agents" && m === "POST")
     return {
@@ -2285,7 +2311,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { rendered: String(b.template ?? "").replace(/\{\{\.(\w+)\}\}/g, "«$1»") };
   if (seg[0] === "agents" && seg[2] === "visibility" && m === "GET") return D.agentDetail(seg[1]).visibility;
 
-  // ── conversations ──
+  // ── conversaciones ──
   if (path === "/conversations" && m === "GET") {
     sortMockConversations();
     return {
@@ -2366,7 +2392,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { status: "stopped" };
   }
 
-  // ── tools ──
+  // ── herramientas ──
   if (path === "/tools" && m === "GET") return { tools: D.tools };
   if (path === "/tools/custom" && m === "POST") return { key: String(b.key ?? "custom-tool") };
   if (path === "/tools/custom/test") return { output: "(demo) Tool execution output example.", is_error: false };
@@ -2378,7 +2404,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (seg[0] === "mcp" && seg[2] === "refresh") return { tools: D.mcpToolsById[Number(seg[1])] ?? [] };
   if (seg[0] === "mcp" && seg.length === 2 && m === "DELETE") return { deleted: Number(seg[1]) };
 
-  // ── scopesentry（demo：未配置）──
+  // ── scopesentry (demo: sin configurar) ──
   if (path === "/sync/scopesentry/status")
     return { exists: false, configured: false, enabled: false, reachable: false, tools: [] };
   if (path === "/sync/scopesentry/projects") return { projects: [], tag: {} };
@@ -2394,10 +2420,10 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (seg[0] === "skills" && seg[2] === "files" && seg.length >= 4)
     return { content: "# SKILL.md\n\n (demo) This is an example of the skill's documentation file.", file: seg.slice(3).join("/") };
 
-  // ── visibility ──
+  // ── visibilidad ──
   if (seg[0] === "visibility" && m === "GET") return { agents: [] };
 
-  // ── intercept ──
+  // ── intercepción ──
   if (path === "/intercept/rules" && m === "GET") return { rules: D.interceptRules };
   if (seg[0] === "intercept" && seg[1] === "rules" && seg[3] === "toggle")
     return { ok: true, enabled: b.enabled ?? true };
@@ -2474,17 +2500,18 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       daily: [],
     };
 
-  // ── 旁路提问(/btw)：demo 无旁路会话 ──
-  // 必须显式命中：路径以 s 结尾会被下面的读兜底判成集合返回 []，items 就成了 undefined。
+  // ── Preguntas paralelas (/btw): la demo no tiene sesiones paralelas ──
+  // Hay que tratarla de forma explícita: como la ruta termina en s, el respaldo de lectura de abajo
+  // la tomaría por una colección y devolvería [], con lo que items quedaría undefined.
   if (seg.at(-1) === "side-questions") {
     if (m === "GET") return { items: [], current: null, next_cursor: 0, snapshot: null };
     if (m === "POST") throw new Error("Demo mode does not support bypass queries");
   }
 
-  // ── 写操作兜底：成功但不落库 ──
+  // ── Respaldo de escritura: responde éxito, pero no persiste nada ──
   if (["POST", "PUT", "PATCH", "DELETE"].includes(m)) return { ok: true };
 
-  // ── 读兜底：集合类给 []，其余 {} ──
+  // ── Respaldo de lectura: [] para las colecciones, {} para lo demás ──
   return /(\/(tasks|profiles|conversations|rules|history|projects|tokens|agents|servers|skills|tools|findings|intents)s?$)|s$/.test(
     path,
   )

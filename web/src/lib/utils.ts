@@ -5,16 +5,19 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-// 抽屉/对话框(Sheet/Dialog)的 onInteractOutside 关闭判定辅助。
+// Ayuda para decidir si onInteractOutside debe cerrar un panel lateral o diálogo (Sheet/Dialog).
 //
-// 背景:抽屉内的 Radix 弹层(Select 下拉、DropdownMenu、Popover 等)会 portal 到抽屉
-// 之外。开着弹层时点遮罩/抽屉外想收起它,这一次 pointerdown 会被 Select 和 Sheet 两个
-// DismissableLayer 同时处理;Select 先关闭且是 discrete 事件、React 会同步 flush,于是
-// 轮到 Sheet 的处理器时弹层的 data-state 早已翻成 closed —— 在"当下"检测弹层是否打开
-// 天然不可靠(实测已验证)。
+// Contexto: las capas flotantes de Radix dentro del panel (el desplegable de Select, DropdownMenu,
+// Popover, etc.) se montan con un portal fuera del panel. Si hay una abierta y se hace clic en la
+// máscara o fuera del panel para cerrarla, ese pointerdown lo procesan a la vez los dos
+// DismissableLayer, el de Select y el de Sheet. Select se cierra primero y, como es un evento discrete,
+// React hace flush de forma síncrona; por eso, cuando llega el turno del manejador de Sheet, el
+// data-state de la capa flotante ya cambió a closed: detectar «en ese momento» si la capa está abierta
+// es poco fiable por naturaleza (comprobado en la práctica).
 //
-// 正确做法:Radix 的 pointerdown 监听在冒泡阶段;我们在 capture 阶段(早于它)先把
-// "此刻有没有弹层开着"记录下来,onInteractOutside 再读这个记录值来决定是否放行关闭。
+// Solución correcta: el listener de pointerdown de Radix actúa en la fase de bubbling; nosotros
+// registramos antes, en la fase de capture, «si en este instante hay alguna capa flotante abierta», y
+// onInteractOutside lee después ese valor registrado para decidir si permite el cierre.
 function isRadixOverlayOpenNow(): boolean {
   if (typeof document === "undefined") return false;
   return !!document.querySelector(
@@ -35,26 +38,27 @@ if (typeof document !== "undefined") {
     () => {
       overlayOpenAtLastPointerDown = isRadixOverlayOpenNow();
     },
-    true, // capture:抢在 Radix 冒泡阶段的 pointerdown 处理器之前记录
+    true, // capture: registra antes que el manejador de pointerdown de Radix en la fase de bubbling
   );
 }
 
-// radixOverlayWasOpenAtPointerDown 返回"最近一次 pointerdown 发生时是否有 Radix 弹层
-// 开着"。抽屉/对话框据此:开着弹层时点遮罩 → 只收弹层、不关自身。
+// radixOverlayWasOpenAtPointerDown devuelve «si había alguna capa flotante de Radix abierta cuando
+// ocurrió el último pointerdown». El panel o diálogo lo usa así: si se hace clic en la máscara con una
+// capa flotante abierta → solo se cierra la capa, no el propio panel.
 export function radixOverlayWasOpenAtPointerDown(): boolean {
   return overlayOpenAtLastPointerDown;
 }
 
-// copyText 把文本写入剪贴板,返回是否成功。
-// 背景:navigator.clipboard 仅在安全上下文(HTTPS / localhost)可用;通过 IP + HTTP
-// 访问时它为 undefined,此时降级到 execCommand("copy")。
+// copyText escribe el texto en el portapapeles y devuelve si tuvo éxito.
+// Contexto: navigator.clipboard solo está disponible en contextos seguros (HTTPS / localhost); al
+// acceder por IP + HTTP es undefined, y en ese caso se recurre a execCommand("copy").
 export async function copyText(text: string): Promise<boolean> {
   if (navigator.clipboard && window.isSecureContext) {
     try {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      // 继续走降级方案
+      // Continúa con la solución de respaldo
     }
   }
   try {

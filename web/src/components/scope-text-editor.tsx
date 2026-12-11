@@ -9,11 +9,11 @@ import type { ParsedCompanyScopeText } from "@/lib/company-scope";
 import type { CompanyScopeKind } from "@/lib/types";
 
 const SCOPE_KIND_LABELS: Record<CompanyScopeKind, string> = {
-  domain: "Domain",
+  domain: "Dominio",
   ip: "IP",
   cidr: "CIDR",
   icp: "ICP",
-  keyword: "Keyword",
+  keyword: "Palabra clave",
 };
 
 export function ScopeTextEditor({
@@ -21,8 +21,8 @@ export function ScopeTextEditor({
   value,
   onValueChange,
   parsed,
-  label = "Asset scope",
-  description = "One per line; auto-detect domain, IP, CIDR, ICP registration, and company keywords.",
+  label = "Alcance de activos",
+  description = "Uno por línea; se detectan automáticamente dominio, IP, CIDR, registro ICP y palabras clave de la empresa.",
 }: {
   id: string;
   value: string;
@@ -46,13 +46,15 @@ export function ScopeTextEditor({
         rows={8}
         value={value}
         aria-invalid={parsed.errors.length > 0}
-        placeholder={"example.com\n203.0.113.10\n198.51.100.0/24\nBeijing ICP License 12345678-1\nEnterprise name keywords"}
+        placeholder={
+          "example.com\n203.0.113.10\n198.51.100.0/24\n京ICP备12345678号-1\nPalabra clave del nombre de la empresa"
+        }
         className="min-h-36 resize-y font-mono text-sm"
         onChange={(event) => onValueChange(event.target.value)}
       />
       {parsed.rules.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
-          <span>Recognized {parsed.rules.length} items</span>
+          <span>{parsed.rules.length} reconocidos</span>
           {Object.entries(SCOPE_KIND_LABELS).map(([kind, kindLabel]) => {
             const count = counts.get(kind as CompanyScopeKind) ?? 0;
             return count > 0 ? (
@@ -67,10 +69,10 @@ export function ScopeTextEditor({
         <FieldError>
           {parsed.errors.slice(0, 5).map((item) => (
             <span key={`${item.line}-${item.error}`} className="block">
-              Page {item.line} Line: {item.error}
+              Línea {item.line}: {item.error}
             </span>
           ))}
-          {parsed.errors.length > 5 && <span className="block">Other {parsed.errors.length - 5} Row error</span>}
+          {parsed.errors.length > 5 && <span className="block">{parsed.errors.length - 5} líneas más con errores</span>}
         </FieldError>
       )}
     </Field>

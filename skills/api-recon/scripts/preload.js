@@ -1,11 +1,11 @@
 /**
- * api-recon coverage 模式预加载脚本 — 参考模板
+ * Script de precarga para el modo coverage de api-recon: plantilla de referencia
  *
- * ⚠ 非通用成品：须按目标站点调整后再注入。
- * 常见改动：loginPathRe、stubs、neutralize.fields/success、apiPattern、mockTier、forward
+ * ⚠ No es un producto terminado de uso general: hay que ajustarlo al sitio objetivo antes de inyectarlo.
+ * Cambios habituales: loginPathRe, stubs, neutralize.fields/success, apiPattern, mockTier, forward
  *
- * document-start 注入（CDP addScriptToEvaluateOnNewDocument 或 userscript）
- * CONFIG 字段应与 recon/config.json 保持一致
+ * Inyección en document-start (CDP addScriptToEvaluateOnNewDocument o userscript)
+ * Los campos de CONFIG deben coincidir con recon/config.json
  */
 (function () {
   'use strict';
@@ -22,15 +22,15 @@
     stubs: [],
     apiPattern: /\/(api|apis|v\d+|dev|internal|graphql)\//i,
     apiFallbackRe: /^\/(api|apis|v\d+|dev|internal)\//i,
-    // API 发现增强：fetch/XHR Hook、请求头与响应录制
-    recordDetail: true,           // 详细录制 method/url/headers/body/响应
+    // Descubrimiento de API mejorado: hook de fetch/XHR, registro de encabezados de solicitud y respuestas
+    recordDetail: true,           // registro detallado de method/url/headers/body/respuesta
     respMax: 600,
-    extractUrlsFromResponse: true, // 从 JSON 响应里抠嵌套 URL
-    neutralizeVueRouter: true,    // Vue beforeEach/push 登录跳转中和
+    extractUrlsFromResponse: true, // extrae URL anidadas de las respuestas JSON
+    neutralizeVueRouter: true,    // neutraliza los saltos al login de Vue beforeEach/push
     observe: {
-      storageReads: false,        // 观察 localStorage.getItem（辅助确认会话键名）
-      cookieReads: false,         // 观察 document.cookie 读取
-      xhrHeaders: true,           // 录制 XHR setRequestHeader
+      storageReads: false,        // observa localStorage.getItem (ayuda a confirmar los nombres de clave de la sesión)
+      cookieReads: false,         // observa las lecturas de document.cookie
+      xhrHeaders: true,           // registra XHR setRequestHeader
     },
   };
 
@@ -79,7 +79,7 @@
     return url && CONFIG.loginPathRe.test(String(url));
   }
 
-  // --- 跳转中和 ---
+  // --- Neutralización de saltos ---
   (function neutralizeNativeNavigation() {
     const rawAssign = Location.prototype.assign;
     const rawReplace = Location.prototype.replace;
@@ -119,7 +119,7 @@
     window.close = function () {};
   })();
 
-  // --- Vue Router 登录跳转中和 ---
+  // --- Neutralización de saltos al login de Vue Router ---
   function neutralizeVueRouter() {
     if (!CONFIG.neutralizeVueRouter) return;
     try {
@@ -144,12 +144,12 @@
           if (r.path) window.__API_RECON_ROUTES__.add(r.path);
         });
       }
-    } catch (e) { /* ignore */ }
+    } catch (e) { /* se ignora */ }
   }
 
   function runPostLoadHooks() {
     neutralizeVueRouter();
-    // 业务层跳转函数（goPage / navigateTo 等）
+    // Funciones de salto de la capa de negocio (goPage / navigateTo, etc.)
     ['goPage', 'navigateTo', 'jumpTo', 'redirectTo'].forEach(function (name) {
       if (typeof window[name] !== 'function' || window[name].__apiReconWrapped) return;
       const raw = window[name];
@@ -165,7 +165,7 @@
   document.addEventListener('DOMContentLoaded', runPostLoadHooks);
   window.addEventListener('load', runPostLoadHooks);
 
-  // --- 观察 Hook：辅助发现会话键名与请求头（可选，默认关 storage/cookie）---
+  // --- Hooks de observación: ayudan a descubrir claves de sesión y encabezados de solicitud (opcional; storage/cookie desactivados por defecto) ---
   if (CONFIG.observe && CONFIG.observe.storageReads) {
     const rawGet = Storage.prototype.getItem;
     Storage.prototype.getItem = function (key) {
@@ -188,7 +188,7 @@
     }
   }
 
-  // --- Mock 辅助 ---
+  // --- Auxiliares de mock ---
   const NEGATIVE_RE = /未登录|未授权|授权|not\s*login|unauthorized|forbidden/i;
   const tier = CONFIG.mockTier || 'L1+L2';
 
@@ -207,7 +207,7 @@
         if (j.data == null) j.data = {};
         return JSON.stringify(j);
       }
-    } catch (e) { /* ignore */ }
+    } catch (e) { /* se ignora */ }
     return text;
   }
 
@@ -244,7 +244,7 @@
     if (s.match && !s._re) s._re = new RegExp(s.match);
   });
 
-  // --- fetch Hook ---
+  // --- Hook de fetch ---
   const rawFetch = window.fetch;
   window.fetch = async function (input, init) {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
@@ -264,7 +264,7 @@
     const resp = await rawFetch.apply(this, arguments);
     const clone = resp.clone();
     let text = '';
-    try { text = await clone.text(); } catch (e) { /* ignore */ }
+    try { text = await clone.text(); } catch (e) { /* se ignora */ }
 
     recordApiDetail({
       method: method, url: url, reqHeaders: reqHeaders, reqBody: reqBody,
@@ -284,7 +284,7 @@
     return resp;
   };
 
-  // --- XHR Hook ---
+  // --- Hook de XHR ---
   const rawOpen = XMLHttpRequest.prototype.open;
   const rawSend = XMLHttpRequest.prototype.send;
   const rawSetHeader = XMLHttpRequest.prototype.setRequestHeader;
@@ -338,7 +338,7 @@
             if (patched !== xhr.responseText) {
               Object.defineProperty(xhr, 'responseText', { configurable: true, get: function () { return patched; } });
             }
-          } catch (e) { /* ignore */ }
+          } catch (e) { /* se ignora */ }
         }
       }
       orig && orig.apply(this, arguments);

@@ -23,7 +23,7 @@ const (
 	archiveDirMode  = 0o700
 	archiveFileMode = 0o600
 	maxArchiveFiles = 1_000_000
-	maxArchiveBytes = int64(1 << 47) // 128 TiB safety ceiling for corrupt headers.
+	maxArchiveBytes = int64(1 << 47) // Tope de seguridad de 128 TiB para encabezados corruptos.
 )
 
 type archiveFileMove struct {
@@ -97,10 +97,10 @@ func stageTaskArchiveFiles(dataDir string, archiveID int64, taskID string, explo
 		if err := json.Unmarshal(raw, &stage.journal); err != nil {
 			return nil, fmt.Errorf("read task archive staging journal: %w", err)
 		}
-		// The journal is written before the first rename, so its presence does not mean
-		// the payload is complete: a previous round may have failed mid-loop with a
-		// rollback that itself errored, which leaves the root in place. Replay the moves
-		// rather than packaging a payload that is missing transcripts or workspace files.
+		// El diario se escribe antes del primer cambio de nombre, así que su presencia no significa
+		// que el contenido esté completo: una ronda anterior pudo fallar a mitad del bucle con una
+		// reversión que también falló, lo que deja la raíz en su lugar. Se repiten los movimientos
+		// en vez de empaquetar un contenido al que le faltan transcripciones o archivos del espacio de trabajo.
 		if err := os.MkdirAll(filepath.Join(stage.payload, "files"), archiveDirMode); err != nil {
 			return nil, err
 		}
@@ -138,8 +138,8 @@ func stageTaskArchiveFiles(dataDir string, archiveID int64, taskID string, explo
 			Source: filepath.Join(transcriptDir, name), Relative: filepath.Join("files", "transcripts", name),
 		})
 	}
-	// Persist the complete plan before the first rename. Recovery can therefore
-	// roll back any prefix of the moves after an abrupt process termination.
+	// Guarda el plan completo antes del primer cambio de nombre. Así, la recuperación puede
+	// revertir cualquier prefijo de los movimientos tras una terminación abrupta del proceso.
 	stage.journal.Moves = targets
 	if err := writeArchiveJournal(journalPath, stage.journal); err != nil {
 		_ = stage.rollback()
@@ -152,9 +152,9 @@ func stageTaskArchiveFiles(dataDir string, archiveID int64, taskID string, explo
 	return stage, nil
 }
 
-// applyMoves performs the renames recorded in the journal. Entries already sitting
-// in the payload are skipped, so an interrupted staging round can be resumed in
-// place without moving anything twice.
+// applyMoves realiza los cambios de nombre registrados en el diario. Las entradas que ya están
+// en el contenido se omiten, de modo que una ronda de preparación interrumpida puede reanudarse
+// en el mismo lugar sin mover nada dos veces.
 func (s *taskArchiveFileStage) applyMoves() error {
 	for _, move := range s.journal.Moves {
 		destination := filepath.Join(s.payload, move.Relative)
@@ -165,8 +165,8 @@ func (s *taskArchiveFileStage) applyMoves() error {
 		}
 		if _, err := os.Lstat(move.Source); err != nil {
 			if os.IsNotExist(err) {
-				// Neither side exists: the path was removed outside the archive flow
-				// after the journal was written. Nothing can be staged for it.
+				// No existe ninguno de los dos lados: la ruta se eliminó fuera del flujo de archivado
+				// después de escribir el diario. No hay nada que preparar para ella.
 				continue
 			}
 			return err
@@ -315,10 +315,10 @@ func (s *taskArchiveRestoreFiles) commit() error {
 	return os.RemoveAll(s.extracted)
 }
 
-// recoverTaskArchiveRestoreStages resolves file installs left by an interrupted
-// restore. If PostgreSQL committed, installed files are authoritative and only
-// the extraction directory is stale. Otherwise all completed renames are moved
-// back so the persistent restore job can retry from a clean destination.
+// recoverTaskArchiveRestoreStages resuelve las instalaciones de archivos que dejó una
+// restauración interrumpida. Si PostgreSQL confirmó la transacción, los archivos instalados mandan y
+// solo sobra el directorio de extracción. De lo contrario, se revierten todos los cambios de nombre
+// completados para que el trabajo persistente de restauración reintente con un destino limpio.
 func recoverTaskArchiveRestoreStages(dataDir string, pg *pgdb.DB) error {
 	parent := filepath.Join(taskArchiveRoot(dataDir), ".restore")
 	entries, err := os.ReadDir(parent)
@@ -336,7 +336,7 @@ func recoverTaskArchiveRestoreStages(dataDir string, pg *pgdb.DB) error {
 		root := filepath.Join(parent, entry.Name())
 		raw, err := os.ReadFile(filepath.Join(root, "restore-journal.json"))
 		if os.IsNotExist(err) {
-			// Extraction was interrupted before any destination rename.
+			// La extracción se interrumpió antes de cualquier cambio de nombre hacia el destino.
 			if err := os.RemoveAll(root); err != nil {
 				errs = append(errs, err)
 			}
@@ -383,9 +383,9 @@ func recoverTaskArchiveRestoreStages(dataDir string, pg *pgdb.DB) error {
 	return errors.Join(errs...)
 }
 
-// recoverTaskArchiveStages resolves file renames left by an interrupted archive.
-// A committed cold task already has a verified package, so stale staging can be
-// discarded; otherwise files are moved back before the persistent job retries.
+// recoverTaskArchiveStages resuelve los cambios de nombre de archivos que dejó un archivado interrumpido.
+// Una tarea fría ya confirmada tiene un paquete verificado, así que la preparación obsoleta puede
+// descartarse; de lo contrario, los archivos se devuelven a su sitio antes de que reintente el trabajo persistente.
 func recoverTaskArchiveStages(dataDir string, pg *pgdb.DB) error {
 	parent := filepath.Join(taskArchiveRoot(dataDir), ".staging")
 	entries, err := os.ReadDir(parent)
@@ -403,12 +403,11 @@ func recoverTaskArchiveStages(dataDir string, pg *pgdb.DB) error {
 		root := filepath.Join(parent, entry.Name())
 		raw, err := os.ReadFile(filepath.Join(root, "journal.json"))
 		if os.IsNotExist(err) {
-			// Either staging died between creating the directory tree and writing the
-			// journal — no rename had run, so payload holds nothing — or commit/rollback
-			// failed part-way through removing the root, in which case payload only holds
-			// copies already inside the package. Without a journal there is nothing to
-			// roll back, and reporting an error here keeps the archive worker from ever
-			// starting, so discard the directory instead.
+			// O bien la preparación murió entre crear el árbol de directorios y escribir el diario (no se había
+			// ejecutado ningún cambio de nombre, así que el contenido está vacío), o bien la confirmación/reversión
+			// falló mientras eliminaba la raíz, en cuyo caso el contenido solo tiene copias que ya están en el
+			// paquete. Sin diario no hay nada que revertir, y devolver un error aquí impediría para siempre que
+			// arrancara el worker de archivado, así que se descarta el directorio.
 			if err := os.RemoveAll(root); err != nil {
 				errs = append(errs, err)
 			}
@@ -482,7 +481,7 @@ func recoverTaskArchiveDeletePackages(dataDir string, pg *pgdb.DB) error {
 			continue
 		}
 		if archive.State == pgdb.DeleteQueued || archive.State == pgdb.Deleting || archive.State == pgdb.DeleteFailed {
-			// The idempotent delete worker consumes the staged path directly.
+			// El worker de borrado, que es idempotente, consume directamente la ruta preparada.
 			continue
 		}
 		if _, err := os.Lstat(original); err == nil {
@@ -503,7 +502,7 @@ func stageTaskArchivePackageDelete(archivePath string, archiveID int64) (string,
 	staged := archivePath + fmt.Sprintf(".deleting-%d", archiveID)
 	if _, err := os.Lstat(staged); err == nil {
 		if _, originalErr := os.Lstat(archivePath); originalErr == nil {
-			return staged, false, errors.New("归档包原文件和删除暂存文件同时存在")
+			return staged, false, errors.New("Existen a la vez el paquete archivado original y el archivo temporal de eliminación")
 		} else if !os.IsNotExist(originalErr) {
 			return staged, false, originalErr
 		}
@@ -578,10 +577,12 @@ func writeTaskArchivePackage(path, payloadDir string, snapshot *pgdb.TaskArchive
 			return err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			// 归档格式端到端只支持普通文件与目录（解包端对其它类型直接报错），
-			// 无法还原符号链接。跳过而非整包失败：不读取链接目标(lstat，不越出目录树)，
-			// 也不写入 symlink 条目；链接指向树内时目标文件本身仍会被单独遍历归档。
-			log.Printf("[task-archive] 跳过符号链接（归档不支持，不影响其它文件）：%s", current)
+			// El formato de archivado solo admite de extremo a extremo archivos normales y directorios (el lado que
+			// desempaqueta falla de inmediato con otros tipos), por lo que no puede restaurar enlaces simbólicos. Se
+			// omiten en vez de hacer fallar todo el paquete: no se lee el destino del enlace (lstat, sin salir del
+			// árbol) ni se escribe una entrada symlink; si el enlace apunta dentro del árbol, el archivo de destino
+			// se recorre y archiva igualmente por su cuenta.
+			log.Printf("[task-archive] se omite un enlace simbólico (el archivado no los admite; no afecta a los demás archivos): %s", current)
 			return nil
 		}
 		header, err := tar.FileInfoHeader(info, "")

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// InterceptRule is one row of intercept_rules.
+// InterceptRule es una fila de intercept_rules.
 type InterceptRule struct {
 	ID             int64     `json:"id"`
 	Name           string    `json:"name"`
@@ -26,7 +26,7 @@ type InterceptRule struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
-// InterceptPending is one row of intercept_pending.
+// InterceptPending es una fila de intercept_pending.
 type InterceptPending struct {
 	ID             int64           `json:"id"`
 	RuleID         *int64          `json:"rule_id"`
@@ -37,7 +37,7 @@ type InterceptPending struct {
 	ToolInput      json.RawMessage `json:"tool_input"`
 	Status         string          `json:"status"`
 	DecisionSource string          `json:"decision_source"`
-	Reason         string          `json:"reason"` // 规则 message 或模型判定理由(前缀 [模型])
+	Reason         string          `json:"reason"` // message de la regla o motivo del veredicto del modelo (prefijo [模型])
 	DecidedAt      *time.Time      `json:"decided_at"`
 	CreatedAt      time.Time       `json:"created_at"`
 }
@@ -53,7 +53,7 @@ func scanInterceptRule(row interface{ Scan(...any) error }) (InterceptRule, erro
 	return r, err
 }
 
-// ListInterceptRules returns all rules ordered by priority DESC then id.
+// ListInterceptRules devuelve todas las reglas ordenadas por priority DESC y luego por id.
 func (d *DB) ListInterceptRules() ([]InterceptRule, error) {
 	rows, err := d.Query(`SELECT ` + interceptRuleCols + ` FROM intercept_rules ORDER BY priority DESC, id`)
 	if err != nil {
@@ -71,7 +71,7 @@ func (d *DB) ListInterceptRules() ([]InterceptRule, error) {
 	return out, rows.Err()
 }
 
-// CreateInterceptRule inserts a new rule.
+// CreateInterceptRule inserta una regla nueva.
 func (d *DB) CreateInterceptRule(name, matchTarget, matchType, pattern, action, message string, priority int, enabled bool, timeoutEnabled bool, timeoutSeconds int, timeoutAction string) (InterceptRule, error) {
 	row := d.QueryRow(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
@@ -81,7 +81,7 @@ RETURNING `+interceptRuleCols,
 	return scanInterceptRule(row)
 }
 
-// UpdateInterceptRule replaces all editable fields of an existing rule.
+// UpdateInterceptRule reemplaza todos los campos editables de una regla existente.
 func (d *DB) UpdateInterceptRule(id int64, name, matchTarget, matchType, pattern, action, message string, priority int, enabled bool, timeoutEnabled bool, timeoutSeconds int, timeoutAction string) (InterceptRule, error) {
 	row := d.QueryRow(`
 UPDATE intercept_rules
@@ -94,21 +94,21 @@ RETURNING `+interceptRuleCols,
 	return scanInterceptRule(row)
 }
 
-// DeleteInterceptRule removes a rule.
+// DeleteInterceptRule elimina una regla.
 func (d *DB) DeleteInterceptRule(id int64) error {
 	_, err := d.Exec(`DELETE FROM intercept_rules WHERE id=$1`, id)
 	return err
 }
 
-// ToggleInterceptRule flips the enabled state of a rule.
+// ToggleInterceptRule invierte el estado de habilitación de una regla.
 func (d *DB) ToggleInterceptRule(id int64, enabled bool) error {
 	_, err := d.Exec(`UPDATE intercept_rules SET enabled=$2 WHERE id=$1`, id, enabled)
 	return err
 }
 
-// CreateInterceptPending inserts a pending approval record and returns its ID.
-// convID == 0 → conversation_id stored as NULL (background task).
-// taskID == "" → task_id stored as NULL.
+// CreateInterceptPending inserta un registro de aprobación pendiente y devuelve su ID.
+// convID == 0 → conversation_id se guarda como NULL (tarea en segundo plano).
+// taskID == "" → task_id se guarda como NULL.
 func (d *DB) CreateInterceptPending(ruleID, convID int64, taskID, agentName, toolName string, input []byte, reason string, audits ...*InterceptAudit) (int64, error) {
 	raw := json.RawMessage(input)
 	if len(raw) == 0 {
@@ -122,7 +122,7 @@ func (d *DB) CreateInterceptPending(ruleID, convID int64, taskID, agentName, too
 	if taskID != "" {
 		taskIDPtr = &taskID
 	}
-	// ruleID == 0 → NULL: the LLM fallback judge has no owning rule.
+	// ruleID == 0 → NULL: el juez LLM de respaldo no tiene una regla propietaria.
 	var ruleIDPtr *int64
 	if ruleID != 0 {
 		ruleIDPtr = &ruleID
@@ -135,16 +135,17 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
 	return id, err
 }
 
-// DecideInterceptPending updates a pending record's status (allowed/denied/timeout).
+// DecideInterceptPending actualiza el estado de un registro pendiente (allowed/denied/timeout).
 func (d *DB) DecideInterceptPending(id int64, status string) error {
 	_, err := d.Exec(`UPDATE intercept_pending SET status=$2, decided_at=NOW() WHERE id=$1`, id, status)
 	return err
 }
 
-// CreateDecidedIntercept inserts an intercept_pending row ALREADY in a final state
-// (status = 'allowed' | 'denied'), decided_at stamped now. Used to log allow/deny
-// rule matches for observability — they don't block and need no user action, so unlike
-// CreateInterceptPending (which starts 'pending') this records the outcome directly.
+// CreateDecidedIntercept inserta una fila de intercept_pending que YA está en un estado final
+// (status = 'allowed' | 'denied'), con decided_at marcado en este momento. Se usa para registrar
+// las coincidencias de reglas allow/deny con fines de observabilidad: no bloquean ni requieren
+// acción del usuario, así que, a diferencia de CreateInterceptPending (que empieza en 'pending'),
+// esta registra el resultado directamente.
 func (d *DB) CreateDecidedIntercept(ruleID, convID int64, taskID, agentName, toolName string, input []byte, status, reason string, audits ...*InterceptAudit) (int64, error) {
 	raw := json.RawMessage(input)
 	if len(raw) == 0 {
@@ -158,7 +159,7 @@ func (d *DB) CreateDecidedIntercept(ruleID, convID int64, taskID, agentName, too
 	if taskID != "" {
 		taskIDPtr = &taskID
 	}
-	// ruleID == 0 → NULL: the LLM fallback judge has no owning rule.
+	// ruleID == 0 → NULL: el juez LLM de respaldo no tiene una regla propietaria.
 	var ruleIDPtr *int64
 	if ruleID != 0 {
 		ruleIDPtr = &ruleID
@@ -178,7 +179,8 @@ func scanInterceptPending(s interface{ Scan(...any) error }, p *InterceptPending
 		&p.ToolName, &p.ToolInput, &p.Status, &p.Reason, &p.DecidedAt, &p.CreatedAt, &p.DecisionSource)
 }
 
-// ListPendingIntercepts returns all unresolved approval requests, newest first.
+// ListPendingIntercepts devuelve todas las solicitudes de aprobación sin resolver, las más
+// recientes primero.
 func (d *DB) ListPendingIntercepts() ([]InterceptPending, error) {
 	rows, err := d.Query(`SELECT ` + interceptPendingCols + ` FROM intercept_pending WHERE status='pending' ORDER BY created_at DESC`)
 	if err != nil {
@@ -196,7 +198,7 @@ func (d *DB) ListPendingIntercepts() ([]InterceptPending, error) {
 	return out, rows.Err()
 }
 
-// GetInterceptPending returns one pending record (nil if absent).
+// GetInterceptPending devuelve un registro pendiente (nil si no existe).
 func (d *DB) GetInterceptPending(id int64) (*InterceptPending, error) {
 	var p InterceptPending
 	err := scanInterceptPending(
@@ -209,7 +211,8 @@ func (d *DB) GetInterceptPending(id int64) (*InterceptPending, error) {
 	return &p, err
 }
 
-// InterceptApprovalRow is intercept_pending enriched with conversation and rule info.
+// InterceptApprovalRow es intercept_pending enriquecido con información de la conversación y la
+// regla.
 type InterceptApprovalRow struct {
 	InterceptPending
 	ConvTitle    string `json:"conv_title"`
@@ -225,10 +228,10 @@ func scanInterceptApprovalRow(rows interface{ Scan(...any) error }, r *Intercept
 	)
 }
 
-// Keep legacy rows without decision_source consistent with their displayed source.
+// Mantiene las filas antiguas sin decision_source coherentes con el origen que se les muestra.
 const approvalDecisionSource = `COALESCE(NULLIF(ip.decision_source,''), CASE
  WHEN ip.rule_id IS NOT NULL THEN 'rule'
- WHEN ip.reason LIKE '[模型]%' THEN 'model' ELSE 'unknown' END)`
+ WHEN ip.reason LIKE '[Modelo]%' OR ip.reason LIKE '[模型]%' THEN 'model' ELSE 'unknown' END)`
 
 const approvalRowColumns = `ip.id, ip.rule_id, ip.conversation_id, ip.task_id, ip.agent_name,
        ip.tool_name, ip.tool_input, ip.status, ip.reason, ip.decided_at, ip.created_at, ` + approvalDecisionSource + `,
@@ -248,7 +251,7 @@ func interceptSource(ruleID int64, reason string) string {
 	if ruleID != 0 {
 		return "rule"
 	}
-	if strings.HasPrefix(reason, "[模型]") {
+	if strings.HasPrefix(reason, "[Modelo]") || strings.HasPrefix(reason, "[模型]") {
 		return "model"
 	}
 	return "unknown"
@@ -265,8 +268,8 @@ func firstAudit(audits []*InterceptAudit) any {
 	return raw
 }
 
-// ListAllIntercepts returns up to limit intercept_pending rows (newest first)
-// joined with conversation and rule info.
+// ListAllIntercepts devuelve hasta limit filas de intercept_pending (las más recientes primero)
+// unidas con la información de la conversación y la regla.
 func (d *DB) ListAllIntercepts(limit int) ([]InterceptApprovalRow, error) {
 	rows, err := d.Query(approvalRowSelect+` ORDER BY ip.created_at DESC LIMIT $1`, limit)
 	if err != nil {
@@ -284,19 +287,20 @@ func (d *DB) ListAllIntercepts(limit int) ([]InterceptApprovalRow, error) {
 	return out, rows.Err()
 }
 
-// InterceptApprovalFilter combines exact status and decision-source filters.
-// Empty fields include all values.
+// InterceptApprovalFilter combina filtros exactos de estado y de origen de la decisión.
+// Los campos vacíos incluyen todos los valores.
 type InterceptApprovalFilter struct {
 	Status         string
 	DecisionSource string
 }
 
-// ListAllInterceptsPage returns one 1-based page and the total matching count.
+// ListAllInterceptsPage devuelve una página (numerada desde 1) y el conteo total de coincidencias.
 func (d *DB) ListAllInterceptsPage(page, size int, filter InterceptApprovalFilter) ([]InterceptApprovalRow, int, error) {
 	return d.listInterceptsPage("", page, size, filter)
 }
 
-// ListTaskIntercepts returns all intercept_pending rows for a specific task (newest first).
+// ListTaskIntercepts devuelve todas las filas de intercept_pending de una tarea específica (las más
+// recientes primero).
 func (d *DB) ListTaskIntercepts(taskID string) ([]InterceptApprovalRow, error) {
 	rows, err := d.Query(approvalRowSelect+` WHERE ip.task_id=$1 ORDER BY ip.created_at DESC`, taskID)
 	if err != nil {
@@ -314,7 +318,7 @@ func (d *DB) ListTaskIntercepts(taskID string) ([]InterceptApprovalRow, error) {
 	return out, rows.Err()
 }
 
-// ListTaskInterceptsPage is the paginated variant of ListTaskIntercepts.
+// ListTaskInterceptsPage es la variante paginada de ListTaskIntercepts.
 func (d *DB) ListTaskInterceptsPage(taskID string, page, size int, filter InterceptApprovalFilter) ([]InterceptApprovalRow, int, error) {
 	return d.listInterceptsPage(taskID, page, size, filter)
 }

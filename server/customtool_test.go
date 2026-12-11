@@ -13,9 +13,9 @@ import (
 )
 
 func TestRenderTemplateCommand(t *testing.T) {
-	// command: string params shell-quoted; array → JSON (also quoted).
+	// command: parámetros de texto entrecomillados para el shell; array → JSON (también entrecomillado).
 	got := renderTemplate("nmap -p {ports} {target}", map[string]any{
-		"target": "10.0.0.1; rm -rf /", // injection attempt → must be single-quoted
+		"target": "10.0.0.1; rm -rf /", // intento de inyección → debe quedar entre comillas simples
 		"ports":  []any{80.0, 443.0},
 	}, shellQuote)
 	if !strings.Contains(got, `'10.0.0.1; rm -rf /'`) {
@@ -30,7 +30,7 @@ func TestRenderTemplateCommand(t *testing.T) {
 }
 
 func TestRenderTemplateHTTP(t *testing.T) {
-	// http: identity (no shell quoting) — raw substitution into url/body.
+	// http: identidad (sin comillas de shell); sustitución literal en url/body.
 	got := renderTemplate("https://x/submit?flag={flag}", map[string]any{"flag": "CTF{abc}"}, identity)
 	if got != "https://x/submit?flag=CTF{abc}" {
 		t.Fatalf("http render: %q", got)
@@ -45,9 +45,9 @@ func TestScalarStr(t *testing.T) {
 	}{
 		{"hi", "hi", true},
 		{true, "true", true},
-		{float64(80), "80", true},   // integer-valued float → no decimal
-		{float64(1.5), "1.5", true}, // real float
-		{[]any{1, 2}, "", false},    // array → not scalar
+		{float64(80), "80", true},   // float con valor entero → sin decimales
+		{float64(1.5), "1.5", true}, // float con decimales
+		{[]any{1, 2}, "", false},    // array → no es escalar
 		{map[string]any{}, "", false},
 	}
 	for _, c := range cases {
@@ -59,13 +59,13 @@ func TestScalarStr(t *testing.T) {
 }
 
 func TestEnsureSchema(t *testing.T) {
-	// empty → thin {args:string}
+	// vacío → {args:string} mínimo
 	m := ensureSchema(nil)
 	props, _ := m["properties"].(map[string]any)
 	if _, ok := props["args"]; !ok {
 		t.Fatalf("empty schema should default to args: %v", m)
 	}
-	// non-empty → passthrough
+	// no vacío → pasa tal cual
 	raw := json.RawMessage(`{"type":"object","properties":{"target":{"type":"string"}}}`)
 	m2 := ensureSchema(raw)
 	p2, _ := m2["properties"].(map[string]any)
@@ -80,9 +80,9 @@ func TestShellQuote(t *testing.T) {
 	}
 }
 
-// TestExecPython runs a real Python script end-to-end: it must read params from
-// stdin JSON and the mirrored env var, then print — verifying the whole script
-// param-passing path. Skips if no python3.
+// TestExecPython ejecuta un script de Python real de extremo a extremo: debe leer los parámetros
+// del JSON en stdin y de la variable de entorno duplicada, y luego imprimir; así se verifica toda
+// la vía de paso de parámetros. Se omite si no hay python3.
 func TestExecPython(t *testing.T) {
 	interp, err := exec.LookPath("python3")
 	if err != nil {
@@ -107,9 +107,9 @@ print("port=" + str(a["port"]))
 	}
 }
 
-// TestRunHTTPTool functionally exercises the http executor against a local server:
-// method/url/header/body templates are rendered from params, the request is sent,
-// and the response status+body are returned. No recording proxy → s.m untouched.
+// TestRunHTTPTool prueba el funcionamiento del ejecutor http contra un servidor local:
+// las plantillas de método/url/encabezados/cuerpo se generan con los parámetros, se envía la solicitud
+// y se devuelven el estado y el cuerpo de la respuesta. Sin proxy de grabación → no se toca s.m.
 func TestRunHTTPTool(t *testing.T) {
 	var gotMethod, gotAuth, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -165,11 +165,11 @@ func TestDetectPython(t *testing.T) {
 	}
 }
 
-// The http tool must truncate an oversized response through norma's Capture, the
-// same valve every other tool uses — a session with no OutputDir falls back to a
-// head+tail cut, so a body far past the default cap comes back shortened.
+// La herramienta http debe recortar una respuesta demasiado grande con Capture de norma, la
+// misma válvula que usan todas las demás herramientas; una sesión sin OutputDir recurre al corte de
+// principio y final, así que un cuerpo muy por encima del límite predeterminado vuelve acortado.
 func TestHTTPToolTruncatesLargeBody(t *testing.T) {
-	big := strings.Repeat("x", 40000) // past Capture's 30000 default
+	big := strings.Repeat("x", 40000) // supera los 30000 predeterminados de Capture
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(big))
 	}))

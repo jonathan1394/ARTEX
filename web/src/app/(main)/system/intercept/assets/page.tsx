@@ -19,23 +19,28 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import type { AssetInterceptKind, AssetInterceptRule } from "@/lib/types";
 
-// ---- kind 元信息 ----
+// ---- metadatos de kind ----
 
 const KIND_OPTIONS: { value: AssetInterceptKind; label: string; group: string; placeholder: string }[] = [
-  { value: "exact_domain", label: "Domain (exact)", group: "Exact match", placeholder: "example.gov.cn" },
-  { value: "exact_ip", label: "IP (Exact Match)", group: "Exact match", placeholder: "203.0.113.10" },
-  { value: "exact_url", label: "URL (Exact Match)", group: "Exact match", placeholder: "https://example.gov.cn/login" },
-  { value: "fuzzy_domain", label: "Domain (fuzzy)", group: "Fuzzy match", placeholder: ".gov.cn" },
-  { value: "fuzzy_ip", label: "IP (Fuzzy)", group: "Fuzzy match", placeholder: "203.0.113." },
-  { value: "fuzzy_url", label: "URL (Fuzzy)", group: "Fuzzy match", placeholder: "/admin" },
-  { value: "cidr", label: "CIDR Network segment", group: "Network segment", placeholder: "192.168.0.0/16" },
+  { value: "exact_domain", label: "Dominio (exacto)", group: "Coincidencia exacta", placeholder: "example.gov.cn" },
+  { value: "exact_ip", label: "IP (exacta)", group: "Coincidencia exacta", placeholder: "203.0.113.10" },
+  {
+    value: "exact_url",
+    label: "URL (exacta)",
+    group: "Coincidencia exacta",
+    placeholder: "https://example.gov.cn/login",
+  },
+  { value: "fuzzy_domain", label: "Dominio (aproximado)", group: "Coincidencia aproximada", placeholder: ".gov.cn" },
+  { value: "fuzzy_ip", label: "IP (aproximada)", group: "Coincidencia aproximada", placeholder: "203.0.113." },
+  { value: "fuzzy_url", label: "URL (aproximada)", group: "Coincidencia aproximada", placeholder: "/admin" },
+  { value: "cidr", label: "Segmento de red CIDR", group: "Segmento de red", placeholder: "192.168.0.0/16" },
 ];
 
 const KIND_LABEL: Record<AssetInterceptKind, string> = Object.fromEntries(
   KIND_OPTIONS.map((o) => [o.value, o.label]),
 ) as Record<AssetInterceptKind, string>;
 
-const KIND_GROUPS = ["Exact match", "Fuzzy match", "Network segment"];
+const KIND_GROUPS = ["Coincidencia exacta", "Coincidencia aproximada", "Segmento de red"];
 
 function KindBadge({ kind }: { kind: AssetInterceptKind }) {
   const fuzzy = kind.startsWith("fuzzy_");
@@ -66,7 +71,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-// ---- form state ----
+// ---- estado del formulario ----
 
 type RuleForm = {
   enabled: boolean;
@@ -77,17 +82,17 @@ type RuleForm = {
 
 const defaultForm = (): RuleForm => ({ enabled: true, kind: "fuzzy_domain", pattern: "", note: "" });
 
-// 前端轻校验（与后端一致：仅 exact_ip / cidr 做格式校验，其余交后端）。
+// Validación ligera en el frontend (igual que el backend: solo exact_ip / cidr validan el formato; el resto queda a cargo del backend).
 function frontValidate(form: RuleForm): string | null {
   const p = form.pattern.trim();
-  if (!p) return "Match content cannot be empty";
+  if (!p) return "El contenido a comparar no puede estar vacío";
   if (form.kind === "cidr" && !/^[0-9a-fA-F:.]+\/\d{1,3}$/.test(p)) {
-    return "Invalid CIDR format, e.g. 192.168.0.0/16";
+    return "Formato CIDR no válido; p. ej., 192.168.0.0/16";
   }
   return null;
 }
 
-// ---- page ----
+// ---- página ----
 
 export default function AssetInterceptPage() {
   const [rules, setRules] = React.useState<AssetInterceptRule[]>([]);
@@ -101,7 +106,7 @@ export default function AssetInterceptPage() {
     try {
       setRules(await api.assetInterceptRules());
     } catch {
-      toast.error("Failed to load asset interception rules");
+      toast.error("No se pudieron cargar las reglas de intercepción de activos");
     } finally {
       setLoading(false);
     }
@@ -138,10 +143,10 @@ export default function AssetInterceptPage() {
     try {
       if (editing) {
         await api.updateAssetInterceptRule(editing.id, payload);
-        toast.success("Rule updated");
+        toast.success("Regla actualizada");
       } else {
         await api.createAssetInterceptRule(payload);
-        toast.success("Rule created");
+        toast.success("Regla creada");
       }
       setOpen(false);
       load();
@@ -153,10 +158,10 @@ export default function AssetInterceptPage() {
   }
 
   async function handleDelete(rule: AssetInterceptRule) {
-    if (!window.confirm(`Confirm delete asset interception rule “${rule.pattern}”?`)) return;
+    if (!window.confirm(`¿Eliminar la regla de intercepción de activos “${rule.pattern}”?`)) return;
     try {
       await api.deleteAssetInterceptRule(rule.id);
-      toast.success("Rule deleted");
+      toast.success("Regla eliminada");
       load();
     } catch (e) {
       toast.error((e as Error).message);
@@ -176,49 +181,50 @@ export default function AssetInterceptPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-5 p-6">
-      {/* header */}
+      {/* encabezado */}
       <div className="flex items-center gap-2.5">
         <BanIcon className="h-5 w-5 shrink-0" />
         <div>
-          <h1 className="text-lg font-semibold leading-tight">Asset Interception</h1>
+          <h1 className="text-lg font-semibold leading-tight">Intercepción de activos</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Global asset blacklist: matched domains / IPs / URLs / CIDR blocks will be blocked with no further action
+            Lista negra global de activos: los dominios / IP / URL / segmentos CIDR que coincidan se bloquean y no se
+            opera sobre ellos
           </p>
         </div>
       </div>
 
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
-          Supports exact and fuzzy matching for domains / IPs / URLs and CIDR blocks; defaults include fuzzy blocking of government (.gov / .gov.cn) and education (.edu /
-          .edu.cn) Website
+          Admite coincidencia exacta y aproximada de dominios / IP / URL, y segmentos CIDR; de forma predeterminada
+          bloquea sitios de gobierno (.gov / .gov.cn) y educación (.edu / .edu.cn)
         </p>
         <Button onClick={openNew} size="sm" className="shrink-0">
           <PlusIcon className="h-4 w-4" />
-          Create new rule
+          Nueva regla
         </Button>
       </div>
 
       <Card>
         <CardContent className="p-0">
           {loading ? (
-            <p className="p-6 text-sm text-muted-foreground">Loading...…</p>
+            <p className="p-6 text-sm text-muted-foreground">Cargando…</p>
           ) : rules.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
               <BanIcon className="h-8 w-8 text-muted-foreground/40" />
-              <p className="text-sm text-muted-foreground">No asset interception rules</p>
+              <p className="text-sm text-muted-foreground">Sin reglas de intercepción de activos</p>
               <Button size="sm" variant="outline" onClick={openNew}>
                 <PlusIcon className="h-4 w-4" />
-                Create first rule
+                Crear la primera regla
               </Button>
             </div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="w-[130px]">Type</TableHead>
-                  <TableHead>Match Content</TableHead>
-                  <TableHead>Note</TableHead>
-                  <TableHead className="w-[64px] text-center">Enable</TableHead>
+                  <TableHead className="w-[130px]">Tipo</TableHead>
+                  <TableHead>Contenido a comparar</TableHead>
+                  <TableHead>Nota</TableHead>
+                  <TableHead className="w-[64px] text-center">Activar</TableHead>
                   <TableHead className="w-[80px]" />
                 </TableRow>
               </TableHeader>
@@ -237,7 +243,7 @@ export default function AssetInterceptPage() {
                       <div className="flex items-center gap-1.5">
                         {rule.builtin && (
                           <Badge variant="secondary" className="shrink-0 px-1 py-0 text-[10px]">
-                            Built-in
+                            Integrado
                           </Badge>
                         )}
                         <span className="truncate">{rule.note}</span>
@@ -269,16 +275,20 @@ export default function AssetInterceptPage() {
         </CardContent>
       </Card>
 
-      {/* editor sheet */}
+      {/* panel lateral de edición */}
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="flex flex-col gap-0 p-0 sm:max-w-md">
           <SheetHeader className="border-b px-6 py-4">
-            <SheetTitle>{editing ? "Edit Asset Interception Rule" : "Create New Asset Interception Rule"}</SheetTitle>
-            <SheetDescription className="text-xs">Targets matching this rule will be globally blocked</SheetDescription>
+            <SheetTitle>
+              {editing ? "Editar regla de intercepción de activos" : "Nueva regla de intercepción de activos"}
+            </SheetTitle>
+            <SheetDescription className="text-xs">
+              Los objetivos que coincidan con esta regla se bloquean globalmente
+            </SheetDescription>
           </SheetHeader>
 
           <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-5">
-            <Field label="Match Type">
+            <Field label="Tipo de coincidencia">
               <Select value={form.kind} onValueChange={(v) => set({ kind: v as AssetInterceptKind })}>
                 <SelectTrigger>
                   <SelectValue />
@@ -301,13 +311,13 @@ export default function AssetInterceptPage() {
             </Field>
 
             <Field
-              label="Match Content"
+              label="Contenido a comparar"
               hint={
                 form.kind === "cidr"
-                  ? "CIDR CIDR block, e. 192.168.0.0/16"
+                  ? "Segmento CIDR, p. ej., 192.168.0.0/16"
                   : form.kind.startsWith("fuzzy_")
-                    ? "Fuzzy match: target containing this text will match"
-                    : "Exact match: target must equal this text exactly"
+                    ? "Aproximada: coincide si el objetivo contiene este texto"
+                    : "Exacta: el objetivo debe ser idéntico a este texto"
               }
             >
               <Input
@@ -317,9 +327,9 @@ export default function AssetInterceptPage() {
               />
             </Field>
 
-            <Field label="Notes (optional)">
+            <Field label="Nota (opcional)">
               <Textarea
-                placeholder="Describe the purpose of this rule"
+                placeholder="Describe para qué sirve esta regla"
                 value={form.note}
                 onChange={(e) => set({ note: e.target.value })}
                 rows={2}
@@ -332,17 +342,17 @@ export default function AssetInterceptPage() {
             <div className="flex items-center gap-3">
               <Switch id="asset-rule-enabled" checked={form.enabled} onCheckedChange={(v) => set({ enabled: v })} />
               <Label htmlFor="asset-rule-enabled" className="cursor-pointer">
-                Enable this rule
+                Activar esta regla
               </Label>
             </div>
           </div>
 
           <SheetFooter className="border-t px-6 py-4 flex-row justify-end gap-2">
             <Button variant="outline" onClick={() => setOpen(false)}>
-              Cancel
+              Cancelar
             </Button>
             <Button onClick={handleSave} disabled={saving}>
-              {saving ? "Saving...…" : "Save"}
+              {saving ? "Guardando…" : "Guardar"}
             </Button>
           </SheetFooter>
         </SheetContent>

@@ -17,14 +17,17 @@ type goalSpec struct {
 	VulnClass string
 }
 
-// launchTask runs the shared post-creation sequence for a task created via ANY
-// path (HTTP createTask 或 orchestration spawn_task),避免两处复制粘贴:
-//  1. seed 根资产,喂给事件驱动 loop;
-//  2. 可选种子意图,worker 免等首轮 planner 直接开跑;
-//  3. 后台异步做目标分解(发「第 0 轮目标拆解」round + LLM 分解步骤 + 逐条 goal,页面可见),
-//     分解完再 engine.Run —— 引擎在 goal 节点就绪后才启动,避免 planner 抢在 goal 之前跑的竞态。
+// launchTask ejecuta la secuencia compartida posterior a la creación para una tarea creada por CUALQUIER
+// camino (createTask por HTTP o spawn_task de la orquestación), y evita copiar y pegar en dos lugares:
+//  1. siembra los activos raíz, que alimentan el loop dirigido por eventos;
+//  2. de forma opcional, siembra una intención para que el worker arranque sin esperar la primera ronda del planner;
+//  3. descompone los objetivos de forma asíncrona en segundo plano (emite la ronda «descomposición de objetivos
+//     de la ronda 0» + los pasos de descomposición del LLM + cada goal uno por uno, visibles en la página) y,
+//     al terminar, llama a engine.Run: el motor arranca solo cuando los nodos goal están listos, para evitar
+//     la condición de carrera en la que el planner se adelanta y corre antes que los goal.
 //
-// 异步(goroutine)所以调用方立即返回,两条路径行为一致:秒建任务、后台拆目标。
+// Es asíncrono (goroutine), por lo que quien llama retorna de inmediato y los dos caminos se comportan
+// igual: la tarea se crea al instante y los objetivos se descomponen en segundo plano.
 func (s *Server) launchTask(t *Task, seedText string, seedFirstIntent bool) {
 	if !s.engine.beginTaskOperation(t.ID) {
 		return
@@ -35,7 +38,7 @@ func (s *Server) launchTask(t *Task, seedText string, seedFirstIntent bool) {
 	}
 	s.engine.decInflight(t.ID)
 	if _, err := s.admitTask(t, "bootstrap"); err != nil {
-		log.Printf("[concurrency] task %s 启动失败: %v", t.ID, err)
+		log.Printf("[concurrency] task %s: falló el inicio: %v", t.ID, err)
 	}
 }
 
@@ -45,7 +48,7 @@ func (s *Server) startTaskEngine(t *Task) {
 		return
 	}
 	s.engine.emitActivity(t, db.Activity{Worker: "planner", Kind: "round",
-		Summary: "第 0 轮目标拆解"})
+		Summary: "Ronda 0 · descomposición de objetivos"})
 	goals := s.createGoals(ctx, t, func(r db.Activity) {
 		s.engine.emitActivity(t, r)
 	})
@@ -73,10 +76,10 @@ func (s *Server) occupiesConcurrencySlot(t *Task) bool {
 	if lifecycle.Queued || lifecycle.Paused || isTerminalStatus(lifecycle.Status) {
 		return false
 	}
-	// Deletion temporarily pauses the Engine but has not committed yet. Preserve
-	// the task's slot until PostgreSQL deletion succeeds; otherwise FIFO promotion
-	// during the drain window could over-admit if deletion later aborts and the
-	// persisted running task is restored.
+	// El borrado pausa temporalmente el Engine, pero todavía no está confirmado. Conserva el lugar de la
+	// tarea hasta que el borrado en PostgreSQL tenga éxito; de lo contrario, una promoción FIFO durante la
+	// ventana de drenaje podría admitir de más si el borrado se aborta después y se restaura la tarea
+	// persistida como running.
 	if s.engine.IsDeleting(t.ID) {
 		return true
 	}
@@ -93,47 +96,47 @@ func (s *Server) runningTaskCount(excludeID string) int {
 	return count
 }
 
-// admitTask is the single admission path for new, resumed, rerun and follow-up
-// work. It atomically either starts the task or appends it to the persistent FIFO
-// queue. mode is bootstrap for a freshly-created task and resume otherwise.
+// admitTask es el único camino de admisión para trabajo nuevo, reanudado, reejecutado o de seguimiento.
+// De forma atómica, inicia la tarea o la agrega a la cola FIFO persistente. mode es bootstrap para una
+// tarea recién creada y resume en los demás casos.
 func (s *Server) admitTask(t *Task, mode string) (queued bool, err error) {
 	return s.admitTaskWhen(t, mode, false)
 }
 
-// admitPausedTask is the task-control resume path. The paused precondition is
-// checked under the same scheduler lock as admission so a concurrent pause,
-// dequeue or FIFO promotion cannot leave database and Engine state divergent.
+// admitPausedTask es el camino de reanudación del control de tareas. La precondición de estar en pausa
+// se comprueba bajo el mismo lock del planificador que la admisión, para que una pausa, una salida de la
+// cola o una promoción FIFO concurrentes no puedan dejar divergentes el estado de la BD y el del Engine.
 func (s *Server) admitPausedTask(t *Task) (queued bool, err error) {
 	return s.admitTaskWhen(t, "resume", true)
 }
 
 func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued bool, err error) {
 	if t == nil {
-		return false, fmt.Errorf("task not found")
+		return false, fmt.Errorf("La tarea no existe")
 	}
 	if mode != "bootstrap" {
 		mode = "resume"
 	}
 	s.concMu.Lock()
 	defer s.concMu.Unlock()
-	// Delete installs its barrier under concMu as well. Re-resolve after acquiring
-	// the lock so a request that captured a task pointer before successful deletion
-	// cannot revive that stale handle after StopTask clears its Engine maps.
+	// El borrado también instala su barrera bajo concMu. Vuelve a resolver la tarea después de tomar el
+	// lock, para que una solicitud que capturó un puntero a la tarea antes de un borrado exitoso no pueda
+	// revivir esa referencia obsoleta después de que StopTask limpie sus mapas del Engine.
 	current, exists := s.m.Task(t.ID)
 	if !exists || current != t || s.engine.IsDeleting(t.ID) {
-		return false, fmt.Errorf("task is being deleted")
+		return false, fmt.Errorf("la tarea se está eliminando")
 	}
 	if !s.engine.beginTaskOperation(t.ID) {
-		return false, fmt.Errorf("task is being deleted")
+		return false, fmt.Errorf("la tarea se está eliminando")
 	}
 	defer s.engine.decInflight(t.ID)
 	lifecycle := t.lifecycleSnapshot()
 	if requirePaused {
 		if isTerminalStatus(lifecycle.Status) {
-			return false, fmt.Errorf("终态任务不能执行继续")
+			return false, fmt.Errorf("Una tarea en estado final no se puede reanudar")
 		}
 		if !lifecycle.Paused {
-			return false, fmt.Errorf("仅已暂停的任务可以继续")
+			return false, fmt.Errorf("Solo se pueden reanudar las tareas en pausa")
 		}
 		mode = s.resumeAdmissionMode(t)
 	}
@@ -144,12 +147,11 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued
 	enabled, limit := s.m.ConcurrencyLimit()
 	ready := s.engine.ReadyFor(t)
 
-	// Work added to a task that is already admitted only needs a wake-up. This
-	// matters when the configured limit was lowered below the current running
-	// count: an existing task must not suddenly mark itself queued while its
-	// planner/workers are still live. Still compare-and-commit the persisted
-	// status: a concurrent terminal transition must win instead of being silently
-	// reported as a successful follow-up admission.
+	// El trabajo agregado a una tarea ya admitida solo necesita despertarla. Esto importa cuando el límite
+	// configurado se bajó por debajo de la cantidad actual en ejecución: una tarea existente no debe
+	// marcarse de pronto a sí misma como en cola mientras su planner y sus workers siguen vivos. Aun así,
+	// compara y confirma el estado persistido: una transición concurrente a un estado final debe ganar, en
+	// lugar de informarse en silencio como una admisión de seguimiento exitosa.
 	if !wasTerminal && !wasPaused && !wasQueued && s.engine.Started(t.ID) && (!enabled || ready) {
 		if err := s.m.ApplyTaskAdmission(t.ID, lifecycle.Status, lifecycle.Status, false, "resume", false); err != nil {
 			return false, err
@@ -158,8 +160,8 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued
 		return false, nil
 	}
 
-	// Preserve the original first-run mode across repeated admissions. Legacy
-	// queued rows have an empty queue_mode, so infer bootstrap from their graph.
+	// Conserva el modo original de la primera ejecución a lo largo de admisiones repetidas. Las filas en
+	// cola antiguas tienen queue_mode vacío, así que bootstrap se infiere a partir de su grafo.
 	if wasQueued {
 		switch lifecycle.QueueMode {
 		case "bootstrap":
@@ -173,12 +175,12 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued
 	atCapacity := enabled && s.runningTaskCount(t.ID) >= limit
 	shouldQueue := enabled && (!ready || readyBacklog || atCapacity)
 
-	// Install the execution barrier before reviving a terminal/paused task. Without
-	// this ordering, its already-running worker loops can claim the newly-opened
-	// intent in the gap between status=running and queued=true.
+	// Instala la barrera de ejecución antes de revivir una tarea en estado final o en pausa. Sin este orden,
+	// sus loops de worker que ya están corriendo pueden tomar la intención recién abierta en el intervalo
+	// entre status=running y queued=true.
 	if shouldQueue || wasTerminal || wasPaused || wasQueued {
-		s.engine.Pause(t.ID, agent.Causef("queued_for_admission", "任务等待运行准入",
-			"任务正在等待并发队列或准入状态提交，本次执行已停止；只有获得运行槽后才会重新领取意图"))
+		s.engine.Pause(t.ID, agent.Causef("queued_for_admission", "La tarea espera la admisión para ejecutarse",
+			"La tarea espera en la cola de concurrencia o a que se confirme su admisión y esta ejecución se detuvo; volverá a tomar intenciones cuando obtenga un espacio de ejecución"))
 	}
 
 	status := lifecycle.Status
@@ -192,19 +194,19 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued
 		return false, err
 	}
 	if lifecycle.Status == "timeout" && status == "running" {
-		// ApplyTaskAdmission reset this timed-out run's persisted clock. Clear the
-		// matching Engine gates before either parking it in FIFO or starting work;
-		// otherwise the old settling flag would make every worker skip forever.
+		// ApplyTaskAdmission reinició el reloj persistido de esta ejecución que agotó su tiempo límite. Limpia
+		// las compuertas correspondientes del Engine antes de dejarla en la FIFO o de iniciar trabajo; de lo
+		// contrario, la marca settling anterior haría que todos los workers se saltaran el trabajo para siempre.
 		s.engine.resetTimeoutRevival(t.ID)
 	}
 	if shouldQueue {
 		if !wasQueued {
-			summary := fmt.Sprintf("已排队：达到并发上限 %d，等待空位后自动开始", limit)
+			summary := fmt.Sprintf("En cola: se alcanzó el límite de concurrencia %d; empezará automáticamente cuando haya un espacio", limit)
 			switch {
 			case !ready:
-				summary = "已排队：当前没有可运行的 LLM 配置，配置恢复后自动开始"
+				summary = "En cola: no hay una configuración de LLM utilizable; empezará automáticamente cuando se restablezca"
 			case readyBacklog:
-				summary = "已排队：已有更早的任务等待运行，将按 FIFO 顺序自动开始"
+				summary = "En cola: hay tareas anteriores esperando; empezará automáticamente por orden de llegada (FIFO)"
 			}
 			s.engine.emitActivity(t, db.Activity{Worker: "system", Kind: "text", Summary: summary})
 		}
@@ -229,10 +231,10 @@ func (s *Server) startAdmittedTask(t *Task, mode string) {
 		if !s.engine.beginTaskOperation(t.ID) {
 			return
 		}
-		// A first-run task may have kept the Engine pause barrier while waiting
-		// in the concurrency queue. Clear it only after operation admission, or
-		// startTaskEngine's first execContextFor call would return a cancelled
-		// context and silently strand the dequeued task.
+		// Una tarea en su primera ejecución pudo conservar la barrera de pausa del Engine mientras esperaba en
+		// la cola de concurrencia. Quítala solo después de admitir la operación, o la primera llamada de
+		// startTaskEngine a execContextFor devolvería un contexto cancelado y dejaría varada en silencio la
+		// tarea sacada de la cola.
 		if s.engine.IsPaused(t.ID) {
 			s.engine.Resume(t)
 		}
@@ -244,9 +246,9 @@ func (s *Server) startAdmittedTask(t *Task, mode string) {
 	}
 	s.engine.Run(s.ctx, t)
 	s.engine.Resume(t)
-	// Run returns early for an already-started task. Explicitly ensure a timeout
-	// coordinator exists after resume; resetTimeoutRevival cleared the completed
-	// coordinator's marker and the next real call will stamp a fresh deadline.
+	// Run retorna antes de tiempo para una tarea ya iniciada. Asegura explícitamente que exista un
+	// coordinador del tiempo límite después de reanudar; resetTimeoutRevival limpió la marca del coordinador
+	// terminado y la próxima llamada real fijará una fecha límite nueva.
 	s.engine.startDeadlineCoordinator(s.ctx, t)
 }
 
@@ -255,9 +257,9 @@ func (s *Server) reconcileConcurrency() {
 	defer s.concMu.Unlock()
 	enabled, limit := s.m.ConcurrencyLimit()
 
-	// A task whose provider chain becomes unavailable cannot do useful work and
-	// must not reserve a limited running slot forever. Park it persistently so a
-	// later profile edit/recovery can re-enter through the same FIFO path.
+	// Una tarea cuya cadena de proveedores deja de estar disponible no puede hacer trabajo útil y no debe
+	// reservar para siempre un lugar limitado de ejecución. Estaciónala de forma persistente para que una
+	// edición del perfil o una recuperación posterior pueda reingresar por el mismo camino FIFO.
 	if enabled {
 		for _, task := range s.m.List() {
 			lifecycle := task.lifecycleSnapshot()
@@ -266,15 +268,15 @@ func (s *Server) reconcileConcurrency() {
 				continue
 			}
 			mode := s.resumeAdmissionMode(task)
-			s.engine.Pause(task.ID, agent.Causef("llm_unavailable_queued", "LLM 不可用，任务进入等待队列",
-				"任务当前无法解析可运行的 Planner/Worker LLM，已释放并发槽；配置恢复后按队列顺序继续"))
+			s.engine.Pause(task.ID, agent.Causef("llm_unavailable_queued", "LLM no disponible; la tarea pasa a la cola de espera",
+				"No se encontró un LLM utilizable para el Planner/Worker de la tarea y se liberó su espacio de ejecución; continuará por orden de cola cuando se restablezca la configuración"))
 			if err := s.m.EnqueueTask(task.ID, mode); err != nil {
 				s.engine.Resume(task)
-				log.Printf("[concurrency] task %s 因 LLM 不可用入队失败: %v", task.ID, err)
+				log.Printf("[concurrency] task %s: falló al ponerla en cola por falta de LLM: %v", task.ID, err)
 				continue
 			}
 			s.engine.emitActivity(task, db.Activity{Worker: "system", Kind: "text",
-				Summary: "已排队：当前没有可运行的 LLM 配置，配置恢复后自动开始"})
+				Summary: "En cola: no hay una configuración de LLM utilizable; empezará automáticamente cuando se restablezca"})
 		}
 	}
 
@@ -300,9 +302,9 @@ func (s *Server) reconcileConcurrency() {
 		if left != right {
 			return left < right
 		}
-		// Old rows may not have queued_at and task creation timestamps are only
-		// kept to second precision in memory. Task ids are monotonic, providing a
-		// deterministic oldest-first fallback for those ties.
+		// Las filas antiguas pueden no tener queued_at, y las marcas de creación de las tareas se guardan en
+		// memoria solo con precisión de segundos. Los id de tarea son monótonos, así que ofrecen un respaldo
+		// determinista, de la más antigua a la más nueva, para esos empates.
 		leftID, leftErr := strconv.ParseInt(queued[i].task.ID, 10, 64)
 		rightID, rightErr := strconv.ParseInt(queued[j].task.ID, 10, 64)
 		if leftErr == nil && rightErr == nil {
@@ -320,9 +322,9 @@ func (s *Server) reconcileConcurrency() {
 		}
 		task := entry.task
 		lifecycle := task.lifecycleSnapshot()
-		// Keep FIFO order, but do not consume a concurrency slot for a task
-		// whose explicit chain/global provider is unavailable. It will be retried
-		// after the user configures or resets its LLM chain.
+		// Mantén el orden FIFO, pero no consumas un lugar de concurrencia para una tarea cuya cadena explícita
+		// o cuyo proveedor global no está disponible. Se reintentará después de que el usuario configure o
+		// restablezca su cadena de LLM.
 		if lifecycle.Paused || (enabled && !s.engine.ReadyFor(task)) {
 			continue
 		}
@@ -346,36 +348,39 @@ func (s *Server) reconcileConcurrency() {
 	}
 }
 
-// reviveTask 让一个已停下的任务重新跑起来:把终态(done/failed/timeout)拉回 running、
-// 解除暂停,并(重)启动引擎循环 + 唤醒。已在 running 且未暂停的任务:只剩 Run 里的一次
-// Notify,近乎无副作用。用于「主 agent set_goals 新增目标」和「重跑 blocked 意图」两处。
+// reviveTask vuelve a poner en marcha una tarea detenida: devuelve a running un estado final
+// (done/failed/timeout), quita la pausa y (re)inicia el loop del motor + lo despierta. Para una tarea que
+// ya está en running y sin pausa solo queda el Notify que hace Run, casi sin efectos secundarios. Se usa
+// en dos lugares: «el agente principal agrega objetivos con set_goals» y «reejecutar una intención blocked».
 //
-// 为什么必须显式复活:planner/worker 循环的终态门(engine.go)会吞掉普通 notify——光改
-// 图 + Notify 唤不醒已判完成的任务;重启后终态任务的 goroutine 也可能已不在,故还要 Run。
+// Por qué hay que revivirla explícitamente: la compuerta de estado final de los loops de planner/worker
+// (engine.go) se traga un notify común, así que cambiar el grafo + Notify no basta para despertar una
+// tarea ya dada por terminada; además, tras un reinicio, las goroutines de una tarea en estado final
+// pueden ya no existir, por lo que también hace falta Run.
 func (s *Server) reviveTask(t *Task) {
 	if t == nil {
 		return
 	}
 	if _, err := s.admitTask(t, "resume"); err != nil {
-		log.Printf("[revive] task %s 恢复失败: %v", t.ID, err)
+		log.Printf("[revive] task %s: falló la recuperación: %v", t.ID, err)
 	}
 }
 
-// createGoals materializes the goal node(s) under the task root (rel objective).
-// Decomposition is done ENTIRELY by the LLM (the project requires an LLM). There is
-// no rule-based fallback splitter — it only ever produced garbage (shredded URLs,
-// meaningless 2-way splits). If the LLM yields nothing (an error), the raw task goal
-// is used verbatim as a single goal so the task still has something to judge against.
-// Returns the seeded specs so callers can emit activity records for them.
-// emit, when non-nil, is forwarded to DecomposeGoals so LLM steps are visible in the UI.
+// createGoals materializa los nodos goal bajo la raíz de la tarea (rel objective).
+// La descomposición la hace POR COMPLETO el LLM (el proyecto exige un LLM). No hay un separador de
+// respaldo basado en reglas: solo producía basura (URL despedazadas, divisiones en dos sin sentido). Si
+// el LLM no entrega nada (un error), el objetivo de la tarea sin procesar se usa tal cual como único
+// objetivo, para que la tarea siga teniendo algo contra qué evaluarse.
+// Devuelve las especificaciones sembradas para que quien llama pueda emitir sus registros de actividad.
+// emit, si no es nil, se reenvía a DecomposeGoals para que los pasos del LLM sean visibles en la interfaz.
 func (s *Server) createGoals(ctx context.Context, t *Task, emit func(db.Activity)) []goalSpec {
 	if t == nil {
 		return nil
 	}
-	// Use the SAME LLM the task runs on (its pinned profile, else the active profile),
-	// NOT agent.FromEnv() — the LLM is configured via the UI (DB profile), not env vars,
-	// so FromEnv returned empty and every task silently fell back to the crude rule
-	// splitter (which shredded URLs / made meaningless 2-way splits).
+	// Usa el MISMO LLM con el que corre la tarea (su perfil fijado o, si no, el perfil activo), NO
+	// agent.FromEnv(): el LLM se configura desde la interfaz (perfil en la BD), no con variables de entorno,
+	// así que FromEnv devolvía vacío y todas las tareas caían en silencio en el tosco separador por reglas
+	// (que despedazaba URL y hacía divisiones en dos sin sentido).
 	var specs []goalSpec
 	var as *db.AssetStore
 	if s.m != nil {
@@ -392,15 +397,15 @@ func (s *Server) createGoals(ctx context.Context, t *Task, emit func(db.Activity
 		}
 	}
 	if len(specs) == 0 {
-		// No decomposed goals (LLM error / no provider): use the raw task goal verbatim
-		// as a single goal so the task still has something to judge against. This is the
-		// only path that writes here — decomposed goals are already persisted by the tool.
+		// No hay objetivos descompuestos (error del LLM o sin proveedor): usa tal cual el objetivo sin procesar
+		// de la tarea como único objetivo, para que siga teniendo algo contra qué evaluarse. Este es el único
+		// camino que escribe aquí; los objetivos descompuestos ya los guardó la herramienta.
 		if g := strings.TrimSpace(t.Goal); g != "" {
-			log.Printf("[goals] task %s: LLM 目标拆解无产出，回退为「原始目标作为单目标」", t.ID)
+			log.Printf("[goals] task %s: el LLM no produjo una descomposición de objetivos; se usa el “objetivo original como objetivo único”", t.ID)
 			origin, _ := t.Store.OriginFactID()
 			id, _ := t.Store.AddNode(db.KindGoal, map[string]any{"text": g}, 0, "open", "system", nil)
 			if origin > 0 && id > 0 {
-				_ = t.Store.Link(origin, db.RelSpawns, id) // goal descends from the task root (origin fact)
+				_ = t.Store.Link(origin, db.RelSpawns, id) // goal desciende de la raíz de la tarea (hecho de origen)
 			}
 			specs = []goalSpec{{Text: g}}
 		}

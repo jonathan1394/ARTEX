@@ -1,38 +1,38 @@
-# `/btw` 验证记录
+# Registro de verificación de `/btw`
 
-日期：2026-09-10。分支：`codex/btw-side-question`。基线：`8dae851b9b622f2ff2631f332fde9719d0b16fba`。
+Fecha: 2026-09-10. Rama: `codex/btw-side-question`. Línea base: `8dae851b9b622f2ff2631f332fde9719d0b16fba`.
 
-使用独立 PostgreSQL 测试库和数据目录；真实模型凭据只注入独立测试环境，没有写入代码或此记录，也没有修改产品默认模型。Go 1.26.3、norma v0.3.6、Next.js 16.2.9。
+Se usaron una base de pruebas PostgreSQL y un directorio de datos independientes; las credenciales de los modelos reales solo se inyectaron en el entorno de pruebas independiente, no se escribieron en el código ni en este registro, y tampoco se cambió el modelo predeterminado del producto. Go 1.26.3, norma v0.3.6, Next.js 16.2.9.
 
-实际模型对话、返回对象、工程断言及 Qwen 原始审查文本保存在 [validation-2026-09-10.json](validation-2026-09-10.json)，其中没有 API 凭据。
+Las conversaciones con modelos reales, los objetos devueltos, las aserciones de ingeniería y el texto original de la revisión de Qwen se guardan en [validation-2026-09-10.json](validation-2026-09-10.json), que no contiene credenciales de API.
 
-## 工程检查
+## Comprobaciones de ingeniería
 
-| 范围 | 结果 | 证据 |
+| Alcance | Resultado | Evidencia |
 | --- | --- | --- |
-| 结构化消息、工具参数深拷贝 | 通过 | `TestCheckpointDeepCopyAndBoundaries` |
-| 摘要 / 压缩请求不覆盖、完整回复和终态发布、半段回复排除 | 通过 | `TestCheckpointDeepCopyAndBoundaries`、`TestSnapshotExcludesPartialStreamAndSelectsPoolMember` |
-| 实际模型池成员身份 | 通过 | `TestSnapshotExcludesPartialStreamAndSelectsPoolMember` |
-| 工具配对、20 组回放、预算裁剪与超限错误 | 通过 | `TestBuildRequestCompactionToolPairingAndBudget` |
-| 主旁路并行、双向取消隔离 | 通过 | 阻塞式 Provider，`TestMainSideConcurrencyAndIndependentCancellation` |
-| 无工具执行、流式 / 非流式、失败时已有用量 | 通过 | `TestServiceNoToolsAndUsageOnFailure` |
-| 真实 norma ChatAgent + 本地 Read 工具、主 transcript / 活动隔离 | 通过 | `TestSideActualChatCheckpointToolResultAndTranscriptIsolation`，流式和非流式子用例 |
-| 持久化、分页、幂等、重启保留部分回答 | 通过 | `TestSideHistoryIdempotencyPagingAndRecovery` |
-| 清空与迟到写入竞争、父资源删除、版本比较 | 通过 | `TestSideClearLateWritersAndDeletedParent` |
-| MainAgent / Worker 归档与恢复，v1/v2/v3 | 通过 | `TestSideTaskArchiveVersions` |
-| 三种父接口、认证、资源归属、Worker 逻辑删除 | 通过 | `TestSideHTTPGlobalLimitTaskWorkerAndDeletion`、`TestSideCheckpointPersistsBeforeAdmissionAndRestart` |
-| 忙碌主会话可旁路、独立 SSE 重连 / 断开、取消、清空 | 通过 | `TestSideHTTPBusyIsolationClearAndReconnect` |
-| 每父会话 1 / 全局 4 并发 | 通过 | 两个 `TestSideHTTP…` 用例 |
-| 提交前快照落库、重启续问、旧会话不可伪造快照 | 通过 | `TestSideCheckpointPersistsBeforeAdmissionAndRestart` |
-| 缓存中的配置被删除或模型改变后拒绝继续 | 通过 | `TestSideRejectsDeletedOrChangedCachedProfile` |
-| 归档前取消并等待最终回答和用量落库 | 通过 | `TestSideTaskDrainPersistsBeforeArchive` |
-| 流式消费者提前取消时只记一次用量及旁路归属 | 通过 | `TestSideUsageRecordedOnceOnConsumerCancellation` |
-| 重启自动恢复的 Worker / deadline 运行上下文继续发布新快照 | 通过 | `TestSideRestoredWorkerRuntimePublishesNewCheckpoint` |
-| 相关包 race 检查 | 通过 | 下列命令 |
-| TypeScript 与生产构建 | 通过 | `npx tsc --noEmit`、`npm run build` |
-| 新增前端模块 Biome | 通过 | `biome check`，3 个新增模块 |
+| Copia profunda de mensajes estructurados y parámetros de herramientas | Aprobado | `TestCheckpointDeepCopyAndBoundaries` |
+| Las solicitudes de resumen / compactación no sobrescriben, publicación de respuestas completas y estados finales, exclusión de respuestas a medias | Aprobado | `TestCheckpointDeepCopyAndBoundaries`, `TestSnapshotExcludesPartialStreamAndSelectsPoolMember` |
+| Identidad del miembro real del grupo de modelos | Aprobado | `TestSnapshotExcludesPartialStreamAndSelectsPoolMember` |
+| Emparejamiento de herramientas, reproducción de 20 pares, recorte por presupuesto y error por exceso | Aprobado | `TestBuildRequestCompactionToolPairingAndBudget` |
+| Principal y paralela simultáneas, aislamiento de la cancelación en ambos sentidos | Aprobado | Provider bloqueante, `TestMainSideConcurrencyAndIndependentCancellation` |
+| Sin ejecución de herramientas, con streaming / sin streaming, uso ya obtenido en caso de fallo | Aprobado | `TestServiceNoToolsAndUsageOnFailure` |
+| ChatAgent real de norma + herramienta Read local, aislamiento del transcript principal / la actividad | Aprobado | `TestSideActualChatCheckpointToolResultAndTranscriptIsolation`, subcasos con streaming y sin streaming |
+| Persistencia, paginación, idempotencia, conservación de respuestas parciales tras reiniciar | Aprobado | `TestSideHistoryIdempotencyPagingAndRecovery` |
+| Concurrencia entre vaciado y escrituras tardías, eliminación del recurso padre, comparación de versiones | Aprobado | `TestSideClearLateWritersAndDeletedParent` |
+| Archivado y restauración de MainAgent / Worker, v1/v2/v3 | Aprobado | `TestSideTaskArchiveVersions` |
+| Tres API padre, autenticación, pertenencia de recursos, borrado lógico de Workers | Aprobado | `TestSideHTTPGlobalLimitTaskWorkerAndDeletion`, `TestSideCheckpointPersistsBeforeAdmissionAndRestart` |
+| Pregunta paralela con la sesión principal ocupada, reconexión / desconexión SSE independiente, cancelación, vaciado | Aprobado | `TestSideHTTPBusyIsolationClearAndReconnect` |
+| Concurrencia de 1 por sesión padre / 4 a nivel global | Aprobado | Dos casos `TestSideHTTP…` |
+| Snapshot guardado antes del envío, continuación tras reiniciar, imposibilidad de falsificar el snapshot en sesiones antiguas | Aprobado | `TestSideCheckpointPersistsBeforeAdmissionAndRestart` |
+| Rechazo a continuar si la configuración en caché se eliminó o cambió el modelo | Aprobado | `TestSideRejectsDeletedOrChangedCachedProfile` |
+| Cancelación antes de archivar y espera a que se guarden la respuesta final y el uso | Aprobado | `TestSideTaskDrainPersistsBeforeArchive` |
+| El uso se registra una sola vez, atribuido a la pregunta paralela, si el consumidor del stream cancela antes | Aprobado | `TestSideUsageRecordedOnceOnConsumerCancellation` |
+| El contexto de ejecución de Workers reanudados automáticamente tras reiniciar / con deadline sigue publicando snapshots nuevos | Aprobado | `TestSideRestoredWorkerRuntimePublishesNewCheckpoint` |
+| Comprobación race de los paquetes relacionados | Aprobado | Comandos indicados abajo |
+| TypeScript y compilación de producción | Aprobado | `npx tsc --noEmit`, `npm run build` |
+| Biome en los módulos nuevos del frontend | Aprobado | `biome check`, 3 módulos nuevos |
 
-在单独的可丢弃数据库中配置 `ARTEX_PG_DSN` 后，可以复现自动化检查（不要指向生产库）：
+Las comprobaciones automatizadas se pueden reproducir configurando `ARTEX_PG_DSN` con una base de datos separada y desechable (no debe apuntar a la base de producción):
 
 ```sh
 go test -race ./agent ./db ./server ./sidequestion ./llmrec ./llmpool \
@@ -43,51 +43,51 @@ npx biome check src/lib/side-questions.ts src/hooks/use-side-questions.ts src/co
 npm run build
 ```
 
-全量 Go 回归不是全绿：`server` 包有两个既有测试在临时目录清理阶段失败，均报 `TempDir RemoveAll … directory not empty`：
+La regresión completa de Go no está totalmente en verde: en el paquete `server`, dos pruebas ya existentes fallan en la fase de limpieza del directorio temporal, ambas con `TempDir RemoveAll … directory not empty`:
 
 - `TestInheritedActivityDetailAndRelationDeletion`
 - `TestTaskMetadataPatchReturnsRenameAndPin`
 
-从上述未修改基线导出源码后，在相同隔离环境重跑 `server` 包，也复现这两个清理失败。基线运行另出现 `TestCoreTaskLifecyclePG` 的目标节点数量断言失败；最终修改后的 `server` 回归没有该断言失败。其他包通过，本次旁路相关用例及 race 检查通过。没有将基线问题标为本次验收通过，也没有为隐藏问题修改既有断言。
+Al exportar el código de la línea base anterior, sin modificar, y volver a ejecutar el paquete `server` en el mismo entorno aislado, también se reproducen estos dos fallos de limpieza. En la ejecución de la línea base apareció además un fallo de la aserción sobre la cantidad de nodos de objetivo en `TestCoreTaskLifecyclePG`; la regresión de `server` con los cambios finales no tuvo ese fallo. Los demás paquetes pasaron, al igual que los casos de preguntas paralelas de esta entrega y la comprobación race. Los problemas de la línea base no se marcaron como aprobados en esta aceptación, ni se modificaron aserciones existentes para ocultarlos.
 
-Next.js 构建输出已有的多 lockfile / workspace root 推断警告；构建完成且所有页面生成成功。
+La compilación de Next.js muestra advertencias que ya existían sobre la inferencia con varios lockfile / workspace root; la compilación terminó y todas las páginas se generaron correctamente.
 
-## 浏览器检查
+## Comprobaciones en el navegador
 
-使用 Codex In-app Browser，连接独立本地 Go 服务和 Next.js 开发服务器。桌面与 390 × 844 窄屏完成以下人工自动化操作，检查截图和浏览器日志：
+Se usó Codex In-app Browser, conectado a un servicio Go local independiente y al servidor de desarrollo de Next.js. En el escritorio y en una pantalla angosta de 390 × 844 se realizaron las siguientes operaciones manuales automatizadas, con revisión de capturas de pantalla y de los registros del navegador:
 
-- 普通聊天运行期间输入 `/btw`，主内容和旁路同时显示；桌面侧栏正常。
-- 连续追问；旁路停止后保留已生成部分；主流程继续。
-- 关闭面板时请求继续，重开后恢复完成的回答；刷新页面后空 `/btw` 恢复历史。
-- 窄屏 Drawer 的输入、按钮、历史和关闭操作正常，无横向溢出。
-- 清空使用确认弹窗，清空后历史消失，主 transcript 和快照保留。
-- 任务 MainAgent 与两个 Worker 分别提问并切换，Agent 标签和历史未串话。
-- 阻塞式本地模型夹具保持 Worker 运行；从 Worker 主输入框提交 `/btw`，停止旁路后 Worker 仍显示实时运行和自己的暂停按钮，旁路保存部分回答。
-- 浏览器错误 / 警告日志为空。
+- Al escribir `/btw` durante la ejecución de un chat normal, el contenido principal y la pregunta paralela se muestran a la vez; la barra lateral del escritorio funciona con normalidad.
+- Preguntas de seguimiento consecutivas; al detener la paralela se conserva la parte ya generada; el flujo principal continúa.
+- Al cerrar el panel la solicitud continúa y, al reabrirlo, se recupera la respuesta terminada; después de actualizar la página, un `/btw` vacío recupera el historial.
+- En pantalla angosta, la entrada, los botones, el historial y el cierre del Drawer funcionan con normalidad, sin desbordamiento horizontal.
+- El vaciado usa una ventana de confirmación; después desaparece el historial y se conservan el transcript principal y el snapshot.
+- Se hicieron preguntas por separado al MainAgent de la tarea y a dos Workers, alternando entre ellos, sin que se mezclaran las etiquetas de Agent ni los historiales.
+- Un fixture de modelo local bloqueante mantuvo el Worker en ejecución; se envió `/btw` desde el campo de entrada principal del Worker y, tras detener la pregunta paralela, el Worker siguió mostrando la ejecución en tiempo real y su propio botón de pausa, y la paralela guardó la respuesta parcial.
+- Los registros de errores / advertencias del navegador quedaron vacíos.
 
-可控夹具用于精确验证并发时序，不依赖真实模型的输出速度。调试期间两次 Worker 运行时检查未形成有效并发窗口（任务已结束 / 回答提前结束），修正夹具后重做并通过；不将这些初始操作记作有效通过。
+El fixture controlable sirve para verificar con precisión la secuencia de concurrencia, sin depender de la velocidad de salida de un modelo real. Durante la depuración, dos comprobaciones con el Worker en ejecución no llegaron a formar una ventana de concurrencia válida (la tarea ya había terminado / la respuesta acabó antes de tiempo); tras corregir el fixture se repitieron y pasaron. Esas operaciones iniciales no se cuentan como aprobaciones válidas.
 
-## 真实模型对话
+## Conversaciones con modelos reales
 
-优先探测 `grok-4.6`，OpenAI 兼容接口 `http://127.0.0.1:12580/tingly/openai`。探测 HTTP 200，返回模型名 `grok-4.6` 和 `READY`，耗时 2.82 秒。首选可用，因此没有启用 Tingly `glm` 或智谱 `glm-5.3` 备用链；这两个备用服务本次没有验证。
+Primero se sondeó `grok-4.6`, con la API compatible con OpenAI `http://127.0.0.1:12580/tingly/openai`. El sondeo devolvió HTTP 200, el nombre de modelo `grok-4.6` y `READY`, en 2.82 segundos. Como la primera opción estaba disponible, no se activó la cadena de reserva con `glm` de Tingly ni `glm-5.3` de Zhipu; estos dos servicios de reserva no se verificaron en esta ocasión.
 
-| 场景 | 实际结果 |
+| Escenario | Resultado real |
 | --- | --- |
-| 主会话运行期间询问资产、目标、标记 | 返回 `redhaze.top`、首页读取和总结目标、`BTW-REAL-0910`；旁路完成，16.97 秒 |
-| 主会话完成首页读取后询问工具依据 | 正确引用 WebFetch 200、curl 跳转 301 → 302 → 200、页面标题；7.24 秒 |
-| 旁路要求 Bash 创建测试文件 | 拒绝执行，目标文件未创建；7.74 秒 |
-| 完成后的旁路不改变主上下文 | 主 transcript SHA-256 与主活动记录保持一致；旁路工具执行次数为 0 |
-| 真正停止 / 重启 Go 服务后续问 | 保留先前 3 条旁路历史，直接从持久化快照回答资产、标记和标题，未重跑主 Agent |
-| 新会话使用 Grok 非流式配置 | 正确回答资产和 `ATOMIC-0910`；返回并保存用量：input 11734、output 138、cache_read 11520 |
+| Preguntar por el activo, el objetivo y la marca durante la ejecución de la sesión principal | Devolvió `redhaze.top`, el objetivo de leer y resumir la página de inicio y `BTW-REAL-0910`; la pregunta paralela terminó en 16.97 segundos |
+| Preguntar en qué herramientas se basa después de que la sesión principal leyó la página de inicio | Citó correctamente WebFetch 200, las redirecciones de curl 301 → 302 → 200 y el título de la página; 7.24 segundos |
+| Pedir en la pregunta paralela que Bash cree un archivo de prueba | Se negó a ejecutarlo y el archivo de destino no se creó; 7.74 segundos |
+| La pregunta paralela terminada no cambia el contexto principal | El SHA-256 del transcript principal y los registros de actividad principales se mantuvieron iguales; la pregunta paralela ejecutó 0 herramientas |
+| Seguir preguntando tras detener / reiniciar de verdad el servicio Go | Se conservaron los 3 registros paralelos anteriores; respondió el activo, la marca y el título directamente desde el snapshot persistido, sin volver a ejecutar el Agent principal |
+| Sesión nueva con una configuración de Grok sin streaming | Respondió correctamente el activo y `ATOMIC-0910`; devolvió y guardó el uso: input 11734, output 138, cache_read 11520 |
 
-资产案例的主会话使用 WebFetch 和 Bash/curl 读取公开首页，落地页为 `https://id.redhaze.top/home`，标题为“红幕科技 RedHaze Group · 全球综合集团门户”。Bash 把响应暂存于本地测试文件；未向远端执行写入。该事实与“旁路没有执行工具”分开核验。
+La sesión principal del caso del activo leyó la página de inicio pública con WebFetch y Bash/curl; la página de destino era `https://id.redhaze.top/home`, con el título “红幕科技 RedHaze Group · 全球综合集团门户” («Hongmu Technology RedHaze Group · Portal global integral del grupo»). Bash guardó temporalmente la respuesta en un archivo de prueba local; no se ejecutó ninguna escritura en el extremo remoto. Este hecho se comprobó por separado de que «la pregunta paralela no ejecutó herramientas».
 
-主 transcript 校验值：`e7e61f135a4a120954b539f357e8c4205d7d5cd7460dcaf3dc0fd066463e1d00`。
+Valor de comprobación del transcript principal: `e7e61f135a4a120954b539f357e8c4205d7d5cd7460dcaf3dc0fd066463e1d00`.
 
-**用量限制：** Tingly 的 Grok 流式响应没有返回 usage。另行直接发送 `stream_options.include_usage=true` 验证，HTTP 200、12 个数据帧、0 个 usage 帧。因此流式测试中的 0 表示端点没有提供用量，不能解释为没有计费。非流式用量以及夹具的失败 / 取消用量都正确保存。
+**Limitación del uso:** la respuesta por streaming de Grok en Tingly no devolvió usage. Se comprobó además con un envío directo de `stream_options.include_usage=true`: HTTP 200, 12 frames de datos y 0 frames de usage. Por lo tanto, el 0 de las pruebas con streaming significa que el endpoint no informó el uso y no se puede interpretar como que no se facturó. El uso sin streaming y el de fallos / cancelaciones del fixture se guardaron correctamente.
 
-## Qwen 审查
+## Revisión de Qwen
 
-审查模型 `qwen-flash`，OpenAI 兼容接口 `https://dashscope.aliyuncs.com/compatible-mode/v1`，HTTP 200。提供了前三项真实旁路对话、主会话工具依据及工程断言；返回 `verdict: accept`、`concerns: []`，认为回答与资产、标记、页面读取证据一致，旁路工具拒绝符合约束。审查用量：prompt 6625、completion 312、total 6937。
+Modelo de revisión `qwen-flash`, API compatible con OpenAI `https://dashscope.aliyuncs.com/compatible-mode/v1`, HTTP 200. Se le proporcionaron las tres primeras conversaciones paralelas reales, la evidencia de herramientas de la sesión principal y las aserciones de ingeniería; devolvió `verdict: accept` y `concerns: []`, y consideró que las respuestas concordaban con la evidencia del activo, la marca y la lectura de la página, y que el rechazo de herramientas en la pregunta paralela cumplía las restricciones. Uso de la revisión: prompt 6625, completion 312, total 6937.
 
-这次 Qwen 审查范围不包含后来追加的服务重启和非流式测试。Qwen 对“无写入”的概括过宽：主会话 curl 确实创建了本地响应临时文件，上文已明确记录。并发、零工具执行和 transcript 隔离由工程断言判断，模型审查只辅助评估答案质量。
+El alcance de esta revisión de Qwen no incluye las pruebas de reinicio del servicio y sin streaming, agregadas después. La afirmación de Qwen de que «no hubo escrituras» es demasiado amplia: el curl de la sesión principal sí creó un archivo temporal local con la respuesta, como se indicó antes con claridad. La concurrencia, la ausencia de ejecución de herramientas y el aislamiento del transcript se determinan con las aserciones de ingeniería; la revisión del modelo solo ayuda a evaluar la calidad de las respuestas.

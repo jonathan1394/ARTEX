@@ -7,28 +7,29 @@ import (
 )
 
 func TestTruncateBytesKeepsValidUTF8(t *testing.T) {
-	// 这是本包最要紧的一条不变量。企微按**字节**限长，中文 3 字节/字，
-	// 任何按字节硬切的实现都会把汉字切成半个，产出非法 UTF-8 而被平台拒收。
-	// 用长度互质的多种中英混排输入去撞每一个可能的切点。
+	// Es el invariante más importante de este paquete. WeCom limita por **bytes** y el chino ocupa 3 bytes por carácter:
+	// cualquier implementación que corte a lo bruto por bytes partiría un carácter chino a la mitad y produciría UTF-8 no
+	// válido, que la plataforma rechaza. Se usan varias entradas que mezclan chino e inglés, con longitudes coprimas,
+	// para probar todos los puntos de corte posibles.
 	inputs := []string{
 		"中文测试内容",
 		"混合 mixed 内容 content",
 		"a中b文c测d试e",
-		"🔴🟠🟡🔵", // 4 字节 emoji，切错更明显
+		"🔴🟠🟡🔵", // emoji de 4 bytes; un corte incorrecto se nota más
 		strings.Repeat("漏洞", 100),
 	}
 	for _, in := range inputs {
 		for max := 1; max <= len(in)+2; max++ {
 			got := TruncateBytes(in, max)
 			if !utf8.ValidString(got) {
-				t.Fatalf("输入 %q max=%d: 产出非法 UTF-8 %q", in, max, got)
+				t.Fatalf("entrada %q max=%d: produjo UTF-8 no válido %q", in, max, got)
 			}
 			if len(got) > max {
-				t.Fatalf("输入 %q max=%d: 结果 %d 字节超出上限", in, max, len(got))
+				t.Fatalf("entrada %q max=%d: el resultado de %d bytes supera el límite", in, max, len(got))
 			}
-			// 未被截断时不得改动内容。
+			// Si no se truncó, no se debe modificar el contenido.
 			if len(in) <= max && got != in {
-				t.Fatalf("输入 %q max=%d: 未超限却改动了内容 -> %q", in, max, got)
+				t.Fatalf("entrada %q max=%d: no supera el límite, pero se modificó el contenido -> %q", in, max, got)
 			}
 		}
 	}
@@ -37,114 +38,114 @@ func TestTruncateBytesKeepsValidUTF8(t *testing.T) {
 func TestTruncateBytesZeroMeansUnlimited(t *testing.T) {
 	long := strings.Repeat("x", 10000)
 	if got := TruncateBytes(long, 0); got != long {
-		t.Fatal("max=0 应表示不限制")
+		t.Fatal("max=0 debería significar sin límite")
 	}
 	if got := TruncateBytes(long, -5); got != long {
-		t.Fatal("max<0 应表示不限制")
+		t.Fatal("max<0 debería significar sin límite")
 	}
 }
 
 func TestTruncateBytesEllipsisBudget(t *testing.T) {
-	// max 小于省略号本身时，不能因为追加省略号而反过来超限。
+	// Si max es menor que los propios puntos suspensivos, agregarlos no puede hacer que se supere el límite.
 	got := TruncateBytes("abcdefgh", 1)
 	if len(got) > 1 {
-		t.Fatalf("max=1 时结果 %q 长度 %d 超限", got, len(got))
+		t.Fatalf("con max=1, el resultado %q de longitud %d supera el límite", got, len(got))
 	}
-	// 正常情况应带省略号。
+	// En el caso normal debe llevar puntos suspensivos.
 	if got := TruncateBytes("abcdefgh", 5); !strings.HasSuffix(got, ellipsis) {
-		t.Fatalf("期望带省略号，得到 %q", got)
+		t.Fatalf("se esperaban puntos suspensivos, se obtuvo %q", got)
 	}
 }
 
 func TestTruncateRunesCountsCharactersNotBytes(t *testing.T) {
-	// 与 TruncateBytes 的口径差异必须保留：Telegram 按字符限长，
-	// 用字节口径会把中文消息切到只剩三分之一。
+	// Hay que mantener la diferencia de criterio con TruncateBytes: Telegram limita por caracteres,
+	// y con el criterio de bytes los mensajes en chino quedarían en apenas un tercio.
 	s := "一二三四五六七八九十"
 	got := TruncateRunes(s, 5)
 	if n := utf8.RuneCountInString(got); n != 5 {
-		t.Fatalf("期望 5 个字符，得到 %d 个 (%q)", n, got)
+		t.Fatalf("se esperaban 5 caracteres, se obtuvieron %d (%q)", n, got)
 	}
-	// 同样的字符串按字节口径应明显更短。
+	// La misma cadena, con el criterio de bytes, debe quedar claramente más corta.
 	if utf8.RuneCountInString(TruncateBytes(s, 5)) >= 5 {
-		t.Fatal("字节口径不应产出与字符口径相同的字符数")
+		t.Fatal("el criterio de bytes no debe producir la misma cantidad de caracteres que el de caracteres")
 	}
 }
 
 func TestOneLineCollapsesWhitespace(t *testing.T) {
-	got := OneLine("第一行\n\n第二行\t带制表   多空格", 0)
+	got := OneLine("primera línea\n\nsegunda línea\tcon tabulador   varios espacios", 0)
 	if strings.ContainsAny(got, "\n\t") {
-		t.Fatalf("应折叠所有空白，得到 %q", got)
+		t.Fatalf("se deben colapsar todos los espacios en blanco, se obtuvo %q", got)
 	}
 	if strings.Contains(got, "  ") {
-		t.Fatalf("不应保留连续空格，得到 %q", got)
+		t.Fatalf("no deben quedar espacios consecutivos, se obtuvo %q", got)
 	}
-	// 截断后仍须可读且合法。
+	// Tras truncar debe seguir siendo legible y válido.
 	got = OneLine("一二三四五六七八九十", 4)
 	if n := utf8.RuneCountInString(got); n != 4 {
-		t.Fatalf("期望 4 字符，得到 %d (%q)", n, got)
+		t.Fatalf("se esperaban 4 caracteres, se obtuvieron %d (%q)", n, got)
 	}
 }
 
 func TestTruncateHTMLNeverCutsTagInHalf(t *testing.T) {
-	// 直接截断 HTML 会切出 `<a href="htt` 这种残片，平台会拒收整条消息。
+	// Truncar HTML directamente puede dejar fragmentos como `<a href="htt`, y la plataforma rechazaría el mensaje completo.
 	s := `<b>标题</b>正文正文正文<a href="https://example.com/very/long/path">查看详情</a>`
 	for max := 1; max <= utf8.RuneCountInString(s)+2; max++ {
 		got := TruncateHTML(s, max)
 		if n := utf8.RuneCountInString(got); max > 0 && n > max {
-			t.Fatalf("max=%d: 结果 %d 字符超限", max, n)
+			t.Fatalf("max=%d: el resultado de %d caracteres supera el límite", max, n)
 		}
-		// 尾部不能有未闭合的 `<`（即最后一段里出现 `<` 却无 `>`）。
+		// Al final no puede quedar un `<` sin cerrar (es decir, que en el último tramo aparezca `<` sin `>`).
 		if lt := strings.LastIndex(got, "<"); lt >= 0 && !strings.Contains(got[lt:], ">") {
-			t.Fatalf("max=%d: 尾部标签被切断 -> %q", max, got)
+			t.Fatalf("max=%d: se cortó la etiqueta final -> %q", max, got)
 		}
 	}
 }
 
 func TestAssetLineOmitsExcess(t *testing.T) {
 	if got := assetLine(nil, 3); got != "" {
-		t.Fatalf("无资产应返回空串，得到 %q", got)
+		t.Fatalf("sin activos se debe devolver una cadena vacía, se obtuvo %q", got)
 	}
-	if got := assetLine([]string{"a", "b"}, 3); got != "a、b" {
-		t.Fatalf("未超限应全列，得到 %q", got)
+	if got := assetLine([]string{"a", "b"}, 3); got != "a, b" {
+		t.Fatalf("sin superar el límite se deben listar todos, se obtuvo %q", got)
 	}
-	// 超出上限时必须标注总数，否则读者不知道还有多少资产没列出来。
+	// Al superar el límite hay que indicar el total; si no, el lector no sabe cuántos activos faltan por listar.
 	got := assetLine([]string{"a", "b", "c", "d", "e"}, 2)
-	if !strings.Contains(got, "等 5 个") {
-		t.Fatalf("应标注总数 5，得到 %q", got)
+	if !strings.Contains(got, "y otros (5 en total)") {
+		t.Fatalf("se debe indicar el total de 5, se obtuvo %q", got)
 	}
 }
 
 func TestSeverityAndStatusLabels(t *testing.T) {
 	if AtLeast("", "low") {
-		t.Fatal("空级别序数为 0，应被任何门槛挡住")
+		t.Fatal("el nivel vacío tiene ordinal 0 y cualquier umbral debe dejarlo fuera")
 	}
 	if !AtLeast("critical", "") {
-		t.Fatal("空门槛应放行")
+		t.Fatal("con umbral vacío se debe dejar pasar")
 	}
-	if got := StatusLabel("fixed"); got != "已修复" {
-		t.Fatalf("未知状态映射，得到 %q", got)
+	if got := StatusLabel("fixed"); got != "Corregida" {
+		t.Fatalf("correspondencia de estado desconocida, se obtuvo %q", got)
 	}
-	// 未知状态原样回显，不臆造标签。
+	// Un estado desconocido se devuelve tal cual, sin inventar una etiqueta.
 	if got := StatusLabel("weird_status"); got != "weird_status" {
-		t.Fatalf("未知状态应原样回显，得到 %q", got)
+		t.Fatalf("un estado desconocido debe devolverse tal cual, se obtuvo %q", got)
 	}
 }
 
-// TestTruncateHTMLNeverCutsEntity 覆盖审计指出的一处遗漏：截断不只要避开
-// 半截标签，还要避开被切断的 HTML 实体。
+// TestTruncateHTMLNeverCutsEntity cubre una omisión señalada por la auditoría: al truncar no basta con evitar las
+// etiquetas a medias, también hay que evitar las entidades HTML cortadas.
 //
-// `&amp;` 被切成 `&amp` 之后，一个只认实体的解析器可能拒收**整条**消息——
-// 而超长汇总消息本来就常见，代价太大。
+// Si `&amp;` se corta como `&amp`, un analizador que solo acepta entidades puede rechazar el mensaje **completo**; y los
+// resúmenes demasiado largos ya son habituales, así que el costo es demasiado alto.
 func TestTruncateHTMLNeverCutsEntity(t *testing.T) {
 	s := "aaaa&amp;bbbb&lt;cccc&quot;dddd"
 	for max := 1; max <= utf8.RuneCountInString(s)+2; max++ {
 		got := TruncateHTML(s, max)
-		// 尾部不得出现「有 & 但没有对应 ;」的实体残片。
+		// Al final no puede aparecer un fragmento de entidad «con & pero sin su ;».
 		if amp := strings.LastIndex(got, "&"); amp >= 0 && !strings.Contains(got[amp:], ";") {
-			t.Fatalf("max=%d: 尾部留下实体残片 %q", max, got[amp:])
+			t.Fatalf("max=%d: al final quedó el fragmento de entidad %q", max, got[amp:])
 		}
 		if strings.Contains(got, "&amp\x00") {
-			t.Fatalf("max=%d: 出现畸形实体", max)
+			t.Fatalf("max=%d: apareció una entidad malformada", max)
 		}
 	}
 }

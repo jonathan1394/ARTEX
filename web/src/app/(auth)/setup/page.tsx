@@ -19,22 +19,23 @@ export default function SetupPage() {
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    api.authStatus()
+    api
+      .authStatus()
       .then(({ initialized }) => {
         if (initialized) router.replace("/login");
       })
-      .catch(() => setError("Unable to connect to backend service"))
+      .catch(() => setError("No se puede conectar con el servidor"))
       .finally(() => setChecking(false));
   }, [router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (password !== confirm) {
-      setError("Passwords do not match");
+      setError("Las contraseñas no coinciden");
       return;
     }
     if (password.length < 8) {
-      setError("Password must be at least 8 characters");
+      setError("La contraseña debe tener al menos 8 caracteres");
       return;
     }
     setLoading(true);
@@ -44,7 +45,7 @@ export default function SetupPage() {
       auth.setToken(token);
       router.replace("/function/tasks");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Initialization failed");
+      setError(err instanceof Error ? err.message : "Error de inicialización");
     } finally {
       setLoading(false);
     }
@@ -54,57 +55,53 @@ export default function SetupPage() {
 
   return (
     <div className="flex h-dvh">
-      {/* Left panel */}
+      {/* Panel izquierdo */}
       <div className="hidden flex-col items-center justify-center bg-primary p-12 text-center lg:flex lg:w-1/3">
         <div className="relative flex items-center justify-center">
           <div className="absolute size-80 rounded-full border border-primary-foreground/10" />
           <div className="absolute size-60 rounded-full border border-primary-foreground/15" />
           <div className="absolute size-40 rounded-full border border-primary-foreground/20" />
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/logo.png"
-            alt="ARTEX"
-            width={160}
-            height={160}
-            className="relative brightness-0 invert"
-          />
+          <img src="/logo.png" alt="ARTEX" width={160} height={160} className="relative brightness-0 invert" />
         </div>
       </div>
 
-      {/* Right panel */}
+      {/* Panel derecho */}
       <div className="flex w-full items-center justify-center bg-background p-8 lg:w-2/3">
         <div className="w-full max-w-md space-y-10 py-24 lg:py-32">
           <div className="space-y-4 text-center">
-            <h2 className="text-2xl font-medium tracking-tight">Initialize password</h2>
-            <p className="mx-auto max-w-xl text-muted-foreground">First time using ARTEX, set a login password (min 8 characters)</p>
+            <h2 className="text-2xl font-medium tracking-tight">Definir contraseña inicial</h2>
+            <p className="mx-auto max-w-xl text-muted-foreground">
+              Es la primera vez que usas ARTEX: define una contraseña de acceso (mínimo 8 caracteres)
+            </p>
           </div>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="password">New password</Label>
+              <Label htmlFor="password">Nueva contraseña</Label>
               <Input
                 id="password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
+                placeholder="Mínimo 8 caracteres"
                 autoFocus
                 autoComplete="new-password"
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="confirm">Confirm password</Label>
+              <Label htmlFor="confirm">Confirmar contraseña</Label>
               <Input
                 id="confirm"
                 type="password"
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
-                placeholder="Re-enter password"
+                placeholder="Vuelve a ingresar la contraseña"
                 autoComplete="new-password"
               />
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
             <Button type="submit" className="w-full" disabled={loading || !password || !confirm}>
-              {loading ? "Saving......" : "Set password and log in"}
+              {loading ? "Guardando..." : "Guardar contraseña e iniciar sesión"}
             </Button>
           </form>
         </div>

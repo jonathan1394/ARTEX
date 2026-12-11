@@ -24,16 +24,10 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { ApprovalDetail } from "@/components/approval-records";
 import type { Activity, InterceptPending } from "@/lib/types";
 
-// ---- per-agent lane color (planner + work#1/#2/#3 …) ---------------------------
-const workerColors = [
-  "bg-sky-600",
-  "bg-violet-600",
-  "bg-teal-600",
-  "bg-pink-600",
-  "bg-orange-600",
-];
+// ---- color de carril por agente (planner + work#1/#2/#3 …) ---------------------
+const workerColors = ["bg-sky-600", "bg-violet-600", "bg-teal-600", "bg-pink-600", "bg-orange-600"];
 function workerColor(name: string): string {
-  if (name === "planner") return "bg-amber-600"; // the intent generator, distinct
+  if (name === "planner") return "bg-amber-600"; // el generador de intenciones, distinto
   if (name === "mainagent") return "bg-primary";
   const m = /#(\d+)/.exec(name);
   const i = m ? (parseInt(m[1], 10) - 1) % workerColors.length : 0;
@@ -43,17 +37,17 @@ function workerColor(name: string): string {
 const chip = (worker: string) =>
   "mt-0.5 shrink-0 rounded px-1 text-[9px] font-medium text-white " + workerColor(worker);
 
-// useInView latches true when the ref'd element first comes within `rootMargin` of
-// the enclosing scroll viewport. Blocks that always show their full body (user
-// bubbles, answers) use it to defer fetching that body until they're about to be
-// seen — so opening a long thread doesn't fire a detail request for every off-
-// screen step. Observes the ScrollArea viewport (falls back to eager load when
-// IntersectionObserver is unavailable, e.g. SSR).
+// useInView pasa a true y queda fijo la primera vez que el elemento referenciado llega a menos de
+// `rootMargin` del viewport de scroll que lo contiene. Los bloques que siempre muestran su cuerpo
+// completo (burbujas del usuario, respuestas) lo usan para aplazar la carga de ese cuerpo hasta que
+// están por verse, así que abrir un hilo largo no dispara una petición de detalle por cada paso
+// fuera de pantalla. Observa el viewport de ScrollArea (si IntersectionObserver no está
+// disponible, p. ej. en SSR, recurre a la carga inmediata).
 function useInView(rootMargin = "400px"): [React.RefObject<HTMLDivElement | null>, boolean] {
   const ref = React.useRef<HTMLDivElement | null>(null);
   const [inView, setInView] = React.useState(false);
   React.useEffect(() => {
-    if (inView) return; // latch: once seen, stop observing
+    if (inView) return; // fijo: una vez visto, se deja de observar
     const el = ref.current;
     if (!el) return;
     if (typeof IntersectionObserver === "undefined") {
@@ -73,9 +67,9 @@ function useInView(rootMargin = "400px"): [React.RefObject<HTMLDivElement | null
   return [ref, inView];
 }
 
-// A tool group pairs a tool_use with its matching tool_result (by tool_use_id);
-// a run of consecutive conversational steps (text/thinking/result) from the same
-// agent is one "message".
+// Un grupo de herramienta une un tool_use con su tool_result correspondiente (por tool_use_id);
+// una serie de pasos conversacionales consecutivos (text/thinking/result) del mismo agente
+// forma un solo «mensaje».
 type Group =
   | { type: "user"; key: number; step: Activity; intent?: boolean }
   | { type: "answer"; key: number; step: Activity }
@@ -88,9 +82,9 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
   const out: Group[] = [];
   const byToolId = new Map<string, Extract<Group, { type: "tool" }>>();
   for (const s of steps) {
-    if (s.kind === "usage") continue; // live token-usage marker — not a rendered step
+    if (s.kind === "usage") continue; // marcador de uso de tokens en vivo: no es un paso que se dibuje
     if (s.kind === "round") {
-      out.push({ type: "round", key: s.seq, label: s.summary || "New Round" }); // planner round boundary
+      out.push({ type: "round", key: s.seq, label: s.summary || "Nueva ronda" }); // límite de ronda del planner
       continue;
     }
     if (s.kind === "intercept_request") {
@@ -98,13 +92,13 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
       continue;
     }
     if (s.kind === "user" || s.kind === "intent") {
-      // human turn OR the LLM-generated intent leading a worker session — both are
-      // right-aligned bubbles; `intent` swaps the avatar to a non-human icon.
+      // turno humano O la intención generada por el LLM que encabeza una sesión de worker: ambos son
+      // burbujas alineadas a la derecha; `intent` cambia el avatar por un icono no humano.
       out.push({ type: "user", key: s.seq, step: s, intent: s.kind === "intent" });
       continue;
     }
-    // In a chat (main agent) the assistant's text/result IS the answer — render it
-    // full (markdown), never collapsed. thinking still folds into a compact block.
+    // En un chat (agente principal), el text/result del asistente ES la respuesta: se muestra
+    // completa (markdown), nunca contraída. thinking sí se pliega en un bloque compacto.
     if (s.kind === "result" || (chat && s.kind === "text")) {
       out.push({ type: "answer", key: s.seq, step: s });
       continue;
@@ -116,10 +110,10 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
       continue;
     }
     if (s.kind === "tool_result") {
-      // bind to its tool_use by id (NOT adjacency — tools can run in parallel)
+      // se vincula a su tool_use por id (NO por adyacencia: las herramientas pueden correr en paralelo)
       const g = s.tool_use_id ? byToolId.get(s.tool_use_id) : undefined;
       if (g && !g.result) g.result = s;
-      else out.push({ type: "tool", key: s.seq, worker: s.worker, result: s }); // orphan result
+      else out.push({ type: "tool", key: s.seq, worker: s.worker, result: s }); // resultado huérfano
       continue;
     }
     const last = out[out.length - 1];
@@ -129,7 +123,7 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
   return out;
 }
 
-const kindLabel = (k: string) => (k === "thinking" ? "Inference" : k === "result" ? "Summary" : "Description");
+const kindLabel = (k: string) => (k === "thinking" ? "Razonamiento" : k === "result" ? "Resumen" : "Descripción");
 
 function ActivityTime({ ts }: { ts: string }) {
   const date = new Date(ts);
@@ -137,11 +131,11 @@ function ActivityTime({ ts }: { ts: string }) {
   return (
     <time
       dateTime={date.toISOString()}
-      title={date.toLocaleString("zh-CN")}
+      title={date.toLocaleString("es-419")}
       className="text-[10px] text-muted-foreground tabular-nums"
       suppressHydrationWarning
     >
-      {date.toLocaleString("zh-CN", {
+      {date.toLocaleString("es-419", {
         month: "2-digit",
         day: "2-digit",
         hour: "2-digit",
@@ -152,46 +146,38 @@ function ActivityTime({ ts }: { ts: string }) {
   );
 }
 
-// toolInputText renders a tool_use input for display. For Bash it pulls the shell
-// command out of the raw input JSON ({"command":…,"description":…}) so the UI shows
-// the command itself instead of JSON; other tools fall back to the raw text.
+// toolInputText prepara la entrada de un tool_use para mostrarla. En Bash extrae el comando de
+// shell del JSON de entrada original ({"command":…,"description":…}) para que la interfaz muestre
+// el comando en sí y no el JSON; las demás herramientas recurren al texto original.
 function toolInputText(tool: string, raw: string): string {
   if (tool !== "Bash") return raw;
-  // full input (expanded detail): parse and pull the command out.
+  // entrada completa (detalle expandido): se parsea y se extrae el comando.
   try {
     const o = JSON.parse(raw);
     if (o && typeof o.command === "string") return o.command;
   } catch {
-    // collapsed-row summaries are truncated to ~200 chars by the backend, so the
-    // JSON tail is cut off and JSON.parse fails — fall through and extract the
-    // "command" field by hand, tolerating the missing closing quote.
+    // el backend trunca los resúmenes de las filas contraídas a ~200 caracteres, así que el final del
+    // JSON queda cortado y JSON.parse falla: se sigue de largo y se extrae el campo "command" a mano,
+    // tolerando que falte la comilla de cierre.
   }
   const m = raw.match(/"command"\s*:\s*"((?:\\.|[^"\\])*)/);
   if (m) {
     try {
-      // re-wrap the captured body and parse to unescape \n, \", \\, etc.
+      // vuelve a envolver el cuerpo capturado y lo parsea para resolver los escapes \n, \", \\, etc.
       return JSON.parse('"' + m[1] + '"');
     } catch {
-      // truncated mid-escape — unescape the common sequences best-effort.
-      return m[1].replace(/\\(["\\/nrt])/g, (_s, c) =>
-        c === "n" ? "\n" : c === "r" ? "\r" : c === "t" ? "\t" : c,
-      );
+      // truncado a mitad de un escape: se resuelven las secuencias comunes en lo posible.
+      return m[1].replace(/\\(["\\/nrt])/g, (_s, c) => (c === "n" ? "\n" : c === "r" ? "\r" : c === "t" ? "\t" : c));
     }
   }
   return raw;
 }
 
-// InterceptCard renders an inline intercept_request approval card. The pending_id
-// is extracted from the summary (format: "工具 X 请求审批 (#N)") so buttons are
-// available immediately without waiting for the detail load.
-function InterceptCard({
-  step,
-  getDetail,
-}: {
-  step: Activity;
-  getDetail: (seq: number) => Promise<string>;
-}) {
-  // extract pending_id from summary: "工具 Bash 请求审批 (#42)"
+// InterceptCard dibuja en línea una tarjeta de aprobación de intercept_request. El pending_id
+// se extrae del resumen (formato: «La herramienta X solicita aprobación (#N)») para que los
+// botones estén disponibles de inmediato, sin esperar la carga del detalle.
+function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: number) => Promise<string> }) {
+  // extrae pending_id del resumen: «La herramienta Bash solicita aprobación (#42)»
   const pendingId = React.useMemo(() => {
     const m = /\(#(\d+)\)/.exec(step.summary);
     return m ? parseInt(m[1], 10) : null;
@@ -210,32 +196,45 @@ function InterceptCard({
   const [statusError, setStatusError] = React.useState("");
   const [retry, setRetry] = React.useState(0);
 
-  // Load persisted detail JSON + check the real current status from the backend
-  // so that a page refresh shows the already-decided state instead of re-offering buttons.
+  // Carga el JSON de detalle persistido + consulta al backend el estado actual real, para que al
+  // recargar la página se muestre el estado ya decidido en lugar de volver a ofrecer los botones.
   React.useEffect(() => {
     let live = true;
     getDetail(step.seq)
       .then((raw) => {
         if (!live || !raw) return;
-        try { setDetail(JSON.parse(raw)); } catch { /* ignore */ }
+        try {
+          setDetail(JSON.parse(raw));
+        } catch {
+          /* ignorar */
+        }
       })
-      .catch(() => {/* ignore */});
-    return () => { live = false; };
+      .catch(() => {
+        /* ignorar */
+      });
+    return () => {
+      live = false;
+    };
   }, [step.seq, getDetail]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Retry explicitly reloads the same approval after a failed request.
   React.useEffect(() => {
     if (!pendingId) return;
     let live = true;
-    api.interceptGetOne(pendingId)
+    api
+      .interceptGetOne(pendingId)
       .then((p) => {
         if (!live) return;
         setPending(p);
         setStatusError("");
         if (p.status !== "pending") setDecided(p.status as "allowed" | "denied" | "timeout");
       })
-      .catch((error) => { if (live) setStatusError((error as Error).message || "Failed to load approval details"); });
-    return () => { live = false; };
+      .catch((error) => {
+        if (live) setStatusError((error as Error).message || "No se pudieron cargar los detalles de la aprobación");
+      });
+    return () => {
+      live = false;
+    };
   }, [pendingId, retry]);
 
   async function decide(decision: "allowed" | "denied") {
@@ -244,7 +243,7 @@ function InterceptCard({
     try {
       await api.interceptDecide(pendingId, decision);
       setDecided(decision);
-      toast.success(decision === "allowed" ? "Execution allowed" : "Execution denied");
+      toast.success(decision === "allowed" ? "Ejecución permitida" : "Ejecución rechazada");
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -252,11 +251,11 @@ function InterceptCard({
     }
   }
 
-  const inputStr = detail?.input
-    ? JSON.stringify(detail.input).slice(0, 200)
-    : null;
+  const inputStr = detail?.input ? JSON.stringify(detail.input).slice(0, 200) : null;
 
-  const row = pending ? { ...pending, status: decided || pending.status, conv_title: "", conv_agent_key: "", rule_name: "" } : null;
+  const row = pending
+    ? { ...pending, status: decided || pending.status, conv_title: "", conv_agent_key: "", rule_name: "" }
+    : null;
 
   return (
     <div className="my-2 rounded-lg border border-amber-400/50 bg-amber-50/40 dark:bg-amber-950/15 p-3 text-xs">
@@ -265,32 +264,30 @@ function InterceptCard({
           <ShieldAlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5 font-medium">
-              <span className="text-amber-700 dark:text-amber-400">Approval request</span>
+              <span className="text-amber-700 dark:text-amber-400">Solicitud de aprobación</span>
               <code className="rounded bg-amber-100 dark:bg-amber-900/50 px-1 font-mono text-amber-800 dark:text-amber-300">
                 {toolName}
               </code>
-              {pendingId && (
-                <span className="text-muted-foreground">#{pendingId}</span>
-              )}
+              {pendingId && <span className="text-muted-foreground">#{pendingId}</span>}
             </div>
-            {inputStr && (
-              <p className="font-mono text-muted-foreground truncate">{inputStr}</p>
-            )}
+            {inputStr && <p className="font-mono text-muted-foreground truncate">{inputStr}</p>}
           </div>
         </div>
 
         {step.inherited ? (
-          <Badge variant="outline">History · Read-only</Badge>
+          <Badge variant="outline">Historial · Solo lectura</Badge>
         ) : decided ? (
-          <span className={
-            "shrink-0 rounded px-2 py-0.5 text-[11px] font-medium " +
-            (decided === "allowed"
-              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400"
-              : decided === "timeout"
-                ? "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
-                : "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400")
-          }>
-            {decided === "allowed" ? "Allowed" : decided === "timeout" ? "Timed out" : "Rejected"}
+          <span
+            className={
+              "shrink-0 rounded px-2 py-0.5 text-[11px] font-medium " +
+              (decided === "allowed"
+                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400"
+                : decided === "timeout"
+                  ? "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+                  : "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400")
+            }
+          >
+            {decided === "allowed" ? "Permitida" : decided === "timeout" ? "Tiempo agotado" : "Rechazada"}
           </span>
         ) : (
           <div className="flex shrink-0 gap-1.5">
@@ -301,7 +298,7 @@ function InterceptCard({
               onClick={() => decide("allowed")}
             >
               <CheckIcon className="h-3 w-3" />
-              Allow
+              Permitir
             </Button>
             <Button
               size="sm"
@@ -311,7 +308,7 @@ function InterceptCard({
               onClick={() => decide("denied")}
             >
               <XIcon className="h-3 w-3" />
-              Reject
+              Rechazar
             </Button>
           </div>
         )}
@@ -319,9 +316,13 @@ function InterceptCard({
       {pendingId ? (
         <Collapsible open={expanded} onOpenChange={setExpanded} className="mt-2 min-w-0">
           <CollapsibleTrigger asChild>
-            <Button variant="ghost" size="sm" aria-label={expanded ? "Collapse approval details" : "Expand approval details"}>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={expanded ? "Ocultar detalles de la aprobación" : "Ver detalles de la aprobación"}
+            >
               {expanded ? <ChevronDown data-icon="inline-start" /> : <ChevronRight data-icon="inline-start" />}
-              {expanded ? "Collapse approval details" : "Expand approval details"}
+              {expanded ? "Ocultar detalles de la aprobación" : "Ver detalles de la aprobación"}
             </Button>
           </CollapsibleTrigger>
           <CollapsibleContent>
@@ -338,9 +339,13 @@ function InterceptCard({
             ) : statusError ? (
               <div className="flex flex-wrap items-center gap-2 p-3" role="alert">
                 <span>{statusError}</span>
-                <Button variant="outline" size="sm" onClick={() => setRetry((value) => value + 1)}>Retry details</Button>
+                <Button variant="outline" size="sm" onClick={() => setRetry((value) => value + 1)}>
+                  Reintentar
+                </Button>
               </div>
-            ) : <p className="p-3 text-muted-foreground">Loading approval details...…</p>}
+            ) : (
+              <p className="p-3 text-muted-foreground">Cargando detalles de la aprobación…</p>
+            )}
           </CollapsibleContent>
         </Collapsible>
       ) : null}
@@ -348,9 +353,9 @@ function InterceptCard({
   );
 }
 
-// ToolBlock renders ONE tool call: the command and its result bound into a single
-// row (collapsed shows the command + a status/result preview; expand shows the
-// full input AND output together). Lazy-loads both details on expand.
+// ToolBlock dibuja UNA llamada a herramienta: el comando y su resultado unidos en una sola
+// fila (contraída muestra el comando + una vista previa del estado/resultado; expandida muestra
+// juntas la entrada Y la salida completas). Carga ambos detalles de forma diferida al expandir.
 function ToolBlock({
   group,
   getDetail,
@@ -365,12 +370,12 @@ function ToolBlock({
   const [open, setOpen] = React.useState(focused);
   const targetRef = React.useRef<HTMLElement>(null);
   const [detail, setDetail] = React.useState<string | null>(null);
-  // what we last loaded, keyed by the underlying step seqs. When the tool result
-  // arrives after we expanded mid-run (command only), this key changes and the
-  // effect below re-fetches — so the output shows up instead of being cached out.
+  // lo último que cargamos, identificado por los seq de los pasos subyacentes. Si el resultado de la
+  // herramienta llega después de expandir a mitad de la ejecución (solo el comando), esta clave
+  // cambia y el efecto de abajo vuelve a pedirlo, así la salida aparece en vez de quedar fuera por la caché.
   const loadedKey = React.useRef<string | null>(null);
   const { use, result } = group;
-  const toolName = use?.tool || result?.tool || "Tool";
+  const toolName = use?.tool || result?.tool || "Herramienta";
   const ToolIcon = toolName === "Bash" ? Terminal : Wrench;
   const running = !result;
   const ok = !!result && !result.is_error;
@@ -382,28 +387,28 @@ function ToolBlock({
   const rawCmd =
     use && use.summary.startsWith(toolName) ? use.summary.slice(toolName.length).trimStart() : (use?.summary ?? "");
   const cmd = toolInputText(toolName, rawCmd);
-  // status only — the full result lives behind the expand (【输出】), not previewed inline
-  const statusText = running ? "In progress…" : ok ? "✓" : "✕ Failed";
+  // solo el estado: el resultado completo está al expandir (sección de salida), sin vista previa en línea
+  const statusText = running ? "En ejecución…" : ok ? "✓" : "✕ Falló";
 
-  // key over the seqs we'd load; changes when the result (or command) arrives.
+  // clave sobre los seq que cargaríamos; cambia cuando llega el resultado (o el comando).
   const detailKey = `${use?.seq ?? ""}:${result?.seq ?? ""}`;
   React.useEffect(() => {
     if (!open || loadedKey.current === detailKey) return;
     let live = true;
     const segs: { label: string; seq: number }[] = [];
-    if (use) segs.push({ label: "Command", seq: use.seq });
-    if (result) segs.push({ label: "Output" + (result.is_error ? " ✕" : " ✓"), seq: result.seq });
+    if (use) segs.push({ label: "Comando", seq: use.seq });
+    if (result) segs.push({ label: "Salida" + (result.is_error ? " ✕" : " ✓"), seq: result.seq });
     void Promise.all(
       segs.map((x) =>
         getDetail(x.seq)
-          .then((d) => d || "(Empty)")
-          .catch(() => "(Load failed)"),
+          .then((d) => d || "(Vacío)")
+          .catch(() => "(No se pudo cargar)"),
       ),
     ).then((parts) => {
       if (!live) return;
       setDetail(
         segs
-          .map((x, i) => `[${x.label}]\n${x.label === "Command" ? toolInputText(toolName, parts[i]) : parts[i]}`)
+          .map((x, i) => `[${x.label}]\n${x.label === "Comando" ? toolInputText(toolName, parts[i]) : parts[i]}`)
           .join("\n\n"),
       );
       loadedKey.current = detailKey;
@@ -429,8 +434,8 @@ function ToolBlock({
       const bounds = viewport.getBoundingClientRect();
       viewport.scrollTop += rect.top + rect.height / 2 - bounds.top - bounds.height / 2;
     };
-    // User bubbles load their full text lazily. Allow their initial layout to
-    // settle, but stop anchoring immediately if the user interacts or after 2s.
+    // Las burbujas del usuario cargan su texto completo de forma diferida. Se deja que su layout
+    // inicial se estabilice, pero se deja de anclar de inmediato si el usuario interactúa o tras 2 s.
     const observer = new ResizeObserver(center);
     observer.observe(el.parentElement ?? el);
     observer.observe(viewport);
@@ -457,7 +462,7 @@ function ToolBlock({
   return (
     <section
       ref={targetRef}
-      aria-label={focused ? `Located tool call #${use?.seq}` : undefined}
+      aria-label={focused ? `Se ubicó la llamada a herramienta #${use?.seq}` : undefined}
       className={focused ? "rounded-lg border-2 border-primary bg-primary/5 p-3 text-xs" : "text-xs"}
     >
       <button type="button" onClick={toggle} className="flex w-full items-start gap-2 py-1 text-left hover:bg-muted/40">
@@ -472,15 +477,15 @@ function ToolBlock({
       </button>
       {open && (
         <pre className="ml-7 mb-1 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2 font-mono text-[11px] leading-relaxed">
-          {detail ?? "Loading...…"}
+          {detail ?? "Cargando…"}
         </pre>
       )}
     </section>
   );
 }
 
-// MessageBlock renders a coalesced agent message (merged streaming text/thinking/
-// result fragments into one block) so the conversation reads as messages, not rows.
+// MessageBlock dibuja un mensaje consolidado del agente (fragmentos de text/thinking/result en
+// streaming unidos en un bloque) para que la conversación se lea como mensajes y no como filas.
 function MessageBlock({
   group,
   getDetail,
@@ -492,8 +497,8 @@ function MessageBlock({
 }) {
   const [open, setOpen] = React.useState(false);
   const [detail, setDetail] = React.useState<string | null>(null);
-  // like ToolBlock: keyed by the group's step seqs so streamed steps arriving
-  // after an early expand re-fetch instead of being cached out.
+  // igual que ToolBlock: identificado por los seq de los pasos del grupo, para que los pasos en
+  // streaming que llegan después de expandir pronto se vuelvan a pedir y no queden fuera por la caché.
   const loadedKey = React.useRef<string | null>(null);
   const speak = group.steps.filter((s) => s.kind !== "thinking");
   const hasThinking = group.steps.some((s) => s.kind === "thinking");
@@ -514,7 +519,7 @@ function MessageBlock({
       ),
     ).then((parts) => {
       if (!live) return;
-      setDetail(group.steps.map((s, i) => `【${kindLabel(s.kind)}】\n${parts[i]}`).join("\n\n"));
+      setDetail(group.steps.map((s, i) => `[${kindLabel(s.kind)}]\n${parts[i]}`).join("\n\n"));
       loadedKey.current = detailKey;
     });
     return () => {
@@ -536,24 +541,24 @@ function MessageBlock({
         {showWorker && <span className={chip(group.worker)}>{group.worker}</span>}
         <span className={"min-w-0 flex-1 truncate " + tone}>
           {body}
-          {hasThinking && <span className="ml-1 text-[10px] text-muted-foreground">· Includes reasoning</span>}
+          {hasThinking && <span className="ml-1 text-[10px] text-muted-foreground">· Incluye razonamiento</span>}
         </span>
       </button>
       {open && (
         <pre className="ml-7 mb-1 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2 font-mono text-[11px] leading-relaxed">
-          {detail ?? "Loading...…"}
+          {detail ?? "Cargando…"}
         </pre>
       )}
     </div>
   );
 }
 
-// UserRow renders a right-aligned chat bubble: either a human turn (the message you
-// sent the main agent) or, in a worker session, the LLM-generated intent that leads
-// it (intent=true) — same bubble, but a target icon instead of the human avatar.
-// summary is a truncated first line, so the full message is pulled from the detail
-// and shown in full (bubble is whitespace-pre-wrap, so long/multi-line text wraps).
-// fmtBytes renders a human file size for attachment chips.
+// UserRow dibuja una burbuja de chat alineada a la derecha: un turno humano (el mensaje que le
+// enviaste al agente principal) o, en una sesión de worker, la intención generada por el LLM que la
+// encabeza (intent=true): la misma burbuja, pero con un icono de diana en lugar del avatar humano.
+// summary es una primera línea truncada, así que el mensaje completo se toma del detalle y se
+// muestra entero (la burbuja usa whitespace-pre-wrap, así que el texto largo o de varias líneas se ajusta).
+// fmtBytes muestra un tamaño de archivo legible en las etiquetas de los adjuntos.
 function fmtBytes(n: number): string {
   if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
   if (n >= 1 << 10) return `${(n / (1 << 10)).toFixed(1)} KB`;
@@ -562,9 +567,9 @@ function fmtBytes(n: number): string {
 
 type MsgAttachment = { name: string; path: string; size: number };
 
-// parseUserBody splits a user turn's body into text + attachments. The backend stores
-// Detail as JSON {text, attachments} when files were uploaded, else plain text — so we
-// parse defensively and fall back to treating the whole body as text.
+// parseUserBody separa el cuerpo de un turno del usuario en texto + adjuntos. El backend guarda
+// Detail como JSON {text, attachments} cuando se subieron archivos, y si no como texto plano; por
+// eso se parsea a la defensiva y, como respaldo, se trata todo el cuerpo como texto.
 function parseUserBody(body: string): { text: string; attachments: MsgAttachment[] } {
   if (body.startsWith("{")) {
     try {
@@ -573,21 +578,30 @@ function parseUserBody(body: string): { text: string; attachments: MsgAttachment
         return { text: typeof p.text === "string" ? p.text : "", attachments: p.attachments };
       }
     } catch {
-      /* plain text that merely starts with "{" */
+      /* texto plano que simplemente empieza con "{" */
     }
   }
   return { text: body, attachments: [] };
 }
 
-function UserRow({ step, intent, getDetail }: { step: Activity; intent?: boolean; getDetail: (seq: number) => Promise<string> }) {
+function UserRow({
+  step,
+  intent,
+  getDetail,
+}: {
+  step: Activity;
+  intent?: boolean;
+  getDetail: (seq: number) => Promise<string>;
+}) {
   const Icon = intent ? CrosshairIcon : UserIcon;
   const [ref, inView] = useInView();
-  // Optimistic echoes carry their detail inline; persisted rows lazy-load it on scroll.
+  // Los ecos optimistas llevan su detalle incluido; las filas persistidas lo cargan de forma
+  // diferida al hacer scroll.
   const inline = step.detail && step.detail.length > 0 ? step.detail : null;
   const [full, setFull] = React.useState<string | null>(inline);
   React.useEffect(() => {
-    if (inline) return; // already have the body (optimistic echo)
-    if (!inView) return; // fetch the full message only when the bubble nears view
+    if (inline) return; // ya tenemos el cuerpo (eco optimista)
+    if (!inView) return; // pide el mensaje completo solo cuando la burbuja está por verse
     let live = true;
     getDetail(step.seq)
       .then((d) => {
@@ -633,14 +647,14 @@ function UserRow({ step, intent, getDetail }: { step: Activity; intent?: boolean
   );
 }
 
-// AnswerBlock renders the agent's FINAL answer (kind="result") in full — never
-// collapsed. The summary is a truncated first line, so the full text is pulled
-// from the detail and shown inline.
+// AnswerBlock muestra completa la respuesta FINAL del agente (kind="result"), nunca contraída.
+// El resumen es una primera línea truncada, así que el texto completo se toma del detalle y se
+// muestra en línea.
 function AnswerBlock({ step, getDetail }: { step: Activity; getDetail: (seq: number) => Promise<string> }) {
   const [ref, inView] = useInView();
   const [full, setFull] = React.useState<string | null>(null);
   React.useEffect(() => {
-    if (!inView) return; // fetch the full answer only when it nears view
+    if (!inView) return; // pide la respuesta completa solo cuando está por verse
     let live = true;
     getDetail(step.seq)
       .then((d) => {
@@ -672,10 +686,10 @@ function AnswerBlock({ step, getDetail }: { step: Activity; getDetail: (seq: num
   );
 }
 
-// ExecView renders an agent execution replay (planner / worker / main agent) in
-// the compact, grouped, expand-to-detail format — thinking, tool calls/results,
-// and (for the main agent) the human turns. Worker lane chips show only when the
-// view actually mixes agents.
+// ExecView dibuja la reproducción de la ejecución de un agente (planner / worker / agente
+// principal) en el formato compacto, agrupado y expandible al detalle: thinking, llamadas a
+// herramientas y resultados y (en el agente principal) los turnos humanos. Las etiquetas de carril
+// de los workers aparecen solo cuando la vista realmente mezcla agentes.
 function ExecView({
   activity,
   taskId,
@@ -690,8 +704,8 @@ function ExecView({
   focusedSeq?: number;
 }) {
   const showWorker = new Set(activity.map((a) => a.worker)).size > 1;
-  // default detail fetcher: the task-scoped activity endpoint. The chat page passes
-  // its own (conversation-scoped) fetcher instead.
+  // obtención de detalle predeterminada: el endpoint de actividad de la tarea. La página de chat
+  // pasa la suya propia (con alcance de conversación).
   const getDetail = React.useCallback(
     (seq: number) => (fetchDetail ? fetchDetail(seq) : api.activityDetail(seq, taskId).then((r) => r.detail ?? "")),
     [fetchDetail, taskId],
@@ -727,9 +741,9 @@ function ExecView({
   );
 }
 
-// Transcript renders a session's activity as a compact grouped execution replay:
-// human turns, thinking, tool calls (command+result paired), and messages — for
-// the main agent (interactive) and worker/planner (read-only) alike.
+// Transcript dibuja la actividad de una sesión como una reproducción compacta y agrupada de la
+// ejecución: turnos humanos, thinking, llamadas a herramientas (comando+resultado unidos) y
+// mensajes, tanto para el agente principal (interactivo) como para worker/planner (solo lectura).
 export function Transcript({
   activity,
   live,
@@ -748,7 +762,10 @@ export function Transcript({
   const transcriptRef = React.useRef<HTMLDivElement>(null);
   const [focusPadding, setFocusPadding] = React.useState(0);
   React.useLayoutEffect(() => {
-    if (focusedSeq == null) { setFocusPadding(0); return; }
+    if (focusedSeq == null) {
+      setFocusPadding(0);
+      return;
+    }
     const viewport = transcriptRef.current?.closest('[data-slot="scroll-area-viewport"]');
     if (!viewport) return;
     const measure = () => setFocusPadding(viewport.clientHeight / 2);
@@ -758,7 +775,11 @@ export function Transcript({
     return () => observer.disconnect();
   }, [focusedSeq]);
   return (
-    <div ref={transcriptRef} className="flex flex-col gap-1" style={focusPadding ? { paddingBlock: focusPadding } : undefined}>
+    <div
+      ref={transcriptRef}
+      className="flex flex-col gap-1"
+      style={focusPadding ? { paddingBlock: focusPadding } : undefined}
+    >
       <ExecView activity={activity} taskId={taskId} chat={chat} fetchDetail={fetchDetail} focusedSeq={focusedSeq} />
       {live && (
         <div className="flex items-center gap-2 pl-2 pt-1 text-xs text-muted-foreground">
@@ -767,7 +788,7 @@ export function Transcript({
             <span className="size-1.5 animate-bounce rounded-full bg-blue-500 [animation-delay:-0.15s]" />
             <span className="size-1.5 animate-bounce rounded-full bg-blue-500" />
           </span>
-          Live streaming…
+          Transmitiendo en vivo…
         </div>
       )}
     </div>

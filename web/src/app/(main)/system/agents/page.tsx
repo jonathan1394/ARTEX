@@ -9,13 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -41,24 +35,16 @@ import { AgentEditor } from "@/components/agent-editor";
 import { api } from "@/lib/api";
 import type { Agent } from "@/lib/types";
 
-// AgentGridCard is one clickable tile opening the agent's editor drawer. Custom
-// (non-builtin) agents get a delete button.
-function AgentGridCard({
-  agent,
-  onOpen,
-  onDeleted,
-}: {
-  agent: Agent;
-  onOpen: () => void;
-  onDeleted: () => void;
-}) {
+// AgentGridCard es una tarjeta en la que se hace clic para abrir el panel lateral de edición del agente.
+// Los agentes personalizados (no builtin) tienen un botón de eliminar.
+function AgentGridCard({ agent, onOpen, onDeleted }: { agent: Agent; onOpen: () => void; onDeleted: () => void }) {
   async function del() {
     try {
       await api.deleteAgent(agent.key);
-      toast.success(`Deleted Agent “${agent.name}”`);
+      toast.success(`Agente “${agent.name}” eliminado`);
       onDeleted();
     } catch (e) {
-      toast.error("Delete failed: " + (e as Error).message);
+      toast.error("No se pudo eliminar: " + (e as Error).message);
     }
   }
   return (
@@ -70,26 +56,24 @@ function AgentGridCard({
           <span className="text-muted-foreground font-mono text-xs">{agent.key}</span>
           {agent.builtin ? (
             <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-              Built-in
+              Integrado
             </Badge>
           ) : (
             <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-              Custom
+              Personalizado
             </Badge>
           )}
           {!agent.enabled && (
             <Badge variant="outline" className="text-destructive px-1.5 py-0 text-[10px]">
-              Disabled
+              Desactivado
             </Badge>
           )}
         </div>
-        <p className="text-muted-foreground line-clamp-2 min-h-8 text-xs">
-          {agent.description || "(No description)"}
-        </p>
+        <p className="text-muted-foreground line-clamp-2 min-h-8 text-xs">{agent.description || "(Sin descripción)"}</p>
         <div className="text-muted-foreground flex flex-wrap gap-1.5 text-[10px]">
           <span className="rounded border px-1.5 py-0.5">MCP {agent.mcp_count ?? 0}</span>
           <span className="rounded border px-1.5 py-0.5">Skill {agent.skill_count ?? 0}</span>
-          <span className="rounded border px-1.5 py-0.5">Tool {agent.tool_count ?? 0}</span>
+          <span className="rounded border px-1.5 py-0.5">Herramientas {agent.tool_count ?? 0}</span>
         </div>
       </button>
       {!agent.builtin && (
@@ -105,14 +89,15 @@ function AgentGridCard({
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete Agent “{agent.name}”?</AlertDialogTitle>
+              <AlertDialogTitle>¿Eliminar el agente “{agent.name}”?</AlertDialogTitle>
               <AlertDialogDescription>
-                This will also delete its prompts, variables, visibility, and tool bindings. This action cannot be undone.
+                También se eliminarán sus prompts, variables, visibilidad y herramientas vinculadas. Esta acción no se
+                puede deshacer.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={del}>Delete</AlertDialogAction>
+              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+              <AlertDialogAction onClick={del}>Eliminar</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
@@ -132,14 +117,14 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
     setBusy(true);
     try {
       const a = await api.createAgent(key.trim(), name.trim(), description.trim());
-      toast.success(`Created Agent “${a.name}”`);
+      toast.success(`Agente “${a.name}” creado`);
       setOpen(false);
       setKey("");
       setName("");
       setDescription("");
       onCreated(a.key);
     } catch (e) {
-      toast.error("Creation failed: " + (e as Error).message);
+      toast.error("No se pudo crear: " + (e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -152,44 +137,47 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm">
-          <PlusIcon /> Create New Agent
+          <PlusIcon /> Nuevo agente
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create Custom Agent</DialogTitle>
+          <DialogTitle>Crear agente personalizado</DialogTitle>
           <DialogDescription>
-            Create a conversational assistant. The key is an internal identifier and cannot be changed after creation; name and description are for identification.
+            Crea un asistente de conversación. La clave es un identificador interno y no se puede cambiar después; el
+            nombre y la descripción sirven para reconocerlo.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-2">
           <div className="grid gap-1.5">
-            <Label htmlFor="agent-key">Key</Label>
+            <Label htmlFor="agent-key">Clave</Label>
             <Input
               id="agent-key"
-              placeholder="e.g. research_helper"
+              placeholder="p. ej., research_helper"
               value={key}
               onChange={(e) => setKey(e.target.value)}
               className="font-mono"
             />
             {key.length > 0 && !keyOk && (
-              <span className="text-destructive text-xs">Starts with a lowercase letter, contains only lowercase letters, numbers, or underscores</span>
+              <span className="text-destructive text-xs">
+                Empieza con minúscula y solo contiene minúsculas, números o guiones bajos
+              </span>
             )}
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="agent-name">Name</Label>
+            <Label htmlFor="agent-name">Nombre</Label>
             <Input
               id="agent-name"
-              placeholder="e.g., Research Assistant"
+              placeholder="p. ej., Asistente de investigación"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="agent-desc">Description</Label>
+            <Label htmlFor="agent-desc">Descripción</Label>
             <Textarea
               id="agent-desc"
-              placeholder="One-sentence description of what this Agent does"
+              placeholder="Describe en una frase qué hace este agente"
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -198,7 +186,7 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
         </div>
         <DialogFooter>
           <Button onClick={create} disabled={!canCreate}>
-            Create
+            Crear
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -211,7 +199,10 @@ export default function AgentsPage() {
   const [editKey, setEditKey] = React.useState<string | null>(null);
 
   const reload = React.useCallback(() => {
-    api.agents().then(setAgents).catch(() => setAgents([]));
+    api
+      .agents()
+      .then(setAgents)
+      .catch(() => setAgents([]));
   }, []);
   React.useEffect(() => {
     reload();
@@ -223,9 +214,10 @@ export default function AgentsPage() {
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Agent</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Agente</h1>
           <p className="text-muted-foreground text-sm">
-            Built-in Agent prompts/configuration, and creation/management of custom conversational Agents
+            Prompts y configuración de los agentes integrados; creación y gestión de agentes de conversación
+            personalizados
           </p>
         </div>
         <CreateAgentDialog
@@ -238,12 +230,12 @@ export default function AgentsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Agent Inventory</CardTitle>
-          <CardDescription>Total {agents.length} items</CardDescription>
+          <CardTitle>Lista de agentes</CardTitle>
+          <CardDescription>{agents.length} en total</CardDescription>
         </CardHeader>
         <CardContent>
           {agents.length === 0 ? (
-            <p className="text-muted-foreground py-6 text-center text-sm">(None Agent)</p>
+            <p className="text-muted-foreground py-6 text-center text-sm">(Sin agentes)</p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {agents.map((a) => (
@@ -267,11 +259,13 @@ export default function AgentsPage() {
                   <span className="text-muted-foreground font-mono text-xs">{editing.key}</span>
                   {!editing.builtin && (
                     <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-                      Custom
+                      Personalizado
                     </Badge>
                   )}
                 </SheetTitle>
-                <SheetDescription>{editing.description || "Prompt, configuration, visible resources and tool bindings"}</SheetDescription>
+                <SheetDescription>
+                  {editing.description || "Prompt, configuración, recursos visibles y herramientas vinculadas"}
+                </SheetDescription>
               </SheetHeader>
               <AgentEditor agentKey={editing.key} onSaved={reload} />
             </>

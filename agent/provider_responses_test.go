@@ -6,10 +6,10 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// TestConfigFromOpenAIResponses locks the openai-responses format wiring:
-// ConfigFrom resolves the Responses format, strips a full /responses endpoint
-// back to the API base, and Provider() round-trips the short name. NewProvider
-// must build a working provider for it.
+// TestConfigFromOpenAIResponses fija la conexión del formato openai-responses: ConfigFrom resuelve el
+// formato Responses, recorta un endpoint completo /responses hasta la base de la API, y Provider()
+// conserva el nombre corto en ida y vuelta. NewProvider debe construir un proveedor que funcione para
+// él.
 func TestConfigFromOpenAIResponses(t *testing.T) {
 	c := ConfigFrom("openai-responses", "gpt-5", "https://gw.example/v1/responses", "sk-x", "")
 	if c.Format != llm.FormatOpenAIResponses {
@@ -21,7 +21,7 @@ func TestConfigFromOpenAIResponses(t *testing.T) {
 	if c.Provider() != "openai-responses" {
 		t.Fatalf("Provider()=%q", c.Provider())
 	}
-	if !c.Stream { // default streaming preserved
+	if !c.Stream { // se conserva el streaming por defecto
 		t.Fatal("Stream should default true")
 	}
 	if _, err := c.NewProvider(); err != nil {

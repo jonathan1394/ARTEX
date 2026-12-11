@@ -32,15 +32,18 @@ interface TaskLLMProfileChainProps {
 }
 
 function ProfileRoleBadge({ index, currentIndex }: { index: number; currentIndex: number }) {
-  if (index === currentIndex) return <Badge variant="default">Current</Badge>;
+  if (index === currentIndex) return <Badge variant="default">Actual</Badge>;
   if (index < currentIndex) {
     return (
-      <Badge variant="outline" title="Configurations before current cursor will not be auto-failover selected">
-        Skipped
+      <Badge
+        variant="outline"
+        title="La conmutación automática no elige las configuraciones anteriores a la posición actual"
+      >
+        Omitida
       </Badge>
     );
   }
-  return <Badge variant="secondary">Backup {index - currentIndex}</Badge>;
+  return <Badge variant="secondary">Respaldo {index - currentIndex}</Badge>;
 }
 
 export function TaskLLMProfileChain({
@@ -58,13 +61,13 @@ export function TaskLLMProfileChain({
   const profilesUnavailable = profiles.length === 0;
   const currentProfileID = activeProfileId && value.includes(activeProfileId) ? activeProfileId : value[0];
   const currentIndex = value.indexOf(currentProfileID);
-  // api_key_hint is display-only and is empty for valid keys shorter than four
-  // characters. The task API remains authoritative for profile validation.
+  // api_key_hint es solo para mostrar y queda vacío en claves válidas de menos de cuatro
+  // caracteres. La API de tareas sigue siendo la autoridad para validar los perfiles.
 
   const profileLabel = React.useCallback(
     (id: string) => {
       const profile = profilesByID.get(id);
-      return profile ? `${profile.name} ${profile.model}` : `Configuration #${id}`;
+      return profile ? `${profile.name} ${profile.model}` : `Configuración #${id}`;
     },
     [profilesByID],
   );
@@ -108,12 +111,16 @@ export function TaskLLMProfileChain({
           </ComboboxValue>
           <ComboboxChipsInput
             id={inputId}
-            placeholder={profiles.length > 0 ? "Search and Add LLM Config" : "No Available LLM Configs"}
+            placeholder={
+              profiles.length > 0
+                ? "Buscar y agregar configuración de LLM"
+                : "No hay configuraciones de LLM disponibles"
+            }
             disabled={disabled ? true : profilesUnavailable}
           />
         </ComboboxChips>
         <ComboboxContent portalContainer={portalContainer}>
-          <ComboboxEmpty>No Matching LLM Config</ComboboxEmpty>
+          <ComboboxEmpty>Ninguna configuración de LLM coincide</ComboboxEmpty>
           <ComboboxList>
             {(id) => {
               const profile = profilesByID.get(id);
@@ -122,8 +129,8 @@ export function TaskLLMProfileChain({
                   <div className="flex min-w-0 flex-1 flex-col">
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="truncate">
-                        {profile?.name ?? `Configuration #${id}`}
-                        {profile?.is_default ? "(Activate)" : ""}
+                        {profile?.name ?? `Configuración #${id}`}
+                        {profile?.is_default ? "(activa)" : ""}
                       </span>
                     </span>
                     {profile && <span className="truncate text-muted-foreground text-xs">{profile.model}</span>}
@@ -136,7 +143,9 @@ export function TaskLLMProfileChain({
       </Combobox>
 
       {value.length === 0 ? (
-        <p className="text-muted-foreground text-xs">When no config specified, task follows Agent or global active config.</p>
+        <p className="text-muted-foreground text-xs">
+          Si no eliges ninguna, la tarea usa la configuración del agente o la activa global.
+        </p>
       ) : (
         <div className="flex flex-col divide-y rounded-lg border">
           {value.map((id, index) => {
@@ -148,9 +157,11 @@ export function TaskLLMProfileChain({
               >
                 <span className="w-5 shrink-0 text-center text-muted-foreground text-xs tabular-nums">{index + 1}</span>
                 <div className="min-w-0 sm:flex-1">
-                  <p className="truncate font-medium text-sm">{profile?.name ?? `Configuration #${id}`}</p>
+                  <p className="truncate font-medium text-sm">{profile?.name ?? `Configuración #${id}`}</p>
                   <div className="flex min-w-0 items-center gap-2">
-                    <p className="truncate text-muted-foreground text-xs">{profile?.model ?? "Config Unavailable"}</p>
+                    <p className="truncate text-muted-foreground text-xs">
+                      {profile?.model ?? "Configuración no disponible"}
+                    </p>
                   </div>
                 </div>
                 <ProfileRoleBadge index={index} currentIndex={currentIndex} />
@@ -159,7 +170,7 @@ export function TaskLLMProfileChain({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Move Config Up"
+                    aria-label="Subir configuración"
                     onClick={() => move(index, -1)}
                     disabled={disabled ? true : index === 0}
                   >
@@ -169,7 +180,7 @@ export function TaskLLMProfileChain({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Move Config Down"
+                    aria-label="Bajar configuración"
                     onClick={() => move(index, 1)}
                     disabled={disabled ? true : index === value.length - 1}
                   >
@@ -179,7 +190,7 @@ export function TaskLLMProfileChain({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Remove Config"
+                    aria-label="Quitar configuración"
                     onClick={() => remove(id)}
                     disabled={disabled}
                   >
@@ -194,7 +205,7 @@ export function TaskLLMProfileChain({
 
       {onActiveProfileChange && value.length > 0 && (
         <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-          <span className="font-medium text-sm">Current configuration</span>
+          <span className="font-medium text-sm">Configuración actual</span>
           <Select
             value={activeProfileId && value.includes(activeProfileId) ? activeProfileId : value[0]}
             onValueChange={onActiveProfileChange}
@@ -209,7 +220,7 @@ export function TaskLLMProfileChain({
                   const profile = profilesByID.get(id);
                   return (
                     <SelectItem key={id} value={id} disabled={!profile}>
-                      {profile?.name ?? `Configuration #${id}`}
+                      {profile?.name ?? `Configuración #${id}`}
                     </SelectItem>
                   );
                 })}

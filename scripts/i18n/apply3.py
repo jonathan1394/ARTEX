@@ -1,4 +1,4 @@
-# Used to produce the ARTEX English UI build.
+# Se usó para generar la versión en inglés de la interfaz de ARTEX.
 import json, os, re
 
 BASE = os.environ.get("ARTEX_I18N_BASE", "/Users/sungminnetworks/prj/ARTEX-web-en")
@@ -11,7 +11,7 @@ for l in open(MISSING, encoding="utf-8"):
     s = json.loads(l)
     en = s.get("en", "").strip()
     if en:
-        en = en.replace('"', '\u201c' if False else '"')  # sanitize straight quotes alternately below
+        en = en.replace('"', '\u201c' if False else '"')  # las comillas rectas se sanean más abajo de forma alternada
         out=[]; open_q=True
         for ch in en:
             if ch=='"':
@@ -21,7 +21,7 @@ for l in open(MISSING, encoding="utf-8"):
         if en: merged[s["zh"]] = en
 
 pairs = sorted(merged.items(), key=lambda x: len(x[0]), reverse=True)
-print(f"pairs: {len(pairs)}")
+print(f"pares: {len(pairs)}")
 cjk = re.compile(r'[\u4e00-\u9fff\u3400-\u4dbf]')
 changed_files = changed_lines = 0
 remaining = []
@@ -57,6 +57,6 @@ for root, dirs, fns in os.walk(ROOT):
             nc = re.sub(r'/\*.*?\*/', '', nc)
             if cjk.search(nc):
                 remaining.append(f"{rel}:{i}: {ln.strip()[:110]}")
-print(f"files changed: {changed_files}, lines changed: {changed_lines}")
-print(f"remaining: {len(remaining)}")
+print(f"archivos modificados: {changed_files}, líneas modificadas: {changed_lines}")
+print(f"pendientes: {len(remaining)}")
 for s in remaining[:10]: print(" ", s)

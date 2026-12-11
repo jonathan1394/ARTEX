@@ -11,8 +11,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useLocale } from "@/lib/i18n/store";
+import { type Locale, useLocale } from "@/lib/i18n/store";
 import { cn } from "@/lib/utils";
+
+const LABELS: Record<Locale, string> = { es: "ES", en: "EN", zh: "中" };
 
 type LanguageToggleProps = {
   className?: string;
@@ -21,20 +23,19 @@ type LanguageToggleProps = {
 export function LanguageToggle({ className }: LanguageToggleProps) {
   const { locale, setLocale } = useLocale();
 
-  const isZh = locale === "zh";
   const [applying, setApplying] = React.useState(false);
 
-  const handleSelect = (target: "en" | "zh") => {
-    // Write directly to localStorage in the shape expected by zustand persist
+  const handleSelect = (target: Locale) => {
+    // Escribe directo en localStorage con la forma que espera persist de zustand
     const storageValue = JSON.stringify({ state: { locale: target }, version: 0 });
     try {
       window.localStorage.setItem("artex-locale", storageValue);
     } catch (_e) {
-      // ignore storage errors (e.g., in non-browser env)
+      // ignora los errores de almacenamiento (p. ej., en un entorno sin navegador)
     }
     setLocale(target);
     setApplying(true);
-    // Reload once
+    // Recarga una vez
     window.location.reload();
   };
 
@@ -45,7 +46,7 @@ export function LanguageToggle({ className }: LanguageToggleProps) {
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Switch language"
+          aria-label="Cambiar idioma"
           className={cn(
             "relative dark:aria-expanded:bg-transparent dark:hover:aria-expanded:bg-transparent",
             className,
@@ -58,11 +59,15 @@ export function LanguageToggle({ className }: LanguageToggleProps) {
               "pointer-events-none absolute -right-0.5 -bottom-0.5 rounded border border-foreground/20 bg-foreground px-0.5 font-semibold text-[9px] text-background leading-none",
             )}
           >
-            {isZh ? "中" : "EN"}
+            {LABELS[locale] ?? "ES"}
           </span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => handleSelect("es")} inset>
+          Español
+          {locale === "es" && <CheckIcon className="ml-auto size-4" />}
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => handleSelect("en")} inset>
           English
           {locale === "en" && <CheckIcon className="ml-auto size-4" />}

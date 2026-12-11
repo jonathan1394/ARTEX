@@ -18,28 +18,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Sheet,
-  SheetContent,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import type { WorkspaceEntry, WorkspaceFile } from "@/lib/types";
@@ -51,7 +32,7 @@ function fmtSize(n: number): string {
   return `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
 function fmtTime(ms: number): string {
-  return new Date(ms).toLocaleString("zh-CN", {
+  return new Date(ms).toLocaleString("es-419", {
     year: "2-digit",
     month: "2-digit",
     day: "2-digit",
@@ -76,20 +57,17 @@ export default function WorkspacePage() {
   const [mkdirName, setMkdirName] = React.useState("");
   const uploadRef = React.useRef<HTMLInputElement>(null);
 
-  const load = React.useCallback(
-    (p: string) => {
-      setLoading(true);
-      api
-        .workspaceList(p)
-        .then((r) => {
-          setEntries(r.entries);
-          setPath(r.path);
-        })
-        .catch((e) => toast.error(`Failed to read directory: ${(e as Error).message}`))
-        .finally(() => setLoading(false));
-    },
-    [],
-  );
+  const load = React.useCallback((p: string) => {
+    setLoading(true);
+    api
+      .workspaceList(p)
+      .then((r) => {
+        setEntries(r.entries);
+        setPath(r.path);
+      })
+      .catch((e) => toast.error(`No se pudo leer el directorio: ${(e as Error).message}`))
+      .finally(() => setLoading(false));
+  }, []);
 
   React.useEffect(() => {
     load("");
@@ -97,7 +75,7 @@ export default function WorkspacePage() {
 
   const crumbs = React.useMemo(() => {
     const parts = path ? path.split("/") : [];
-    const acc: { name: string; path: string }[] = [{ name: "Workspace", path: "" }];
+    const acc: { name: string; path: string }[] = [{ name: "Espacio de trabajo", path: "" }];
     let cur = "";
     for (const part of parts) {
       cur = cur ? `${cur}/${part}` : part;
@@ -110,7 +88,7 @@ export default function WorkspacePage() {
     api
       .workspaceRead(e.path)
       .then((f) => setEdit({ file: f, content: f.content ?? "", dirty: false, saving: false }))
-      .catch((err) => toast.error(`Failed to open file: ${(err as Error).message}`));
+      .catch((err) => toast.error(`No se pudo abrir el archivo: ${(err as Error).message}`));
   };
 
   const saveFile = () => {
@@ -119,25 +97,30 @@ export default function WorkspacePage() {
     api
       .workspaceWrite(edit.file.path, edit.content)
       .then(() => {
-        toast.success("Saved");
+        toast.success("Guardado");
         setEdit((cur) => (cur ? { ...cur, dirty: false, saving: false } : cur));
         load(path);
       })
       .catch((err) => {
-        toast.error(`Save failed: ${(err as Error).message}`);
+        toast.error(`No se pudo guardar: ${(err as Error).message}`);
         setEdit((cur) => (cur ? { ...cur, saving: false } : cur));
       });
   };
 
   const del = (e: WorkspaceEntry) => {
-    if (!window.confirm(`Delete ${e.dir ? "folder" : "file"} “${e.name}”?${e.dir ? " (including all subcontent)" : ""}`)) return;
+    if (
+      !window.confirm(
+        `¿Eliminar ${e.dir ? "la carpeta" : "el archivo"} “${e.name}”?${e.dir ? " (incluye todo su contenido)" : ""}`,
+      )
+    )
+      return;
     api
       .workspaceDelete(e.path)
       .then(() => {
-        toast.success("Deleted");
+        toast.success("Eliminada");
         load(path);
       })
-      .catch((err) => toast.error(`Delete failed: ${(err as Error).message}`));
+      .catch((err) => toast.error(`No se pudo eliminar: ${(err as Error).message}`));
   };
 
   const doUpload = (files: FileList | null) => {
@@ -145,10 +128,10 @@ export default function WorkspacePage() {
     api
       .workspaceUpload(path, Array.from(files))
       .then((r) => {
-        toast.success(`Uploaded ${r.uploaded} files`);
+        toast.success(`${r.uploaded} archivos subidos`);
         load(path);
       })
-      .catch((err) => toast.error(`Upload failed: ${(err as Error).message}`))
+      .catch((err) => toast.error(`No se pudo subir: ${(err as Error).message}`))
       .finally(() => {
         if (uploadRef.current) uploadRef.current.value = "";
       });
@@ -161,17 +144,17 @@ export default function WorkspacePage() {
     api
       .workspaceMkdir(target)
       .then(() => {
-        toast.success("Directory created");
+        toast.success("Directorio creado");
         setMkdirOpen(false);
         setMkdirName("");
         load(path);
       })
-      .catch((err) => toast.error(`Creation failed: ${(err as Error).message}`));
+      .catch((err) => toast.error(`No se pudo crear: ${(err as Error).message}`));
   };
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 头部：面包屑 + 操作 */}
+      {/* Encabezado: ruta de navegación + acciones */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-1 text-sm">
           <HardDriveIcon className="text-muted-foreground mr-1 size-4 shrink-0" />
@@ -193,21 +176,15 @@ export default function WorkspacePage() {
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => setMkdirOpen(true)}>
-            <FolderPlusIcon /> New folder
+            <FolderPlusIcon /> Nueva carpeta
           </Button>
           <Button variant="outline" size="sm" onClick={() => uploadRef.current?.click()}>
-            <UploadIcon /> Upload
+            <UploadIcon /> Subir
           </Button>
-          <Button variant="ghost" size="icon" className="size-8" onClick={() => load(path)} title="Refresh">
+          <Button variant="ghost" size="icon" className="size-8" onClick={() => load(path)} title="Actualizar">
             <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} />
           </Button>
-          <input
-            ref={uploadRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={(e) => doUpload(e.target.files)}
-          />
+          <input ref={uploadRef} type="file" multiple className="hidden" onChange={(e) => doUpload(e.target.files)} />
         </div>
       </div>
 
@@ -216,17 +193,17 @@ export default function WorkspacePage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead className="w-28 text-right">Size</TableHead>
-                <TableHead className="w-40">Modified time</TableHead>
-                <TableHead className="w-24 text-right">Actions</TableHead>
+                <TableHead>Nombre</TableHead>
+                <TableHead className="w-28 text-right">Tamaño</TableHead>
+                <TableHead className="w-40">Modificado</TableHead>
+                <TableHead className="w-24 text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {entries.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={4} className="text-muted-foreground py-10 text-center text-sm">
-                    {loading ? "Loading...…" : "Empty directory"}
+                    {loading ? "Cargando…" : "Directorio vacío"}
                   </TableCell>
                 </TableRow>
               )}
@@ -257,8 +234,12 @@ export default function WorkspacePage() {
                           variant="ghost"
                           size="icon"
                           className="size-7"
-                          title="Download"
-                          onClick={() => api.workspaceDownload(e.path).catch((err) => toast.error(`Download failed: ${(err as Error).message}`))}
+                          title="Descargar"
+                          onClick={() =>
+                            api
+                              .workspaceDownload(e.path)
+                              .catch((err) => toast.error(`No se pudo descargar: ${(err as Error).message}`))
+                          }
                         >
                           <DownloadIcon className="size-3.5" />
                         </Button>
@@ -267,7 +248,7 @@ export default function WorkspacePage() {
                         variant="ghost"
                         size="icon"
                         className="text-destructive size-7"
-                        title="Delete"
+                        title="Eliminar"
                         onClick={() => del(e)}
                       >
                         <Trash2Icon className="size-3.5" />
@@ -281,7 +262,7 @@ export default function WorkspacePage() {
         </CardContent>
       </Card>
 
-      {/* 文件查看 / 编辑 */}
+      {/* Ver / editar archivo */}
       <Sheet open={edit !== null} onOpenChange={(o) => !o && setEdit(null)}>
         <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl">
           {edit && (
@@ -299,10 +280,12 @@ export default function WorkspacePage() {
               {edit.file.binary || edit.file.too_large ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
                   <p className="text-muted-foreground text-sm">
-                    {edit.file.too_large ? "File too large, online preview/edit not supported." : "Binary file, online preview/edit not supported."}
+                    {edit.file.too_large
+                      ? "El archivo es demasiado grande para verlo o editarlo en línea."
+                      : "Es un archivo binario; no se puede ver ni editar en línea."}
                   </p>
                   <Button variant="outline" onClick={() => api.workspaceDownload(edit.file.path)}>
-                    <DownloadIcon /> Download file
+                    <DownloadIcon /> Descargar archivo
                   </Button>
                 </div>
               ) : (
@@ -316,16 +299,15 @@ export default function WorkspacePage() {
                     />
                   </div>
                   <SheetFooter className="flex-row items-center justify-between border-t p-3">
-                    <span className="text-muted-foreground text-xs">{edit.dirty ? "Unsaved changes" : "Synced"}</span>
+                    <span className="text-muted-foreground text-xs">
+                      {edit.dirty ? "Cambios sin guardar" : "Sincronizado"}
+                    </span>
                     <div className="flex gap-2">
-                      <Button
-                        variant="outline"
-                        onClick={() => api.workspaceDownload(edit.file.path)}
-                      >
-                        <DownloadIcon /> Download
+                      <Button variant="outline" onClick={() => api.workspaceDownload(edit.file.path)}>
+                        <DownloadIcon /> Descargar
                       </Button>
                       <Button onClick={saveFile} disabled={!edit.dirty || edit.saving}>
-                        <SaveIcon /> {edit.saving ? "Saving...…" : "Save"}
+                        <SaveIcon /> {edit.saving ? "Guardando…" : "Guardar"}
                       </Button>
                     </div>
                   </SheetFooter>
@@ -336,25 +318,25 @@ export default function WorkspacePage() {
         </SheetContent>
       </Sheet>
 
-      {/* 新建文件夹 */}
+      {/* Nueva carpeta */}
       <Dialog open={mkdirOpen} onOpenChange={setMkdirOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>New folder</DialogTitle>
+            <DialogTitle>Nueva carpeta</DialogTitle>
           </DialogHeader>
           <Input
             autoFocus
             value={mkdirName}
             onChange={(e) => setMkdirName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && doMkdir()}
-            placeholder="Folder name"
+            placeholder="Nombre de la carpeta"
           />
           <DialogFooter>
             <Button variant="outline" onClick={() => setMkdirOpen(false)}>
-              Cancel
+              Cancelar
             </Button>
             <Button onClick={doMkdir} disabled={!mkdirName.trim()}>
-              Create
+              Crear
             </Button>
           </DialogFooter>
         </DialogContent>

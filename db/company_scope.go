@@ -11,25 +11,27 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-// ParsedScope is one parsed asset-scope entry. Its kind selects Domain, Net, or Value.
-// Used internally by the company scope parsers and CompanyStore.
+// ParsedScope es una entrada de alcance de activos ya analizada. Su kind selecciona Domain, Net o
+// Value.
+// La usan internamente los analizadores de alcance de empresas y CompanyStore.
 type ParsedScope struct {
 	Kind   string // "domain" | "ip" | "cidr" | "icp" | "keyword"
-	Domain string // normalized registrable/root domain (kind=domain)
-	Net    string // normalized CIDR, single IP as /32 or /128 (kind=ip|cidr)
-	Value  string // normalized text (kind=icp|keyword)
-	Raw    string // original input line
+	Domain string // dominio registrable/raíz normalizado (kind=domain)
+	Net    string // CIDR normalizado; una sola IP va como /32 o /128 (kind=ip|cidr)
+	Value  string // texto normalizado (kind=icp|keyword)
+	Raw    string // línea de entrada original
 }
 
-// ScopeInput is the structured API form for a company scope rule. Empty Kind
-// uses the same automatic classification as the single-textarea UI.
+// ScopeInput es la forma estructurada que usa la API para una regla de alcance de empresa. Un Kind
+// vacío usa la misma clasificación automática que la interfaz de un solo textarea.
 type ScopeInput struct {
 	Kind  string `json:"kind,omitempty"`
 	Value string `json:"value"`
 }
 
-// NormalizeICP removes every Unicode whitespace character and folds case. ICP
-// matching intentionally performs no fuzzy or punctuation normalization.
+// NormalizeICP elimina todos los caracteres Unicode de espacio en blanco y unifica mayúsculas y
+// minúsculas. La comparación de ICP no aplica, a propósito, ninguna normalización aproximada ni de
+// puntuación.
 func NormalizeICP(value string) string {
 	return strings.ToLower(strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) {
@@ -49,8 +51,8 @@ func looksLikeIPAddress(value string) bool {
 		return false
 	}
 	if strings.Count(value, ":") >= 2 {
-		// Require an IPv6-looking prefix. This still catches malformed values such
-		// as 2001:db8::zz without treating ordinary colon-delimited keywords as IPs.
+		// Exige un prefijo con aspecto de IPv6. Así se siguen detectando valores mal formados como 2001:db8::zz
+		// sin tratar como IP las palabras clave comunes separadas por dos puntos.
 		parts := strings.Split(value, ":")
 		validSegments := 0
 		for _, part := range parts {
@@ -86,8 +88,8 @@ func looksLikeIPAddress(value string) bool {
 	return true
 }
 
-// ParseScopeInput validates an explicitly typed rule. Legacy callers can omit
-// Kind and use the same automatic classification as the single-textarea UI.
+// ParseScopeInput valida una regla con tipo explícito. Los llamadores antiguos pueden omitir Kind y
+// usar la misma clasificación automática que la interfaz de un solo textarea.
 func ParseScopeInput(input ScopeInput) (ParsedScope, error) {
 	kind := strings.ToLower(strings.TrimSpace(input.Kind))
 	raw := strings.TrimSpace(input.Value)
@@ -101,33 +103,33 @@ func ParseScopeInput(input ScopeInput) (ParsedScope, error) {
 			return rule, err
 		}
 		if rule.Kind != kind {
-			return ParsedScope{Kind: kind, Raw: raw}, fmt.Errorf("%q 不是有效的 %s 范围", raw, kind)
+			return ParsedScope{Kind: kind, Raw: raw}, fmt.Errorf("%q no es un alcance %s válido", raw, kind)
 		}
 		return rule, nil
 	case "icp":
 		value := NormalizeICP(raw)
 		if value == "" {
-			return ParsedScope{Kind: kind, Raw: raw}, fmt.Errorf("ICP 不能为空")
+			return ParsedScope{Kind: kind, Raw: raw}, fmt.Errorf("ICP no puede estar vacío")
 		}
 		return ParsedScope{Kind: kind, Value: value, Raw: raw}, nil
 	case "keyword":
 		value := normalizeKeyword(raw)
 		if value == "" {
-			return ParsedScope{Kind: kind, Raw: raw}, fmt.Errorf("企业关键词不能为空")
+			return ParsedScope{Kind: kind, Raw: raw}, fmt.Errorf("La palabra clave de la empresa no puede estar vacía")
 		}
 		return ParsedScope{Kind: kind, Value: value, Raw: raw}, nil
 	default:
-		return ParsedScope{Kind: kind, Raw: raw}, fmt.Errorf("不支持的范围类型: %s", kind)
+		return ParsedScope{Kind: kind, Raw: raw}, fmt.Errorf("Tipo de alcance no admitido: %s", kind)
 	}
 }
 
-// ParseAutoScopeLine classifies one untyped textarea line. Network-looking and
-// domain-looking values remain strict so malformed ranges do not silently become
-// Agent keywords; all other non-empty text is a keyword.
+// ParseAutoScopeLine clasifica una línea del textarea sin tipo. Los valores con aspecto de red o de
+// dominio siguen siendo estrictos, para que los rangos mal formados no se conviertan en silencio en
+// palabras clave del Agent; cualquier otro texto no vacío es una palabra clave.
 func ParseAutoScopeLine(line string) (ParsedScope, error) {
 	raw := strings.TrimSpace(line)
 	if raw == "" {
-		return ParsedScope{}, fmt.Errorf("空行")
+		return ParsedScope{}, fmt.Errorf("línea vacía")
 	}
 
 	if _, _, err := net.ParseCIDR(raw); err == nil {
@@ -139,12 +141,12 @@ func ParseAutoScopeLine(line string) (ParsedScope, error) {
 	if slash := strings.LastIndexByte(raw, '/'); slash > 0 {
 		address := strings.TrimSpace(raw[:slash])
 		if net.ParseIP(address) != nil || looksLikeIPAddress(address) {
-			return ParsedScope{Raw: raw}, fmt.Errorf("无效 CIDR: %s", raw)
+			return ParsedScope{Raw: raw}, fmt.Errorf("CIDR no válido: %s", raw)
 		}
 	}
 
 	if looksLikeIPAddress(raw) {
-		return ParsedScope{Raw: raw}, fmt.Errorf("无效 IP: %s", raw)
+		return ParsedScope{Raw: raw}, fmt.Errorf("IP no válida: %s", raw)
 	}
 
 	looksLikeDomain := strings.Contains(raw, "://") ||
@@ -152,9 +154,11 @@ func ParseAutoScopeLine(line string) (ParsedScope, error) {
 	if looksLikeDomain {
 		return ParseScopeLine(raw)
 	}
-	// 备案号本身不含点号（如 京ICP备12345678号-1）。带点的文本多半掺了域名或版本号，
-	// 按 ICP 存下来只会得到一条永远匹配不上任何资产的死规则 —— ICP 归属走的是精确
-	// 相等比较（见 companies.go 的 kind='icp' 归属查询），所以这类文本归为关键词。
+	// El número de registro ICP en sí no contiene puntos (p. ej., 京ICP备12345678号-1). Un texto con puntos
+	// casi siempre trae mezclado un dominio o un número de versión; guardarlo como ICP solo produciría una
+	// regla muerta que nunca coincidiría con ningún activo, porque la atribución por ICP usa una
+	// comparación de igualdad exacta (ver la consulta de atribución kind='icp' en companies.go). Por eso
+	// este tipo de texto se clasifica como palabra clave.
 	lower := strings.ToLower(raw)
 	if !strings.ContainsAny(raw, ".．。") &&
 		(strings.Contains(lower, "icp") || strings.Contains(raw, "备案")) {
@@ -166,7 +170,7 @@ func ParseAutoScopeLine(line string) (ParsedScope, error) {
 func scopeHostname(raw string) (string, error) {
 	candidate := strings.TrimSpace(raw)
 	if candidate == "" {
-		return "", fmt.Errorf("主机名为空")
+		return "", fmt.Errorf("el nombre de host está vacío")
 	}
 	if strings.HasPrefix(candidate, "//") {
 		candidate = "http:" + candidate
@@ -176,13 +180,13 @@ func scopeHostname(raw string) (string, error) {
 	parsed, err := url.Parse(candidate)
 	if err != nil || parsed.Host == "" {
 		if err == nil {
-			err = fmt.Errorf("缺少主机名")
+			err = fmt.Errorf("falta el nombre de host")
 		}
 		return "", err
 	}
 	host := strings.TrimSuffix(strings.TrimSpace(parsed.Hostname()), ".")
 	if host == "" {
-		return "", fmt.Errorf("主机名为空")
+		return "", fmt.Errorf("el nombre de host está vacío")
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		return ip.String(), nil
@@ -193,47 +197,47 @@ func scopeHostname(raw string) (string, error) {
 	}
 	host = strings.ToLower(host)
 	if len(host) > 253 {
-		return "", fmt.Errorf("域名超过 253 个字符")
+		return "", fmt.Errorf("el dominio supera los 253 caracteres")
 	}
 	labels := strings.Split(host, ".")
 	if len(labels) < 2 {
-		return "", fmt.Errorf("域名至少需要两个标签")
+		return "", fmt.Errorf("el dominio necesita al menos dos etiquetas")
 	}
 	for _, label := range labels {
 		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return "", fmt.Errorf("域名标签无效")
+			return "", fmt.Errorf("una etiqueta del dominio no es válida")
 		}
 		for _, r := range label {
 			if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-') {
-				return "", fmt.Errorf("域名包含无效字符")
+				return "", fmt.Errorf("el dominio contiene caracteres no válidos")
 			}
 		}
 	}
 	return host, nil
 }
 
-// ParseScopeLine classifies and validates one scope line (root domain / IP /
-// CIDR). Guardrails reject bare TLDs and over-broad networks so a rule can never
-// swallow the internet. IP ranges must be expressed as CIDR.
+// ParseScopeLine clasifica y valida una línea de alcance (dominio raíz / IP / CIDR). Las protecciones
+// rechazan los TLD sin dominio y las redes demasiado amplias, para que una regla nunca pueda abarcar
+// todo Internet. Los rangos de IP deben expresarse como CIDR.
 func ParseScopeLine(line string) (ParsedScope, error) {
 	raw := strings.TrimSpace(line)
 	r := ParsedScope{Raw: raw}
 	if raw == "" {
-		return r, fmt.Errorf("空行")
+		return r, fmt.Errorf("línea vacía")
 	}
-	// CIDR first because URL parsing treats its slash as a path separator.
+	// Primero CIDR, porque el análisis de URL trata su barra como separador de ruta.
 	if _, ipnet, err := net.ParseCIDR(raw); err == nil {
 		ones, bits := ipnet.Mask.Size()
 		if bits == 32 && ones < 16 {
-			return r, fmt.Errorf("网段过宽(IPv4 需 >= /16): %s", raw)
+			return r, fmt.Errorf("Segmento demasiado amplio (IPv4 requiere >= /16): %s", raw)
 		}
 		if bits == 128 && ones < 32 {
-			return r, fmt.Errorf("网段过宽(IPv6 需 >= /32): %s", raw)
+			return r, fmt.Errorf("Segmento demasiado amplio (IPv6 requiere >= /32): %s", raw)
 		}
 		r.Kind, r.Net = "cidr", ipnet.String()
 		return r, nil
 	}
-	// Single IP.
+	// Una sola IP.
 	if ip := net.ParseIP(raw); ip != nil {
 		r.Kind = "ip"
 		if ip.To4() != nil {
@@ -245,7 +249,7 @@ func ParseScopeLine(line string) (ParsedScope, error) {
 	}
 	host, err := scopeHostname(raw)
 	if err != nil {
-		return r, fmt.Errorf("无法识别为有效域名/IP/CIDR: %s", raw)
+		return r, fmt.Errorf("No se reconoce como dominio/IP/CIDR válido: %s", raw)
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		r.Kind = "ip"
@@ -257,15 +261,15 @@ func ParseScopeLine(line string) (ParsedScope, error) {
 		return r, nil
 	}
 	if looksLikeIPAddress(host) {
-		return r, fmt.Errorf("无效 IP: %s", raw)
+		return r, fmt.Errorf("IP no válida: %s", raw)
 	}
 	if strings.Contains(raw, "-") && strings.Count(raw, ".") >= 6 {
-		return r, fmt.Errorf("IP 段请用 CIDR 表示(如 1.2.3.0/24): %s", raw)
+		return r, fmt.Errorf("Expresa los rangos de IP como CIDR (p. ej., 1.2.3.0/24): %s", raw)
 	}
-	// Domain (registrable). Reject bare TLDs / public suffixes.
+	// Dominio (registrable). Rechaza los TLD sin dominio y los sufijos públicos.
 	d := DomainKey(host)
 	if suf, icann := publicsuffix.PublicSuffix(d); icann && suf == d {
-		return r, fmt.Errorf("不能用裸 TLD 作为范围: %s", raw)
+		return r, fmt.Errorf("No se puede usar un TLD suelto como alcance: %s", raw)
 	}
 	r.Kind, r.Domain = "domain", d
 	return r, nil

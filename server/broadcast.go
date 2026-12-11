@@ -6,21 +6,21 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// Broadcaster is a per-task in-process pub/sub for live activity events. The
-// engine publishes each appended activity at its single emit point; SSE handlers
-// subscribe per task. Storage (activity table) and the live stream come from the
-// same Publish call, so they never diverge.
+// Broadcaster es un pub/sub por tarea, dentro del proceso, para eventos de actividad en vivo. El
+// motor publica cada actividad agregada en su único punto de emisión; los manejadores SSE se
+// suscriben por tarea. El almacenamiento (tabla activity) y el stream en vivo salen de la misma
+// llamada a Publish, por lo que nunca divergen.
 type Broadcaster struct {
 	mu   sync.Mutex
-	subs map[string]map[chan db.Activity]struct{} // task id -> set of subscriber channels
+	subs map[string]map[chan db.Activity]struct{} // id de tarea -> conjunto de canales de suscriptores
 }
 
 func NewBroadcaster() *Broadcaster {
 	return &Broadcaster{subs: map[string]map[chan db.Activity]struct{}{}}
 }
 
-// Subscribe returns a buffered channel of activities for a task plus an
-// unsubscribe func the caller must invoke (defer) to release it.
+// Subscribe devuelve un canal con búfer de actividades de una tarea, más una función
+// unsubscribe que quien llama debe invocar (defer) para liberarlo.
 func (b *Broadcaster) Subscribe(task string) (<-chan db.Activity, func()) {
 	ch := make(chan db.Activity, 256)
 	b.mu.Lock()
@@ -46,10 +46,9 @@ func (b *Broadcaster) Subscribe(task string) (<-chan db.Activity, func()) {
 	}
 }
 
-// Publish fans an activity out to all subscribers of a task. Non-blocking: if a
-// subscriber's buffer is full the event is dropped — the client reconnects with
-// its last seq cursor and catches up the gap from the DB, so liveness never
-// stalls the engine.
+// Publish distribuye una actividad a todos los suscriptores de una tarea. No bloquea: si el
+// búfer de un suscriptor está lleno, el evento se descarta; el cliente se reconecta con su último
+// cursor seq y recupera lo faltante desde la BD, así que el tiempo real nunca detiene al motor.
 func (b *Broadcaster) Publish(task string, a db.Activity) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

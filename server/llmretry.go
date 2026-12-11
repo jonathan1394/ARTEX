@@ -7,17 +7,19 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// 重试策略的服务端解析，见 docs/LLM重试设计.md。五层里：
-//   - 建连 / 空响应 / 同 provider 安全窗口 是「跟着端点走」的，每个 LLM 配置可以覆盖
-//     全局默认（profile 的某项留空就继承全局，全局也没配就用内置默认）；
-//   - 熔断 / 意图重跑 是进程级的，只有全局一份。
+// Resolución de la política de reintentos del lado del servidor. De las cinco capas:
+//   - conexión / respuesta vacía / ventana segura con el mismo provider «van con el endpoint»: cada
+//     configuración de LLM puede sobrescribir el valor global (si un campo del profile queda vacío, hereda el
+//     global; si tampoco hay global, se usa el valor integrado);
+//   - cortacircuitos / reejecución de intenciones son de todo el proceso: hay una única copia global.
 //
-// 全局策略读一次 DB 一行 settings，调用点都在低频路径（构建 provider、work 收尾、
-// 保存配置），不值得再加一层缓存；熔断参数是例外——它在失败路径上每次都要读，所以
-// 由 applyRetryPolicy 推给 Registry 保存。
+// La política global lee una fila de settings de la BD por consulta; todos los puntos de llamada están en
+// caminos de baja frecuencia (construir el provider, cierre de un work, guardar la configuración), así que no
+// vale la pena agregar otra caché. Los parámetros del cortacircuitos son la excepción: se leen cada vez en el
+// camino de fallo, por eso applyRetryPolicy los entrega a Registry para que los guarde.
 
-// retryPolicy reads the global policy; a nil DB yields the zero policy (all
-// layers on their built-in defaults).
+// retryPolicy lee la política global; una BD nil da la política cero (todas las capas con sus valores
+// predeterminados integrados).
 func (s *Server) retryPolicy() db.LLMRetryPolicy {
 	if s.m == nil || s.m.pg == nil {
 		return db.LLMRetryPolicy{}
@@ -25,23 +27,23 @@ func (s *Server) retryPolicy() db.LLMRetryPolicy {
 	return s.m.pg.LLMRetryPolicy()
 }
 
-// resolveRetry layers one profile's override on top of the global policy and
-// converts the result into the form agent.Config carries. Rules combine field by
-// field, so a profile that only pins an interval still inherits the global count.
+// resolveRetry superpone la configuración propia de un perfil a la política global y convierte el resultado
+// a la forma que lleva agent.Config. Las reglas se combinan campo por campo, así que un perfil que solo fija
+// un intervalo sigue heredando la cantidad global.
 func resolveRetry(o db.RetryOverride, pol db.LLMRetryPolicy) agent.RetryConfig {
 	connect := o.Connect.Or(pol.Connect)
 	empty := o.Empty.Or(pol.Empty)
 	stream := o.Stream.Or(pol.Stream)
 	return agent.RetryConfig{
-		// 次数在这里保持「0=默认 / 负=关闭」的原始语义:SDK 的 MaxRetries /
-		// EmptyResponseRetries 与之完全同构,交给它自己解析即可。
+		// Aquí la cantidad conserva la semántica original «0 = valor predeterminado / negativo = desactivado»: los
+		// MaxRetries / EmptyResponseRetries del SDK son totalmente isomorfos a ella, así que basta con que él los resuelva.
 		ConnectAttempts: connect.Attempts, ConnectInterval: connect.Interval(),
 		EmptyAttempts: empty.Attempts, EmptyInterval: empty.Interval(),
 		StreamAttempts: stream.Attempts, StreamInterval: stream.Interval(),
 	}
 }
 
-// applyProfileRetry fills cfg.Retry for a profile read from the DB.
+// applyProfileRetry llena cfg.Retry para un perfil leído de la BD.
 func (s *Server) applyProfileRetry(cfg *agent.Config, p *db.LLMProfile) {
 	if p == nil {
 		return
@@ -49,12 +51,13 @@ func (s *Server) applyProfileRetry(cfg *agent.Config, p *db.LLMProfile) {
 	cfg.Retry = resolveRetry(p.Retry, s.retryPolicy())
 }
 
-// 熔断(轮询冷却)的默认值,与 llmpool 内置的一致 —— 这里只在「用户配了值」时才覆盖。
-// 意图重跑的默认值见 engine.go 的 modelErrorRetries / modelErrorRetryBackoff。
+// Valores predeterminados del cortacircuitos (enfriamiento de la rotación), iguales a los integrados en
+// llmpool; aquí solo se sobrescriben cuando «el usuario configuró un valor».
+// Los valores predeterminados de la reejecución de intenciones están en modelErrorRetries /
+// modelErrorRetryBackoff de engine.go.
 
-// applyRetryPolicy pushes the process-wide layers of the policy into the objects
-// that consume them on a hot path: the circuit-breaker registry. Called at
-// startup and whenever the policy is saved.
+// applyRetryPolicy entrega las capas de la política que son de todo el proceso a los objetos que las consumen
+// en un camino crítico: el registro del cortacircuitos. Se llama al arrancar y cada vez que se guarda la política.
 func (s *Server) applyRetryPolicy() {
 	pol := s.retryPolicy()
 	if s.llmHealth != nil {
@@ -62,8 +65,8 @@ func (s *Server) applyRetryPolicy() {
 	}
 }
 
-// modelErrorRetryPolicy resolves the intent-level replay knobs (layer ⑤): how
-// many times a model_error work is re-run and how long to back off between runs.
+// modelErrorRetryPolicy resuelve los ajustes de repetición a nivel de intención (capa ⑤): cuántas veces se
+// reejecuta un work con model_error y cuánto se espera entre ejecuciones.
 func (e *Engine) modelErrorRetryPolicy() (retries int, backoff time.Duration) {
 	retries, backoff = modelErrorRetries, modelErrorRetryBackoff
 	if e == nil || e.m == nil || e.m.pg == nil {
@@ -79,18 +82,22 @@ func (e *Engine) modelErrorRetryPolicy() (retries int, backoff time.Duration) {
 	return retries, backoff
 }
 
-// emptyTurnNudgeLimit resolves how many empty-turn continuations one work may
-// inject (see steerHooks.Stop). It deliberately reuses layer ②'s knob —— 「空响应
-// 重试次数」:两者是同一件事的两种手段。SDK 那层管「一个内容块都没有」，手段是把
-// 同一个请求原样重发;这里管「只有思考、既无正文也无工具」，手段是追加一条指令让
-// 模型带着已有思考接着做(原样重发对这种由上下文形状决定的空转没有意义)。判空口径
-// 不同是因为 SDK 以「有没有 yield 过事件」为准，而思考增量本身就是事件——但用户配
-// 「空响应重试几次」时想表达的是「模型没产出实质内容就再来一次」，两层共用一个次数
-// 才对得上这个心智。
+// emptyTurnNudgeLimit resuelve cuántas continuaciones por turno vacío puede inyectar un work (ver
+// steerHooks.Stop). Reutiliza a propósito el ajuste de la capa ②, «cantidad de reintentos por respuesta
+// vacía»: son dos medios para lo mismo. La capa del SDK se ocupa de «no hay ni un bloque de contenido» y su
+// medio es reenviar tal cual la misma solicitud; aquí nos ocupamos de «solo hay razonamiento, sin texto ni
+// herramientas» y el medio es agregar una instrucción para que el modelo siga con el razonamiento que ya
+// tiene (reenviar tal cual no sirve para este giro en vacío, que depende de la forma del contexto). El
+// criterio de vacío es distinto porque el SDK se basa en «si alguna vez emitió (yield) un evento», y el propio
+// incremento de razonamiento ya es un evento; pero cuando el usuario configura «cuántas veces reintentar una
+// respuesta vacía», lo que quiere decir es «si el modelo no produjo contenido sustancial, inténtalo otra
+// vez», y solo compartiendo una misma cantidad entre las dos capas se respeta esa idea.
 //
-// 读全局策略而不是某个 profile 的覆盖:一个 run 中途可能因故障转移换 profile，而这
-// 是整条意图的总量闸，不该跟着换端点而变。语义与 SDK 的 emptyRetries() 同构:
-// 0 = 默认 defaultEmptyTurnNudges;-1(负) = 关闭空转续跑;>0 = 用该值。
+// Lee la política global y no la configuración propia de algún profile: una run puede cambiar de profile a
+// mitad de camino por la conmutación por error, y esto es el tope total de toda la intención, que no debe
+// variar al cambiar de endpoint. La semántica es isomorfa a emptyRetries() del SDK:
+// 0 = valor predeterminado defaultEmptyTurnNudges; -1 (negativo) = desactiva la continuación tras giros en
+// vacío; >0 = usa ese valor.
 func (e *Engine) emptyTurnNudgeLimit() int {
 	if e == nil || e.m == nil || e.m.pg == nil {
 		return defaultEmptyTurnNudges

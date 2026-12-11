@@ -4,10 +4,10 @@ import (
 	"testing"
 )
 
-// The raw-body columns were added after release, so existing installs only get
-// them through llmRecordsMigrate. This runs the real migration against the dev
-// PG on a table stripped back to its pre-upgrade shape, inside a transaction
-// that is always rolled back — PG does transactional DDL, so nothing persists.
+// Las columnas de cuerpo sin procesar se agregaron después del lanzamiento, así que las instalaciones
+// existentes solo las obtienen mediante llmRecordsMigrate. Esto ejecuta la migración real contra el PG de
+// desarrollo sobre una tabla devuelta a su forma previa a la actualización, dentro de una transacción
+// que siempre se revierte: PG hace DDL transaccional, así que nada persiste.
 func TestLLMRecordsMigrateAddsRawColumnsToOldTable(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -24,7 +24,7 @@ func TestLLMRecordsMigrateAddsRawColumnsToOldTable(t *testing.T) {
 	}
 	defer tx.Rollback() //nolint:errcheck // the test never commits
 
-	// Roll the table back to how a pre-upgrade install looks.
+	// Devolver la tabla al aspecto que tiene en una instalación previa a la actualización.
 	if _, err := tx.Exec(`ALTER TABLE llm_records DROP COLUMN IF EXISTS raw_request, DROP COLUMN IF EXISTS raw_response`); err != nil {
 		t.Fatalf("simulate old table: %v", err)
 	}
@@ -44,12 +44,12 @@ func TestLLMRecordsMigrateAddsRawColumnsToOldTable(t *testing.T) {
 		}
 	}
 
-	// Re-running must stay a no-op (the migration runs on every startup).
+	// Volver a ejecutarla no debe hacer nada (la migración corre en cada arranque).
 	if _, err := tx.Exec(llmRecordsMigrate); err != nil {
 		t.Fatalf("migrate is not idempotent: %v", err)
 	}
 
-	// An insert carrying raw bodies must round-trip through the migrated table.
+	// Un INSERT con cuerpos sin procesar debe conservarse de ida y vuelta en la tabla migrada.
 	var got string
 	if err := tx.QueryRow(
 		`INSERT INTO llm_records(model, raw_request, raw_response) VALUES ('m','{"a":1}','data: x')

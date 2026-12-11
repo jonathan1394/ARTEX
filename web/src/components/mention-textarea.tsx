@@ -198,7 +198,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
               value={value}
               disabled={disabled}
               className={className}
-              aria-label={props["aria-label"] ?? "Message Input @ Reference Record"}
+              aria-label={props["aria-label"] ?? "Mensaje; @ para citar un registro"}
               aria-autocomplete="list"
               aria-controls={open ? listId : undefined}
               aria-expanded={open}
@@ -230,20 +230,20 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
           onInteractOutside={(event) => {
             if (event.target === textarea.current) event.preventDefault();
           }}
-          aria-label="Select Reference Record"
+          aria-label="Elegir registro de referencia"
         >
           <div className="flex items-center justify-between px-2 py-1 text-muted-foreground text-xs">
             <span>
               {categories.length
-                ? "Select Reference Type"
-                : `Search${mentionKinds.find((kind) => kind.kind === search.kind)?.label ?? "All Records"}`}
+                ? "Elegir el tipo de referencia"
+                : `Buscar ${mentionKinds.find((kind) => kind.kind === search.kind)?.label ?? "Todos los registros"}`}
             </span>
-            <span>↑↓ Select · Enter Confirm · Esc Close</span>
+            <span>↑↓ Elegir · Enter Confirmar · Esc Cerrar</span>
           </div>
           <div
             id={listId}
             role="listbox"
-            aria-label="Reference Candidate"
+            aria-label="Opciones de referencia"
             className="max-h-60 overflow-y-auto"
             onScroll={(event) => {
               const list = event.currentTarget;
@@ -272,17 +272,17 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
             {!categories.length && loading && (
               <div role="status" className="flex items-center gap-2 p-3 text-muted-foreground text-sm">
                 <Loader2Icon className="size-4 animate-spin" />
-                Searching…
+                Buscando…
               </div>
             )}
             {!categories.length && !loading && error && (
               <div role="alert" className="p-3 text-destructive text-sm">
-                Search failed: {error}. Please re-enter to retry.
+                Falló la búsqueda: {error}. Escribe de nuevo para reintentar.
               </div>
             )}
             {!categories.length && !loading && !error && !items.length && (
               <div role="status" className="p-3 text-muted-foreground text-sm">
-                No matching records, please change name, address, or ID
+                Ningún registro coincide; prueba con otro nombre, dirección o ID
               </div>
             )}
             {items.map((item, index) => (
@@ -310,17 +310,24 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
           </div>
           {!categories.length && (
             <p className="px-2 py-1 text-muted-foreground text-xs">
-              {loadingMore && <span role="status">Loading more…</span>}
+              {loadingMore && <span role="status">Cargando más…</span>}
               {!loadingMore && nextCursor && (
                 <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={loadMore}>
-                  {pageError ? "Load failed, click to retry" : `Displayed ${items.length} items, scroll down to load more`}
+                  {pageError
+                    ? "No se pudo cargar, haz clic para reintentar"
+                    : `${items.length} mostrados; baja para cargar más`}
                 </button>
               )}
-              {!loadingMore && !nextCursor && !loading && !error && items.length > 0 && `All displayed ${items.length} items`}
+              {!loadingMore &&
+                !nextCursor &&
+                !loading &&
+                !error &&
+                items.length > 0 &&
+                `Se muestran los ${items.length}`}
               {!loadingMore &&
                 !nextCursor &&
                 (loading || !!error || items.length === 0) &&
-                "Enter name, address, or ID to search records"}
+                "Escribe un nombre, dirección o ID para buscar registros"}
             </p>
           )}
         </PopoverContent>
@@ -335,7 +342,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
               <button
                 type="button"
                 disabled={disabled}
-                aria-label={`Remove reference ${item.label}`}
+                aria-label={`Quitar referencia ${item.label}`}
                 onClick={() => {
                   onValueChange(value.slice(0, item.start) + value.slice(item.start + item.token.length));
                   setCursor(null);
@@ -345,7 +352,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
               </button>
             </Badge>
           ))}
-          <span className="text-muted-foreground text-xs">Read latest details when sending · Up to 10 entries</span>
+          <span className="text-muted-foreground text-xs">Al enviar se leen los datos más recientes · Máximo 10</span>
         </div>
       )}
     </div>

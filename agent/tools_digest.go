@@ -1,10 +1,10 @@
 package agent
 
-// cold-digest §6: graph_overview folding + the restore tools.
+// cold-digest §6: plegado en graph_overview + las herramientas de restauración.
 //
-//	coldDigestsRecent — builds the folded cold region for graph_overview:
-//	  cold_digests (flat {id, body, member_count}), newest-member first, capped.
-//	expand_digest(id)  — level-1 restore: a digest's member compact list.
+//	coldDigestsRecent — construye la región fría plegada para graph_overview:
+//	  cold_digests (plano {id, body, member_count}), primero el miembro más reciente, con tope.
+//	expand_digest(id)  — restauración de nivel 1: lista compacta de los miembros de un resumen.
 
 import (
 	"context"
@@ -16,9 +16,9 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// digestMemberEntry builds the compact per-member view expand_digest returns —
-// same shape as recent_facts / recent_done_intents (§6.1 middle level). store is
-// the digest's OWNING store (the current task, or a read-only source task §2).
+// digestMemberEntry construye la vista compacta por miembro que devuelve expand_digest: la misma forma
+// que recent_facts / recent_done_intents (§6.1, nivel intermedio). store es el store DUEÑO del resumen
+// (la tarea actual, o una tarea de origen de solo lectura, §2).
 func (t *ToolSet) digestMemberEntry(store *db.ExplorationStore, id int64) map[string]any {
 	n, _ := store.GetNode(id)
 	if n == nil {
@@ -35,13 +35,13 @@ func (t *ToolSet) digestMemberEntry(store *db.ExplorationStore, id int64) map[st
 	return m
 }
 
-// coldDigestsRecent returns a store's active digests as flat bodies for
-// graph_overview, ordered by the recency of their freshest member (max member id ≈
-// latest cooled node — a digest near the live frontier is likelier relevant), and
-// capped at `cap`. Overflow digest ids are returned separately (moreIDs) so they
-// stay reachable via expand_digest even when not shown inline — cold_digests is the
-// only exit for folded cold nodes. Shared by the current task overview and the
-// read-only related-task overview (§2 cross-task reuse).
+// coldDigestsRecent devuelve los resúmenes activos de un store como cuerpos planos para graph_overview,
+// ordenados por lo reciente de su miembro más nuevo (id máximo de los miembros ≈ último nodo enfriado;
+// un resumen cercano a la frontera activa tiene más probabilidad de ser relevante) y limitados a `cap`.
+// Los ids de los resúmenes que sobran se devuelven aparte (moreIDs) para que sigan accesibles mediante
+// expand_digest aunque no se muestren en línea: cold_digests es la única salida de los nodos fríos
+// plegados. Lo comparten el panorama de la tarea actual y el panorama de solo lectura de las tareas
+// relacionadas (§2, reutilización entre tareas).
 func coldDigestsRecent(store *db.ExplorationStore, cap int) (shown []map[string]any, moreIDs []int64) {
 	ads, err := store.ActiveDigests()
 	if err != nil || len(ads) == 0 {
@@ -50,7 +50,7 @@ func coldDigestsRecent(store *db.ExplorationStore, cap int) (shown []map[string]
 	type dg struct {
 		id        int64
 		entry     map[string]any
-		freshness int64 // max member id (ids are monotonic ≈ creation time)
+		freshness int64 // id máximo de los miembros (los ids son monótonos ≈ momento de creación)
 	}
 	items := make([]dg, 0, len(ads))
 	for _, d := range ads {
@@ -58,7 +58,7 @@ func coldDigestsRecent(store *db.ExplorationStore, cap int) (shown []map[string]
 			Body string `json:"body"`
 		}
 		_ = json.Unmarshal(d.Payload, &p)
-		ms, _ := store.DigestMembers(d.ID) // sorted asc → last = freshest
+		ms, _ := store.DigestMembers(d.ID) // orden ascendente → el último = el más reciente
 		var fresh int64
 		if len(ms) > 0 {
 			fresh = ms[len(ms)-1]
@@ -80,12 +80,12 @@ func coldDigestsRecent(store *db.ExplorationStore, cap int) (shown []map[string]
 	return shown, moreIDs
 }
 
-// hiddenMembersFor returns a predicate telling whether a member is hidden (folded
-// into an active digest AND still cold) in the given store — so a source task's
-// overview folds exactly the way that task folds itself (§2 cross-task: "当前任务
-// 什么展示逻辑，关联任务就什么逻辑"). A revived (now hot) covered member is NOT
-// hidden (§6 render-time revival check). Returns a never-hidden predicate when the
-// store has no digests.
+// hiddenMembersFor devuelve un predicado que indica si un miembro está oculto (plegado en un resumen
+// activo Y todavía frío) en el store dado, de modo que el panorama de una tarea de origen se pliega
+// exactamente como esa tarea se pliega a sí misma (§2, entre tareas: «la tarea relacionada sigue la
+// misma lógica de presentación que la tarea actual»). Un miembro cubierto que revivió (ahora caliente)
+// NO está oculto (§6, comprobación de reactivación al renderizar). Devuelve un predicado que nunca
+// oculta cuando el store no tiene resúmenes.
 func hiddenMembersFor(store *db.ExplorationStore) func(int64) bool {
 	covered, err := store.CoveredMembers()
 	if err != nil || len(covered) == 0 {
@@ -98,9 +98,9 @@ func hiddenMembersFor(store *db.ExplorationStore) func(int64) bool {
 	return func(id int64) bool { _, c := covered[id]; return c && !hot[id] }
 }
 
-// resolveDigest finds a digest node by id in the current task, else in a direct
-// source task (read-only, §2). Returns the node, its owning store, and the source
-// task id (0 = current task).
+// resolveDigest busca un nodo de resumen por id en la tarea actual y, si no está, en una tarea de origen
+// directa (solo lectura, §2). Devuelve el nodo, su store dueño y el id de la tarea de origen (0 = tarea
+// actual).
 func (t *ToolSet) resolveDigest(id int64) (*db.Node, *db.ExplorationStore, int64) {
 	if n, _ := t.ts.GetNode(id); n != nil && n.Kind == db.KindDigest {
 		return n, t.ts, 0
@@ -114,16 +114,16 @@ func (t *ToolSet) resolveDigest(id int64) (*db.Node, *db.ExplorationStore, int64
 	return nil, nil, 0
 }
 
-// expandDigest returns a digest's covered members as a compact list (§6.1). It is
-// a distinct tool from node_detail because it returns a LIST of members, not one
-// node's full detail.
+// expandDigest devuelve los miembros cubiertos por un resumen como lista compacta (§6.1). Es una
+// herramienta distinta de node_detail porque devuelve una LISTA de miembros, no el detalle completo de
+// un solo nodo.
 func (t *ToolSet) expandDigest() actool.CoreTool {
 	return t.writeExpTool("expand_digest",
-		"展开一个 cold digest：返回它折叠的成员紧凑列表（id/summary/state/confidence），与概览 recent_facts/recent_done_intents 同形状。要某条完整细节/证据用 node_detail(member_id)。",
+		"Expande un cold digest: devuelve la lista compacta de los miembros que agrupa (id/summary/state/confidence), con la misma forma que recent_facts/recent_done_intents del resumen. Para el detalle o la evidencia completa de uno, usa node_detail(member_id).",
 		map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"id": map[string]any{"type": "integer", "description": "digest 节点 id（来自概览 cold_digests）"},
+				"id": map[string]any{"type": "integer", "description": "id del nodo digest (de cold_digests en el resumen)"},
 			},
 			"required": []any{"id"},
 		},
@@ -134,7 +134,7 @@ func (t *ToolSet) expandDigest() actool.CoreTool {
 			_ = json.Unmarshal(raw, &in)
 			n, store, srcTaskID := t.resolveDigest(in.ID)
 			if n == nil {
-				return jsonResult(map[string]any{"error": fmt.Sprintf("#%d 不是 digest 节点（本任务或直接关联任务里都没找到）", in.ID)})
+				return jsonResult(map[string]any{"error": fmt.Sprintf("#%d no es un nodo digest (no se encontró en esta tarea ni en las vinculadas directamente)", in.ID)})
 			}
 			var p struct {
 				Body string `json:"body"`
@@ -144,7 +144,7 @@ func (t *ToolSet) expandDigest() actool.CoreTool {
 			list := make([]map[string]any, 0, len(members))
 			for _, m := range members {
 				entry := t.digestMemberEntry(store, m)
-				if srcTaskID > 0 { // 关联任务的成员：只读，带继承标记（§2）
+				if srcTaskID > 0 { // miembros de una tarea relacionada: solo lectura, con marca de herencia (§2)
 					entry["inherited"] = true
 					entry["source_task_id"] = srcTaskID
 				}
@@ -152,7 +152,7 @@ func (t *ToolSet) expandDigest() actool.CoreTool {
 			}
 			out := map[string]any{
 				"id":      in.ID,
-				"state":   n.State, // active / superseded
+				"state":   n.State, // activo / reemplazado (active / superseded)
 				"body":    p.Body,
 				"members": list,
 			}

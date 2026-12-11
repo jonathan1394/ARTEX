@@ -1,18 +1,18 @@
 /**
  * Script: generate-theme-presets.ts
  *
- * This script scans the /styles/presets directory for CSS files containing theme definitions.
- * It extracts `label:`, `value:`, and primary color definitions (`--primary`) for both light and dark modes.
- * These primary colors are used to visually represent each theme in the UI (e.g., colored dots or theme previews).
- * Default theme colors are fetched from /app/globals.css.
- * All extracted metadata is injected into a marked section of the /lib/preferences/theme.ts file.
+ * Este script recorre el directorio /styles/presets en busca de archivos CSS con definiciones de temas.
+ * Extrae `label:`, `value:` y las definiciones del color primario (`--primary`) para los modos claro y oscuro.
+ * Esos colores primarios representan visualmente cada tema en la interfaz (p. ej., puntos de color o vistas previas del tema).
+ * Los colores del tema predeterminado se obtienen de /app/globals.css.
+ * Todos los metadatos extraídos se insertan en una sección marcada del archivo /lib/preferences/theme.ts.
  *
- * Usage:
- * - During local development, run manually after adding any new theme preset:
+ * Uso:
+ * - Durante el desarrollo local, ejecútalo manualmente después de agregar cualquier preset de tema nuevo:
  *     npm run generate:presets
- * - Ensure that each new CSS preset includes `label:` and `value:` comments.
- * - This generation step is currently automated using a Husky pre-push hook.
- * - You may optionally integrate it directly into a build step if preferred.
+ * - Asegúrate de que cada preset CSS nuevo incluya los comentarios `label:` y `value:`.
+ * - Este paso de generación está automatizado actualmente con un hook pre-push de Husky.
+ * - Si lo prefieres, puedes integrarlo directamente en un paso de build.
  */
 
 import { execFileSync } from "node:child_process";
@@ -88,7 +88,7 @@ const defaultPrimary = {
   dark: defaultDarkPrimaryMatch?.[1]?.trim() ?? "",
 };
 
-presets.unshift({ label: "Default", value: "default", primary: defaultPrimary });
+presets.unshift({ label: "Predeterminado", value: "default", primary: defaultPrimary });
 
 const generatedBlock = `// --- generated:themePresets:start ---
 

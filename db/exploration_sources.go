@@ -5,18 +5,18 @@ import (
 	"sort"
 )
 
-// DirectSourceStore binds one directly related task to its exploration store.
-// It is intentionally a read-side helper: callers keep using the receiver store
-// for every graph mutation, frontier lookup, and intent claim.
+// DirectSourceStore vincula una tarea directamente relacionada con su almacén de exploración.
+// Es, a propósito, un auxiliar solo de lectura: quien llama sigue usando el almacén receptor para
+// toda mutación del grafo, consulta de la frontera y toma de intenciones.
 type DirectSourceStore struct {
 	Task  TaskSource
 	Store *ExplorationStore
 }
 
-// DirectSourceStores resolves the live, direct task relations for this
-// exploration. It deliberately queries on every call: relations disappear when
-// a source task is deleted, and inherited context must not retain stale rows.
-// Sources of a source are never expanded.
+// DirectSourceStores resuelve las relaciones directas y vigentes de tareas de esta exploración.
+// Consulta en cada llamada a propósito: las relaciones desaparecen cuando se elimina una tarea de
+// origen, y el contexto heredado no debe retener filas obsoletas.
+// Los orígenes de un origen nunca se expanden.
 func (s *ExplorationStore) DirectSourceStores() ([]DirectSourceStore, error) {
 	rows, err := s.db.Query(`
 SELECT source.id, source.exploration_id, source.description, source.goal, source.status
@@ -40,8 +40,8 @@ ORDER BY relation.created_at, source.id`, s.expID)
 	return out, rows.Err()
 }
 
-// TaskID returns the live task bound to this exploration. Explorations created
-// directly in tests or maintenance code have no task and return zero.
+// TaskID devuelve la tarea viva vinculada a esta exploración. Las exploraciones creadas
+// directamente en pruebas o código de mantenimiento no tienen tarea y devuelven cero.
 func (s *ExplorationStore) TaskID() (int64, error) {
 	var id int64
 	err := s.db.QueryRow(`SELECT id FROM tasks WHERE exploration_id=$1 AND deleted_at IS NULL`, s.expID).Scan(&id)
@@ -80,10 +80,10 @@ func inheritedIntentTerminal(state string) bool {
 	}
 }
 
-// ListByKindWithSources returns local nodes followed by nodes from each direct
-// source in relation order. The limit remains per exploration, matching the
-// existing ListByKind contract while ensuring one large task cannot hide all
-// inherited context from another source.
+// ListByKindWithSources devuelve los nodos locales seguidos de los nodos de cada origen directo, en
+// el orden de las relaciones. El límite sigue siendo por exploración, lo que coincide con el
+// contrato existente de ListByKind y garantiza que una tarea grande no pueda ocultar todo el
+// contexto heredado de otro origen.
 func (s *ExplorationStore) ListByKindWithSources(kind string, limit int) ([]*Node, error) {
 	out, err := s.ListByKind(kind, limit)
 	if err != nil {
@@ -108,12 +108,12 @@ func (s *ExplorationStore) ListByKindWithSources(kind string, limit int) ([]*Nod
 	return out, nil
 }
 
-// ListByKindPageWithSources is the paginated, keyword-filterable sibling of
-// ListByKindWithSources: it returns one newest-first page (id < before, before<=0
-// = newest) spanning this exploration and its direct sources, plus hasMore and the
-// filtered total across all of them. Node ids are globally unique, so merging each
-// store's own page and re-sorting by id DESC yields the true global page; fetching
-// limit+1 per store guarantees the merged top-`limit` is complete.
+// ListByKindPageWithSources es la variante paginada y filtrable por palabra clave de
+// ListByKindWithSources: devuelve una página de más nuevo a más antiguo (id < before, before<=0 =
+// lo más reciente) que abarca esta exploración y sus orígenes directos, además de hasMore y el
+// total filtrado entre todos ellos. Los id de nodo son únicos globalmente, así que combinar la
+// página de cada almacén y reordenar por id DESC da la verdadera página global; obtener limit+1 por
+// almacén garantiza que los primeros `limit` combinados estén completos.
 func (s *ExplorationStore) ListByKindPageWithSources(kind string, before int64, limit int, q string) (nodes []*Node, hasMore bool, total int, err error) {
 	if limit <= 0 {
 		limit = 20
@@ -155,9 +155,9 @@ func (s *ExplorationStore) ListByKindPageWithSources(kind string, before int64, 
 	return merged, hasMore, total, nil
 }
 
-// GetNodeWithSources reads a node only when it belongs to this exploration or
-// one of its direct sources. Inherited nodes are tagged so tool callers can keep
-// them read-only and show their provenance.
+// GetNodeWithSources lee un nodo solo cuando pertenece a esta exploración o a uno de sus orígenes
+// directos. Los nodos heredados se etiquetan para que las herramientas que llaman puedan
+// mantenerlos como solo lectura y mostrar su procedencia.
 func (s *ExplorationStore) GetNodeWithSources(id int64) (*Node, error) {
 	node, err := s.GetNode(id)
 	if err != nil || node != nil {
@@ -182,8 +182,8 @@ func (s *ExplorationStore) GetNodeWithSources(id int64) (*Node, error) {
 	return nil, nil
 }
 
-// FindingIntentsWithSources combines finding lineage for the current
-// exploration and each direct source. Node ids are globally unique.
+// FindingIntentsWithSources combina el linaje de hallazgos de la exploración actual y de cada
+// origen directo. Los id de nodo son únicos globalmente.
 func (s *ExplorationStore) FindingIntentsWithSources() (map[int64]int64, error) {
 	out, err := s.FindingIntents()
 	if err != nil {
@@ -205,8 +205,8 @@ func (s *ExplorationStore) FindingIntentsWithSources() (map[int64]int64, error) 
 	return out, nil
 }
 
-// ActivityTraceWithSources returns a work trace when its intent belongs to the
-// current exploration or a direct source. It never searches indirect sources.
+// ActivityTraceWithSources devuelve una traza de trabajo cuando su intención pertenece a la
+// exploración actual o a un origen directo. Nunca busca en orígenes indirectos.
 func (s *ExplorationStore) ActivityTraceWithSources(nodeID int64, limit int) ([]Activity, error) {
 	acts, err := s.ActivityTrace(nodeID, limit)
 	if err != nil || len(acts) > 0 {
@@ -235,9 +235,9 @@ func (s *ExplorationStore) ActivityTraceWithSources(nodeID int64, limit int) ([]
 	return []Activity{}, nil
 }
 
-// ActivityListWithSources is the source-aware equivalent used by
-// get_worker_output. Node ids are global, so the first owning exploration is
-// unambiguous even when the work has not emitted any activity yet.
+// ActivityListWithSources es el equivalente con soporte de orígenes que usa get_worker_output. Los
+// id de nodo son globales, así que la primera exploración propietaria es inequívoca incluso cuando
+// el trabajo aún no ha emitido ninguna actividad.
 func (s *ExplorationStore) ActivityListWithSources(nodeID, sinceID int64, limit int) ([]Activity, int64, error) {
 	node, err := s.GetNode(nodeID)
 	if err != nil {
@@ -267,10 +267,10 @@ func (s *ExplorationStore) ActivityListWithSources(nodeID, sinceID int64, limit 
 	return []Activity{}, sinceID, nil
 }
 
-// ActivityDetailWithSources keeps the legacy local-task lookup (including local
-// thinking rows), while inherited details are restricted to terminal worker
-// intents. Source planner/main rows have no node id and must never become part of
-// inherited context.
+// ActivityDetailWithSources mantiene la búsqueda anterior en la tarea local (incluidas las filas
+// locales de thinking), mientras que los detalles heredados se restringen a intenciones terminales
+// de worker. Las filas planner/main de origen no tienen id de nodo y nunca deben pasar a formar
+// parte del contexto heredado.
 func (s *ExplorationStore) ActivityDetailWithSources(id int64) (string, error) {
 	detail, err := s.ActivityDetail(id)
 	if err != nil || detail != "" {
@@ -283,9 +283,9 @@ func (s *ExplorationStore) ActivityDetailWithSources(id int64) (string, error) {
 	return acts[0].Detail, nil
 }
 
-// ActivityTraceSearchWithSources performs the scoped worker-trace search used
-// by get_worker_trace. A node id resolves to at most one exploration because
-// exploration node ids are global.
+// ActivityTraceSearchWithSources realiza la búsqueda acotada en trazas de worker que usa
+// get_worker_trace. Un id de nodo corresponde como máximo a una exploración porque los id de nodo
+// de exploración son globales.
 func (s *ExplorationStore) ActivityTraceSearchWithSources(nodeID int64, q string, limit int) ([]Activity, error) {
 	acts, err := s.ActivityTraceSearch(&nodeID, q, limit)
 	if err != nil || len(acts) > 0 {
@@ -314,9 +314,9 @@ func (s *ExplorationStore) ActivityTraceSearchWithSources(nodeID int64, q string
 	return []Activity{}, nil
 }
 
-// ActivityTraceSearchAllWithSources searches local worker traces plus every
-// direct source. The local owner is excluded only from the current exploration;
-// inherited traces are immutable historical context.
+// ActivityTraceSearchAllWithSources busca en las trazas locales de worker y además en cada origen
+// directo. El propietario local se excluye solo de la exploración actual; las trazas heredadas son
+// contexto histórico inmutable.
 func (s *ExplorationStore) ActivityTraceSearchAllWithSources(excludeNodeID int64, q string, limit int) ([]Activity, error) {
 	if limit <= 0 {
 		limit = 100
@@ -343,9 +343,9 @@ func (s *ExplorationStore) ActivityTraceSearchAllWithSources(excludeNodeID int64
 	return out, nil
 }
 
-// ActivityByIDsWithSources loads local step details with the legacy behavior. For
-// direct sources it only returns rows attached to terminal intents, preventing an
-// arbitrary global activity id from exposing source planner/main transcripts.
+// ActivityByIDsWithSources carga los detalles de pasos locales con el comportamiento anterior. Para
+// los orígenes directos solo devuelve filas asociadas a intenciones terminales, lo que evita que un
+// id global de actividad arbitrario exponga transcripciones planner/main del origen.
 func (s *ExplorationStore) ActivityByIDsWithSources(ids []int64) ([]Activity, error) {
 	out, err := s.ActivityByIDs(ids)
 	if err != nil {
@@ -366,9 +366,9 @@ func (s *ExplorationStore) ActivityByIDsWithSources(ids []int64) ([]Activity, er
 	return out, nil
 }
 
-// AssetRefsWithSources returns anchored nodes from this exploration and each
-// direct source. Inherited entries retain their owning task id so API/UI callers
-// can present them as immutable context.
+// AssetRefsWithSources devuelve los nodos anclados de esta exploración y de cada origen directo.
+// Las entradas heredadas conservan el id de su tarea propietaria para que quienes llaman desde la
+// API/UI puedan presentarlas como contexto inmutable.
 func (s *ExplorationStore) AssetRefsWithSources(assetID int64) ([]AssetRef, error) {
 	out, err := s.AssetRefs(assetID)
 	if err != nil {

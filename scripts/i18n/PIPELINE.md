@@ -1,10 +1,10 @@
-# i18n Pipeline
+# Flujo de i18n
 
-Model chain: `gpt-oss-120b-medium` (primary), `gemini-3.8-flash-low` (fallback).
-Every translator tool falls back per call when the primary errors, returns empty, or times out.
+Cadena de modelos: `gpt-oss-120b-medium` (principal), `gemini-3.8-flash-low` (respaldo).
+Cada herramienta de traducción recurre al respaldo en cada llamada cuando el modelo principal da error, devuelve una salida vacía o agota el tiempo límite.
 
-- `extract3.py`: extract atomic CJK runs from web/src -> strings3.jsonl
-- `retry2.py`: batch-translate strings (JSON schema, resumable) -> translations2.json
-- `apply3.py`: apply longest-first whole-run replacement to web/src
-- `translate_md.py`: single markdown file translator (skills etc.)
-- `translate_prompts2.py`: DB agent prompt templates -> prompts_en.json
+- `extract3.py`: extrae secuencias CJK atómicas de web/src -> strings3.jsonl
+- `retry2.py`: traduce cadenas por lotes (JSON schema, reanudable) -> translations2.json
+- `apply3.py`: aplica en web/src el reemplazo de secuencias completas, de la más larga a la más corta
+- `translate_md.py`: traductor de un solo archivo markdown (skills, etc.)
+- `translate_prompts2.py`: plantillas de prompt de agentes de la base de datos -> prompts_en.json

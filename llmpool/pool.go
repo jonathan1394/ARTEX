@@ -14,46 +14,47 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// Member is one LLM profile in the chain, already built into a provider (wrapped
-// with the recorder by the caller, so a failed attempt is still recorded under
-// its own profile name).
+// Member es un perfil LLM de la cadena, ya construido como proveedor (quien llama lo envuelve
+// con el recorder, para que un intento fallido también quede grabado bajo su propio nombre de
+// perfil).
 type Member struct {
 	ID       int64  // llm_profiles.id
-	Name     string // profile name, for logs / UI
+	Name     string // nombre del perfil, para logs / interfaz
 	Model    string
 	Format   string // "anthropic" | "openai"
-	Priority int    // the profile's configured priority (display only)
-	Active   bool   // is_default (display only)
-	// Rank is the ordering key the caller assigned: higher goes first, and members
-	// sharing a Rank take turns leading (load-spreading across duplicate keys).
-	// The caller encodes "active profile heads the chain" as a Rank above every
-	// user-settable priority, so this type needs no policy of its own.
+	Priority int    // la prioridad configurada del perfil (solo para mostrar)
+	Active   bool   // is_default (solo para mostrar)
+	// Rank es la clave de orden que asignó quien llama: el mayor va primero, y los miembros que
+	// comparten un Rank se turnan para encabezar (reparte la carga entre claves duplicadas).
+	// Quien llama codifica «el perfil activo encabeza la cadena» como un Rank superior a
+	// cualquier prioridad que el usuario pueda definir, así que este tipo no necesita una
+	// política propia.
 	Rank int
-	// WindowTokens is the profile's context window in tokens. A member whose
-	// window can't hold the request is skipped rather than made to fail on it.
+	// WindowTokens es la ventana de contexto del perfil, en tokens. Un miembro en cuya ventana no
+	// cabe la petición se omite, en lugar de hacerlo fallar con ella.
 	WindowTokens int
 	Prov         llm.Provider
 }
 
-// RankActive is the Rank the caller gives the chain head (the active profile, or
-// an explicitly bound one) so it always outranks any configured priority.
+// RankActive es el Rank que quien llama da a la cabeza de la cadena (el perfil activo, o uno
+// vinculado explícitamente) para que siempre supere cualquier prioridad configurada.
 const RankActive = int(^uint(0)>>1) - 1
 
-// ErrExhausted is returned when every member of the chain failed.
-var ErrExhausted = errors.New("LLM 轮询：所有配置均不可用")
+// ErrExhausted se devuelve cuando fallaron todos los miembros de la cadena.
+var ErrExhausted = errors.New("Rotación de LLM: ninguna configuración está disponible")
 
-// Pool is an llm.Provider that fails over across an ordered chain of members.
-// It is safe for concurrent use: members are immutable after construction and
-// all mutable state lives in the shared Registry.
+// Pool es un llm.Provider que conmuta por error a lo largo de una cadena ordenada de
+// miembros. Es seguro para uso concurrente: los miembros son inmutables después de la
+// construcción y todo el estado mutable vive en el Registry compartido.
 type Pool struct {
-	members []*Member // in chain order (active first, then priority DESC)
+	members []*Member // en el orden de la cadena (primero el activo, luego priority DESC)
 	health  *Registry
-	rr      atomic.Uint64 // rotates the starting point within an equal-priority group
+	rr      atomic.Uint64 // rota el punto de inicio dentro de un grupo de igual prioridad
 }
 
-// New builds a Pool over members (already in chain order). Returns nil when the
-// chain is empty. A single-member chain is still a valid Pool — it just behaves
-// exactly like the bare provider.
+// New construye un Pool sobre members (ya en el orden de la cadena). Devuelve nil cuando la
+// cadena está vacía. Una cadena de un solo miembro sigue siendo un Pool válido: simplemente se
+// comporta igual que el proveedor sin envolver.
 func New(members []*Member, health *Registry) *Pool {
 	if len(members) == 0 {
 		return nil
@@ -64,21 +65,21 @@ func New(members []*Member, health *Registry) *Pool {
 	return &Pool{members: members, health: health}
 }
 
-// Members returns the chain in order (read-only).
+// Members devuelve la cadena en orden (solo lectura).
 func (p *Pool) Members() []*Member { return p.members }
 
-// Head returns the first member of the chain.
+// Head devuelve el primer miembro de la cadena.
 func (p *Pool) Head() *Member { return p.members[0] }
 
-// Stream implements llm.Provider with failover.
+// Stream implementa llm.Provider con conmutación por error.
 //
-// The one hard rule: a member may only be abandoned BEFORE it has yielded any
-// event. Once text or a tool_use has reached the caller, re-sending the same
-// request to another model would duplicate output and corrupt the conversation
-// history — so a mid-stream failure is surfaced as-is and left to the agent
-// harness's resume logic. Fortunately the failures this exists for (402 no
-// credit, 401 bad key, 429, 5xx) all surface during request establishment,
-// before the body is read, so they always land in the safe window.
+// La única regla estricta: un miembro solo se puede abandonar ANTES de que haya entregado
+// algún evento. Una vez que texto o un tool_use llegó a quien llama, reenviar la misma
+// petición a otro modelo duplicaría la salida y corrompería el historial de la conversación;
+// por eso, un fallo a mitad del stream se muestra tal cual y se deja a la lógica de
+// reanudación del harness del agente. Por suerte, los fallos para los que existe esto (402
+// sin crédito, 401 clave inválida, 429, 5xx) aparecen todos al establecer la petición, antes
+// de leer el cuerpo, así que siempre caen en la ventana segura.
 func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
 	order := p.order(req)
 	return func(yield func(llm.StreamEvent, error) bool) {
@@ -89,44 +90,44 @@ func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[
 			for ev, err := range m.Prov.Stream(ctx, req) {
 				if err != nil && !emitted && shouldFailover(ctx, err) {
 					failed = err
-					break // safe window: nothing reached the caller yet
+					break // ventana segura: todavía no llegó nada a quien llama
 				}
 				emitted = true
 				if !yield(ev, err) {
-					return // caller stopped consuming (cancel / early exit)
+					return // quien llama dejó de consumir (cancelación / salida anticipada)
 				}
 				if err != nil {
-					return // terminal error already handed to the caller
+					return // el error terminal ya se entregó a quien llama
 				}
 			}
 			if failed == nil {
-				p.health.Pass(m.ID) // completed (or failed in a non-failover way)
+				p.health.Pass(m.ID) // completado (o falló de una forma que no admite conmutación)
 				return
 			}
 			lastErr = failed
 			hard := isHardFailure(failed)
 			if p.health.Trip(m.ID, trimErr(failed), hard) {
-				log.Printf("[llmpool] 配置 %q(%s) 已熔断：%s", m.Name, m.Model, trimErr(failed))
+				log.Printf("[llmpool] configuración %q(%s) con corte de circuito: %s", m.Name, m.Model, trimErr(failed))
 			}
 			if i+1 < len(order) {
 				n := order[i+1]
-				log.Printf("[llmpool] LLM 故障转移：%q(%s) → %q(%s)，原因：%s",
+				log.Printf("[llmpool] cambio de LLM por fallo: %q(%s) → %q(%s), motivo: %s",
 					m.Name, m.Model, n.Name, n.Model, trimErr(failed))
 			}
 		}
 		if lastErr == nil {
 			lastErr = ErrExhausted
 		}
-		log.Printf("[llmpool] 轮询链已耗尽(%d 个配置全部失败)，最后错误：%s", len(order), trimErr(lastErr))
-		yield(llm.StreamEvent{}, fmt.Errorf("%w：%v", ErrExhausted, lastErr))
+		log.Printf("[llmpool] se agotó la cadena de rotación (fallaron las %d configuraciones), último error: %s", len(order), trimErr(lastErr))
+		yield(llm.StreamEvent{}, fmt.Errorf("%w: %v", ErrExhausted, lastErr))
 	}
 }
 
-// Complete implements llm.Provider with failover for non-streaming calls. A
-// non-streaming request is atomic — it never delivers partial output — so every
-// failover-eligible failure lands in the safe window and the next member can be
-// tried without risk of duplicated output. Mirrors Stream's health-tripping and
-// chain-exhaustion behavior.
+// Complete implementa llm.Provider con conmutación por error para llamadas sin streaming. Una
+// petición sin streaming es atómica (nunca entrega salida parcial), así que todo fallo que
+// admite conmutación cae en la ventana segura y se puede probar el siguiente miembro sin
+// riesgo de duplicar la salida. Replica el comportamiento de Stream en los disparos de salud
+// y el agotamiento de la cadena.
 func (p *Pool) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
 	order := p.order(req)
 	var lastErr error
@@ -137,34 +138,35 @@ func (p *Pool) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Mes
 			return msg, sr, usage, nil
 		}
 		if !shouldFailover(ctx, err) {
-			// Non-failover error (e.g. ctx cancel, deterministic 4xx): surface as-is
-			// without tripping health, matching Stream's non-failover path.
+			// Error que no admite conmutación (p. ej. cancelación de ctx, 4xx determinista): mostrarlo tal
+			// cual sin disparar la salud, igual que la vía sin conmutación de Stream.
 			p.health.Pass(m.ID)
 			return llm.Message{}, "", llm.Usage{}, err
 		}
 		lastErr = err
 		hard := isHardFailure(err)
 		if p.health.Trip(m.ID, trimErr(err), hard) {
-			log.Printf("[llmpool] 配置 %q(%s) 已熔断：%s", m.Name, m.Model, trimErr(err))
+			log.Printf("[llmpool] configuración %q(%s) con corte de circuito: %s", m.Name, m.Model, trimErr(err))
 		}
 		if i+1 < len(order) {
 			n := order[i+1]
-			log.Printf("[llmpool] LLM 故障转移：%q(%s) → %q(%s)，原因：%s",
+			log.Printf("[llmpool] cambio de LLM por fallo: %q(%s) → %q(%s), motivo: %s",
 				m.Name, m.Model, n.Name, n.Model, trimErr(err))
 		}
 	}
 	if lastErr == nil {
 		lastErr = ErrExhausted
 	}
-	log.Printf("[llmpool] 轮询链已耗尽(%d 个配置全部失败)，最后错误：%s", len(order), trimErr(lastErr))
-	return llm.Message{}, "", llm.Usage{}, fmt.Errorf("%w：%v", ErrExhausted, lastErr)
+	log.Printf("[llmpool] se agotó la cadena de rotación (fallaron las %d configuraciones), último error: %s", len(order), trimErr(lastErr))
+	return llm.Message{}, "", llm.Usage{}, fmt.Errorf("%w: %v", ErrExhausted, lastErr)
 }
 
-// order picks the members to try, in order: skip those in a cooling-off window
-// and those whose context window can't hold this request, then rotate within each
-// equal-priority group so same-priority profiles share the load. Never returns an
-// empty slice — if everything is filtered out, the head of the chain is tried
-// anyway, since stalling the engine is worse than one more failed request.
+// order elige los miembros que se van a probar, en orden: omite los que están en una ventana
+// de enfriamiento y aquellos en cuya ventana de contexto no cabe esta petición, y luego rota
+// dentro de cada grupo de igual prioridad para que los perfiles con la misma prioridad
+// compartan la carga. Nunca devuelve un slice vacío: si todo queda filtrado, se prueba de
+// todos modos la cabeza de la cadena, porque detener el motor es peor que una petición
+// fallida más.
 func (p *Pool) order(req llm.CompletionRequest) []*Member {
 	est := estimateTokens(req)
 	var open []*Member
@@ -173,19 +175,19 @@ func (p *Pool) order(req llm.CompletionRequest) []*Member {
 			continue
 		}
 		if m.WindowTokens > 0 && est > m.WindowTokens {
-			continue // would 400 on length — not a useful failover target
+			continue // daría 400 por longitud: no sirve como destino de conmutación
 		}
 		open = append(open, m)
 	}
 	if len(open) == 0 {
-		return p.members[:1] // last resort: probe the head rather than stall
+		return p.members[:1] // último recurso: sondear la cabeza en lugar de detenerse
 	}
 	return rotateGroups(open, p.rr.Add(1)-1)
 }
 
-// rotateGroups rotates each run of equal-ranked members by n, so profiles sharing
-// a priority take turns going first (free load-spreading across duplicate keys).
-// The chain head has its own Rank and always stays at the front.
+// rotateGroups rota n posiciones cada tramo de miembros con igual Rank, para que los perfiles
+// que comparten prioridad se turnen para ir primero (reparto de carga gratuito entre claves
+// duplicadas). La cabeza de la cadena tiene su propio Rank y siempre queda al frente.
 func rotateGroups(in []*Member, n uint64) []*Member {
 	out := make([]*Member, 0, len(in))
 	for i := 0; i < len(in); {
@@ -207,12 +209,12 @@ func rotateGroups(in []*Member, n uint64) []*Member {
 	return out
 }
 
-// statusRe pulls the HTTP status out of the SDK's error text, which is formatted
-// as "<prefix>: status <code>: <body>" (norma/llm/retry.go). The SDK exposes no
-// typed error, so the string is what we have.
+// statusRe extrae el estado HTTP del texto de error del SDK, que tiene el formato
+// "<prefix>: status <code>: <body>" (norma/llm/retry.go). El SDK no expone un error con
+// tipo, así que la cadena es lo que tenemos.
 var statusRe = regexp.MustCompile(`status (\d{3})`)
 
-// statusOf returns the HTTP status carried by err, or 0 if it isn't one.
+// statusOf devuelve el estado HTTP que lleva err, o 0 si no es uno de ellos.
 func statusOf(err error) int {
 	m := statusRe.FindStringSubmatch(err.Error())
 	if m == nil {
@@ -222,12 +224,13 @@ func statusOf(err error) int {
 	return code
 }
 
-// shouldFailover reports whether err justifies trying the next profile.
+// shouldFailover indica si err justifica probar el siguiente perfil.
 //
-// Never fails over on context cancellation — that's the user stopping a task or a
-// task-level timeout, and burning a backup key on it would both waste credit and
-// pollute the run's termination diagnosis. Never on 400 either: a malformed or
-// over-long request fails identically everywhere.
+// Nunca conmuta por la cancelación del contexto: eso es el usuario deteniendo una tarea o un
+// tiempo límite a nivel de tarea, y gastar en ello una clave de respaldo desperdiciaría
+// crédito y además contaminaría el diagnóstico de terminación de la ejecución. Tampoco
+// conmuta nunca con 400: una petición mal formada o demasiado larga falla igual en todos
+// lados.
 func shouldFailover(ctx context.Context, err error) bool {
 	if err == nil {
 		return false
@@ -237,9 +240,9 @@ func shouldFailover(ctx context.Context, err error) bool {
 	}
 	switch code := statusOf(err); {
 	case code == 0:
-		return true // no status → transport-level failure (reset / DNS / timeout)
+		return true // sin estado → fallo a nivel de transporte (reset / DNS / tiempo límite)
 	case code == 400:
-		return false // bad or over-long request: identical everywhere
+		return false // petición incorrecta o demasiado larga: igual en todos lados
 	case code == 401, code == 402, code == 403, code == 404, code == 408, code == 429:
 		return true
 	case code >= 500:
@@ -248,9 +251,9 @@ func shouldFailover(ctx context.Context, err error) bool {
 	return false
 }
 
-// isHardFailure reports whether the failure is deterministic (the profile will
-// keep failing until a human fixes it) rather than transient. Hard failures open
-// the breaker on the first occurrence.
+// isHardFailure indica si el fallo es determinista (el perfil seguirá fallando hasta que una
+// persona lo arregle) y no transitorio. Los fallos deterministas abren el cortacircuitos en
+// la primera aparición.
 func isHardFailure(err error) bool {
 	switch statusOf(err) {
 	case 401, 402, 403, 404:
@@ -259,7 +262,8 @@ func isHardFailure(err error) bool {
 	return false
 }
 
-// trimErr shortens an error for logs/UI — provider bodies can be long.
+// trimErr acorta un error para los logs y la interfaz: los cuerpos de los proveedores pueden
+// ser largos.
 func trimErr(err error) string {
 	s := strings.TrimSpace(strings.ReplaceAll(err.Error(), "\n", " "))
 	if len(s) > 300 {
@@ -268,9 +272,9 @@ func trimErr(err error) string {
 	return s
 }
 
-// estimateTokens roughly sizes a request so members whose context window clearly
-// can't hold it are skipped. Deliberately crude (~3.5 chars/token) and biased to
-// over-estimate slightly; it only needs to tell "fits" from "nowhere near".
+// estimateTokens estima a grandes rasgos el tamaño de una petición para omitir los miembros en
+// cuya ventana de contexto claramente no cabe. Es burda a propósito (~3.5 caracteres/token) y
+// tiende a sobrestimar un poco; solo necesita distinguir «cabe» de «ni de cerca».
 func estimateTokens(req llm.CompletionRequest) int {
 	n := 0
 	for _, s := range req.System {
@@ -280,8 +284,9 @@ func estimateTokens(req llm.CompletionRequest) int {
 		n += blocksLen(m.Content)
 	}
 	for _, t := range req.Tools {
-		// InputSchema is a decoded map, so its serialized size isn't available
-		// cheaply — charge a flat ~120 chars per top-level property instead.
+		// InputSchema es un map decodificado, así que su tamaño serializado no se obtiene de forma
+		// barata: en su lugar se cobra un valor fijo de ~120 caracteres por propiedad de primer
+		// nivel.
 		n += len(t.Name) + len(t.Description) + len(t.InputSchema)*120
 	}
 	return n * 2 / 7 // ≈ len/3.5

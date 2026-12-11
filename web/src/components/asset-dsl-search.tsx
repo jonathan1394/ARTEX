@@ -7,174 +7,174 @@ import { SearchIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-// ── DSL autocomplete ──────────────────────────────────────────────────────────
-// Shared by the global asset view (/function/assets) and the per-task 测试资产
-// search, so both search boxes behave and look identical.
+// ── Autocompletado del DSL ────────────────────────────────────────────────────
+// Compartido por la vista global de activos (/function/assets) y la búsqueda de «Activos de
+// prueba» de cada tarea, para que ambos buscadores se vean y se comporten igual.
 
 const DSL_FIELDS: { name: string; desc: string; ops: { op: string; desc: string }[] }[] = [
   {
     name: "domain",
-    desc: "Domain (Root/Subdomain/Service Domain)",
+    desc: "Dominio (raíz/subdominio/dominio del servicio)",
     ops: [
-      { op: "=", desc: "Fuzzy match" },
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "=", desc: "Coincidencia aproximada" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "ip",
-    desc: "IPv4/IPv6 Address",
+    desc: "Dirección IPv4/IPv6",
     ops: [
-      { op: "=", desc: "Fuzzy match" },
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "=", desc: "Coincidencia aproximada" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "url",
-    desc: "Full URL (Service/Endpoint)",
+    desc: "URL completa (servicio/endpoint)",
     ops: [
-      { op: "=", desc: "Fuzzy match" },
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "=", desc: "Coincidencia aproximada" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "root_domain",
-    desc: "Root domain",
+    desc: "Dominio raíz",
     ops: [
-      { op: "=", desc: "Fuzzy match" },
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "=", desc: "Coincidencia aproximada" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "page_title",
-    desc: "Page Title (HTTP Service)",
+    desc: "Título de la página (servicio HTTP)",
     ops: [
-      { op: "=", desc: "Fuzzy match" },
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "=", desc: "Coincidencia aproximada" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "icp",
-    desc: "ICP ICP Registration Number",
+    desc: "Número de registro ICP",
     ops: [
-      { op: "=", desc: "Fuzzy match" },
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "=", desc: "Coincidencia aproximada" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "service_name",
-    desc: "Service Name (Non-HTTP Service)",
+    desc: "Nombre del servicio (no HTTP)",
     ops: [
-      { op: "=", desc: "Fuzzy match" },
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "=", desc: "Coincidencia aproximada" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "app_name",
-    desc: "Application Name",
+    desc: "Nombre de la aplicación",
     ops: [
-      { op: "=", desc: "Fuzzy match" },
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "=", desc: "Coincidencia aproximada" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "bundle_id",
-    desc: "Application Bundle ID",
+    desc: "Bundle ID de la aplicación",
     ops: [
-      { op: "=", desc: "Fuzzy match" },
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "=", desc: "Coincidencia aproximada" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "category",
-    desc: "Application Category",
+    desc: "Categoría de la aplicación",
     ops: [
-      { op: "=", desc: "Fuzzy match" },
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "=", desc: "Coincidencia aproximada" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "app_icp",
-    desc: "Application ICP Registration",
+    desc: "Registro ICP de la aplicación",
     ops: [
-      { op: "=", desc: "Fuzzy match" },
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "=", desc: "Coincidencia aproximada" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "method",
-    desc: "HTTP Method GET/POST/PUT/…",
+    desc: "Método HTTP GET/POST/PUT/…",
     ops: [
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "service_type",
-    desc: "Service Type: http | other",
+    desc: "Tipo de servicio: http | other",
     ops: [
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "record_type",
-    desc: "DNS Record type A/CNAME/MX/…",
+    desc: "Tipo de registro DNS A/CNAME/MX/…",
     ops: [
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "technology",
-    desc: "Technical Fingerprint (Array Field)",
+    desc: "Huella tecnológica (lista)",
     ops: [
-      { op: "=", desc: "Fuzzy match" },
-      { op: "==", desc: "Exact Match" },
-      { op: "!=", desc: "Exclude" },
+      { op: "=", desc: "Coincidencia aproximada" },
+      { op: "==", desc: "Coincidencia exacta" },
+      { op: "!=", desc: "Excluir" },
     ],
   },
   {
     name: "port",
-    desc: "Port Number (Integer)",
+    desc: "Puerto (entero)",
     ops: [
-      { op: "==", desc: "Equals" },
-      { op: "!=", desc: "Not Equals" },
-      { op: ">", desc: "Greater Than" },
-      { op: ">=", desc: "Greater Than or Equal" },
-      { op: "<", desc: "Less Than" },
-      { op: "<=", desc: "Less Than or Equal" },
+      { op: "==", desc: "Igual a" },
+      { op: "!=", desc: "Distinto de" },
+      { op: ">", desc: "Mayor que" },
+      { op: ">=", desc: "Mayor o igual que" },
+      { op: "<", desc: "Menor que" },
+      { op: "<=", desc: "Menor o igual que" },
     ],
   },
   {
     name: "status_code",
-    desc: "HTTP Status Code (Integer)",
+    desc: "Código de estado HTTP (entero)",
     ops: [
-      { op: "==", desc: "Equals" },
-      { op: "!=", desc: "Not Equals" },
-      { op: ">", desc: "Greater Than" },
-      { op: ">=", desc: "Greater Than or Equal" },
-      { op: "<", desc: "Less Than" },
-      { op: "<=", desc: "Less Than or Equal" },
+      { op: "==", desc: "Igual a" },
+      { op: "!=", desc: "Distinto de" },
+      { op: ">", desc: "Mayor que" },
+      { op: ">=", desc: "Mayor o igual que" },
+      { op: "<", desc: "Menor que" },
+      { op: "<=", desc: "Menor o igual que" },
     ],
   },
-  { name: "company_id", desc: "Company ID (Integer)", ops: [{ op: "==", desc: "Equals" }] },
-  { name: "task_id", desc: "Source Task ID (Integer)", ops: [{ op: "==", desc: "Equals" }] },
+  { name: "company_id", desc: "ID de empresa (entero)", ops: [{ op: "==", desc: "Igual a" }] },
+  { name: "task_id", desc: "ID de la tarea de origen (entero)", ops: [{ op: "==", desc: "Igual a" }] },
 ];
 
 const LOGIC_OPS = [
-  { label: "AND", desc: "AND (both conditions met)" },
-  { label: "OR", desc: "OR (either condition met)" },
+  { label: "AND", desc: "AND (se cumplen ambas)" },
+  { label: "OR", desc: "OR (se cumple alguna)" },
 ];
 
 interface DslSuggestion {
@@ -188,15 +188,15 @@ interface DslSuggestion {
 
 function getDslSuggestions(text: string, cursor: number): DslSuggestion[] {
   const before = text.slice(0, cursor);
-  // Current token: non-whitespace, non-paren run ending at cursor
+  // Token actual: secuencia sin espacios ni paréntesis que termina en el cursor
   const tokenMatch = before.match(/([^\s()]*$)/);
   const currentToken = tokenMatch?.[1] ?? "";
   const tokenStart = cursor - currentToken.length;
 
-  // Token already contains field+operator → typing a value, no suggestions
+  // El token ya contiene campo+operador → se está escribiendo un valor, sin sugerencias
   if (/^[a-z_]+(==|!=|>=|<=|=|>|<)/.test(currentToken)) return [];
 
-  // Complete known field name → suggest operators for that field
+  // Nombre de campo conocido y completo → sugerir operadores para ese campo
   const exactField = DSL_FIELDS.find((f) => f.name === currentToken.toLowerCase());
   if (exactField) {
     return exactField.ops.map(({ op, desc }) => ({
@@ -209,11 +209,11 @@ function getDslSuggestions(text: string, cursor: number): DslSuggestion[] {
     }));
   }
 
-  // Everything before the current token (trimmed)
+  // Todo lo anterior al token actual (sin espacios al borde)
   const beforeToken = before.slice(0, tokenStart).trimEnd();
   const afterExpression = beforeToken.length > 0 && !/\b(AND|OR)\s*$/i.test(beforeToken) && !beforeToken.endsWith("(");
 
-  // Current token is a prefix of AND/OR and follows a complete expression
+  // El token actual es prefijo de AND/OR y sigue a una expresión completa
   if (/^(a|an|and|o|or)$/i.test(currentToken) && afterExpression) {
     return LOGIC_OPS.filter((l) => l.label.startsWith(currentToken.toUpperCase())).map(({ label, desc }) => ({
       kind: "logic",
@@ -225,7 +225,7 @@ function getDslSuggestions(text: string, cursor: number): DslSuggestion[] {
     }));
   }
 
-  // No current token, after a complete expression → suggest AND/OR
+  // Sin token actual, tras una expresión completa → sugerir AND/OR
   if (!currentToken && afterExpression) {
     return LOGIC_OPS.map(({ label, desc }) => ({
       kind: "logic",
@@ -237,7 +237,7 @@ function getDslSuggestions(text: string, cursor: number): DslSuggestion[] {
     }));
   }
 
-  // Default: suggest fields filtered by prefix
+  // Por defecto: sugerir campos filtrados por prefijo
   const prefix = currentToken.toLowerCase();
   return DSL_FIELDS.filter((f) => f.name.startsWith(prefix)).map((f) => ({
     kind: "field",
@@ -260,9 +260,9 @@ const KIND_STYLE: Record<string, string> = {
   logic: "text-emerald-500 dark:text-emerald-400",
 };
 
-// AssetDslSearch is the shared DSL search box: a monospace input with a
-// field/operator/logic autocomplete popover and a status line ("找到 N 条" /
-// error / loading). Used by both the global asset view and the per-task view.
+// AssetDslSearch es el buscador DSL compartido: un input monoespaciado con un popover de
+// autocompletado de campo/operador/lógica y una línea de estado (cantidad de resultados /
+// error / cargando). Lo usan tanto la vista global de activos como la vista por tarea.
 export function AssetDslSearch({
   query,
   onChange,
@@ -297,7 +297,7 @@ export function AssetDslSearch({
   const apply = React.useCallback(
     (s: DslSuggestion) => {
       const cursor = inputRef.current?.selectionStart ?? query.length;
-      // use cursor for logic-kind (insert at cursor), replaceStart/End for others
+      // usa el cursor para el tipo logic (inserta en el cursor) y replaceStart/End para los demás
       const adjusted: DslSuggestion =
         s.kind === "logic" && !query.slice(s.replaceStart, s.replaceEnd)
           ? { ...s, replaceStart: cursor, replaceEnd: cursor }
@@ -341,7 +341,7 @@ export function AssetDslSearch({
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           ref={inputRef}
-          placeholder="DSL Search: domain=example AND status_code>=400"
+          placeholder="Búsqueda DSL: domain=example AND status_code>=400"
           value={query}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
@@ -375,7 +375,13 @@ export function AssetDslSearch({
       </div>
       {query.trim() && !open && (
         <p className="pl-1 text-[11px] text-muted-foreground">
-          {loading ? "Searching…" : error ? <span className="text-destructive">{error}</span> : `Found ${count ?? 0} items`}
+          {loading ? (
+            "Buscando…"
+          ) : error ? (
+            <span className="text-destructive">{error}</span>
+          ) : (
+            `${count ?? 0} encontrados`
+          )}
         </p>
       )}
     </div>

@@ -1,17 +1,17 @@
 package agent
 
-// cold-digest §2/§3: pure graph algorithms for cold-node compression.
+// cold-digest §2/§3: algoritmos de grafos puros para comprimir nodos fríos.
 //
-// This file is deliberately free of any DB or LLM dependency so the hot/cold
-// judgment, connectivity grouping (§3) and the same-parent singleton rescue
-// (§3.1) can be unit-tested in isolation. Callers translate db.Node/db.Edge into
-// the light cgNode/cgEdge structs and feed the per-node bookkeeping (cold_since
-// stamps, content versions) alongside.
+// Este archivo no depende, a propósito, de ninguna BD ni LLM, para que la decisión caliente/frío, la
+// agrupación por conectividad (§3) y el rescate de nodos sueltos con el mismo padre (§3.1) se puedan
+// probar de forma unitaria y aislada. Quien lo llama convierte db.Node/db.Edge en las estructuras
+// ligeras cgNode/cgEdge y aporta además los datos de control por nodo (marcas cold_since, versiones
+// de contenido).
 //
-// Edge direction convention (matches db + agent/tools.go graphOverviewData):
-// every edge From→To means From is the parent/upstream and To the child/
-// downstream, for ALL relations (yields: intent→fact, derived_from/spawns:
-// parent→child). "Downstream" therefore follows From→To.
+// Convención de dirección de las aristas (coincide con db + graphOverviewData de agent/tools.go):
+// toda arista From→To significa que From es el padre/aguas arriba y To el hijo/aguas abajo, para
+// TODAS las relaciones (yields: intent→fact, derived_from/spawns: parent→child). Por tanto, «aguas
+// abajo» sigue From→To.
 
 import (
 	"crypto/sha256"
@@ -22,35 +22,35 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// cgNode is the minimal node view the cold-graph algorithms need.
+// cgNode es la vista mínima de un nodo que necesitan los algoritmos del grafo frío.
 type cgNode struct {
 	ID    int64
 	Kind  string
 	State string
 }
 
-// cgEdge is one exploration edge (From = parent/upstream, To = child/downstream).
+// cgEdge es una arista de exploración (From = padre/aguas arriba, To = hijo/aguas abajo).
 type cgEdge struct {
 	From int64
 	Rel  string
 	To   int64
 }
 
-// coldParams are the tunable thresholds (cold-digest §7).
+// coldParams son los umbrales ajustables (cold-digest §7).
 type coldParams struct {
-	R int // debounce: a node must be continuously inactive ≥R planner rounds (§7 R=6)
-	K int // min block size to fold; K=2 skips only degenerate singletons (§7 K=2)
+	R int // antirrebote: un nodo debe estar inactivo de forma continua ≥R rondas del planner (§7 R=6)
+	K int // tamaño mínimo de bloque para plegar; K=2 omite solo los nodos sueltos degenerados (§7 K=2)
 }
 
 func defaultColdParams() coldParams { return coldParams{R: 6, K: 2} }
 
-// coldGraph is an in-memory adjacency view over real exploration edges. The
-// derived view layer (kind=digest nodes, rel=covers edges) is filtered out at
-// construction so it can never distort causal reachability or grouping (§2/§3).
+// coldGraph es una vista de adyacencia en memoria sobre las aristas de exploración reales. La capa de
+// vista derivada (nodos kind=digest, aristas rel=covers) se filtra al construirlo para que nunca
+// pueda distorsionar la alcanzabilidad causal ni la agrupación (§2/§3).
 type coldGraph struct {
 	nodes    map[int64]cgNode
-	children map[int64][]int64 // From → [To]   (downstream)
-	parents  map[int64][]int64 // To   → [From] (upstream)
+	children map[int64][]int64 // From → [To]   (aguas abajo)
+	parents  map[int64][]int64 // To   → [From] (aguas arriba)
 }
 
 func newColdGraph(nodes []cgNode, edges []cgEdge) *coldGraph {
@@ -63,7 +63,7 @@ func newColdGraph(nodes []cgNode, edges []cgEdge) *coldGraph {
 		g.nodes[n.ID] = n
 	}
 	for _, e := range edges {
-		if e.Rel == db.RelCovers { // derived view layer, not exploration causality (§2/§3)
+		if e.Rel == db.RelCovers { // capa de vista derivada, no causalidad de exploración (§2/§3)
 			continue
 		}
 		if _, ok := g.nodes[e.From]; !ok {
@@ -78,9 +78,9 @@ func newColdGraph(nodes []cgNode, edges []cgEdge) *coldGraph {
 	return g
 }
 
-// isLiveIntent reports whether a node is a not-yet-settled intent — the frontier
-// that keeps its ancestors hot. paused counts as live (it may still resume);
-// settled = done/blocked/exhausted/stopped.
+// isLiveIntent indica si un nodo es una intención aún no resuelta: la frontera que mantiene calientes
+// a sus ancestros. paused cuenta como viva (todavía puede reanudarse); resuelta =
+// done/blocked/exhausted/stopped.
 func isLiveIntent(n cgNode) bool {
 	if n.Kind != db.KindIntent {
 		return false
@@ -92,16 +92,16 @@ func isLiveIntent(n cgNode) bool {
 	return false
 }
 
-// foldableKind reports whether a node kind is eligible for folding at all (§2:
-// only fact and settled intent; finding/goal/hint/begin/digest never fold).
+// foldableKind indica si un tipo de nodo puede plegarse (§2: solo fact y las intent resueltas;
+// finding/goal/hint/begin/digest nunca se pliegan).
 func foldableKind(k string) bool { return k == db.KindIntent || k == db.KindFact }
 
-// hotSet computes the hot nodes (§2 rule 1+2): a node is hot iff it can reach a
-// live intent by going downstream (it is an ancestor of a live intent), OR it is
-// a live intent, OR it is a direct child of a live intent (rule 1: an open/
-// running intent's freshly produced facts stay hot). Everything else is cold-
-// eligible. "Any live branch keeps the whole chain hot" falls out of ancestor
-// marking. Iterative (no recursion) to tolerate deep chains and cycles.
+// hotSet calcula los nodos calientes (§2 reglas 1+2): un nodo es caliente si y solo si puede llegar a
+// una intención viva yendo aguas abajo (es ancestro de una intención viva), O es una intención viva,
+// O es hijo directo de una intención viva (regla 1: los hechos recién producidos por una intención
+// open/running siguen calientes). Todo lo demás es candidato a frío. «Cualquier rama viva mantiene
+// caliente toda la cadena» se deduce de marcar los ancestros. Es iterativo (sin recursión) para
+// tolerar cadenas profundas y ciclos.
 func (g *coldGraph) hotSet() map[int64]bool {
 	hot := map[int64]bool{}
 	var stack []int64
@@ -110,7 +110,7 @@ func (g *coldGraph) hotSet() map[int64]bool {
 			stack = append(stack, n.ID)
 		}
 	}
-	// Walk upstream from every live intent, marking all ancestors hot.
+	// Recorre aguas arriba desde cada intención viva y marca como calientes a todos los ancestros.
 	for len(stack) > 0 {
 		id := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -120,7 +120,7 @@ func (g *coldGraph) hotSet() map[int64]bool {
 		hot[id] = true
 		stack = append(stack, g.parents[id]...)
 	}
-	// A live intent's direct children (its fresh facts) stay hot (rule 1).
+	// Los hijos directos de una intención viva (sus hechos recientes) siguen calientes (regla 1).
 	for _, n := range g.nodes {
 		if isLiveIntent(n) {
 			for _, c := range g.children[n.ID] {
@@ -131,8 +131,8 @@ func (g *coldGraph) hotSet() map[int64]bool {
 	return hot
 }
 
-// structuralCold is the set of foldable nodes that are currently not hot — i.e.
-// settled + blood-inactive (§2 rules 1+2), before the ≥R debounce is applied.
+// structuralCold es el conjunto de nodos plegables que no están calientes en este momento, es decir,
+// resueltos + sin linaje activo (§2 reglas 1+2), antes de aplicar el antirrebote de ≥R.
 func (g *coldGraph) structuralCold(hot map[int64]bool) map[int64]bool {
 	cold := map[int64]bool{}
 	for id, n := range g.nodes {
@@ -143,21 +143,19 @@ func (g *coldGraph) structuralCold(hot map[int64]bool) map[int64]bool {
 	return cold
 }
 
-// stampOp is one cold_since_round bookkeeping change (§2.3): Set=true stamps the
-// round a node went cold; Set=false clears the stamp (the node revived / turned
-// hot again).
+// stampOp es un cambio de control de cold_since_round (§2.3): Set=true marca la ronda en que un nodo
+// se enfrió; Set=false borra la marca (el nodo revivió o volvió a estar caliente).
 type stampOp struct {
 	ID    int64
 	Set   bool
 	Round int64
 }
 
-// computeStampOps derives the cold_since_round updates for this round. It stamps
-// a node the round it FIRST goes cold (empty→round_no) and clears the stamp when
-// it is no longer cold. It never re-stamps an already-stamped cold node — that is
-// what preserves "how long it has been cold" (§2.3: measure the round it turned
-// cold, not the round it last turned hot). coldSince maps node id → stamp (nil =
-// unstamped / hot).
+// computeStampOps obtiene las actualizaciones de cold_since_round para esta ronda. Marca un nodo en la
+// ronda en que se enfría por PRIMERA vez (vacío→round_no) y borra la marca cuando deja de estar frío.
+// Nunca vuelve a marcar un nodo frío ya marcado: eso es lo que conserva «cuánto tiempo lleva frío»
+// (§2.3: se mide la ronda en que se enfrió, no la última ronda en que se calentó). coldSince asocia
+// id de nodo → marca (nil = sin marca / caliente).
 func computeStampOps(structCold map[int64]bool, coldSince map[int64]*int64, roundNo int64) []stampOp {
 	var ops []stampOp
 	seen := map[int64]bool{}
@@ -167,7 +165,7 @@ func computeStampOps(structCold map[int64]bool, coldSince map[int64]*int64, roun
 			ops = append(ops, stampOp{ID: id, Set: true, Round: roundNo})
 		}
 	}
-	// Clear stamps on nodes that are stamped but no longer cold (revived/hot).
+	// Borra las marcas de los nodos marcados que ya no están fríos (revividos/calientes).
 	for id, cs := range coldSince {
 		if cs != nil && !seen[id] {
 			ops = append(ops, stampOp{ID: id, Set: false})
@@ -177,9 +175,9 @@ func computeStampOps(structCold map[int64]bool, coldSince map[int64]*int64, roun
 	return ops
 }
 
-// eligibleCold narrows structuralCold to nodes that have been continuously cold
-// for ≥R rounds (§2.3 / §3②). A node with no stamp, or one that has not yet
-// aged R rounds, is held in the hot region a while longer (bias to conservative).
+// eligibleCold reduce structuralCold a los nodos que llevan fríos de forma continua ≥R rondas
+// (§2.3 / §3②). Un nodo sin marca, o que aún no ha cumplido R rondas, se mantiene un poco más en la
+// región caliente (preferencia por lo conservador).
 func (g *coldGraph) eligibleCold(structCold map[int64]bool, coldSince map[int64]*int64, roundNo int64, p coldParams) map[int64]bool {
 	out := map[int64]bool{}
 	for id := range structCold {
@@ -190,26 +188,25 @@ func (g *coldGraph) eligibleCold(structCold map[int64]bool, coldSince map[int64]
 	return out
 }
 
-// block is a group of cold nodes to fold into one digest, plus the external
-// parent nodes that anchor them (§3.1 "父作锚不作成员"): anchors are fed to the
-// compressor as context but never become members / never get a covers edge.
+// block es un grupo de nodos fríos que se pliegan en un digest, más los nodos padre externos que los
+// anclan (§3.1 «los padres son anclas, no miembros»): las anclas se entregan al compresor como
+// contexto, pero nunca se vuelven miembros ni reciben una arista covers.
 type block struct {
-	Members []int64 // sorted; the nodes this digest covers
-	Anchors []int64 // sorted; external (non-member) parents, context only
+	Members []int64 // ordenados; los nodos que cubre este digest
+	Anchors []int64 // ordenados; padres externos (no miembros), solo contexto
 }
 
-// group partitions `set` into foldable blocks (§3 + §3.1). Two passes of
-// union-find:
+// group divide `set` en bloques plegables (§3 + §3.1). Dos pasadas de union-find:
 //
-//	rule ①  connect cold nodes joined by a real exploration edge (§3);
-//	rule ②  connect the LEFTOVER singletons that share a common direct parent
-//	        (§3.1 — rescues the "hot hub + flat dead leaves" fan-out), without
-//	        disturbing any already-formed ≥2 block.
+//	regla ①  conecta los nodos fríos unidos por una arista de exploración real (§3);
+//	regla ②  conecta los nodos sueltos RESTANTES que comparten un padre directo común
+//	         (§3.1: rescata el abanico «hub caliente + hojas muertas planas»), sin
+//	         alterar ningún bloque de ≥2 ya formado.
 //
-// Only components of size ≥K survive (§3① skips degenerate singletons).
+// Solo sobreviven los componentes de tamaño ≥K (§3① omite los nodos sueltos degenerados).
 func (g *coldGraph) group(set map[int64]bool, p coldParams) []block {
 	uf := newUnionFind(set)
-	// rule ①: real cold↔cold edges.
+	// regla ①: aristas reales frío↔frío.
 	for from := range set {
 		for _, to := range g.children[from] {
 			if set[to] {
@@ -217,16 +214,16 @@ func (g *coldGraph) group(set map[int64]bool, p coldParams) []block {
 			}
 		}
 	}
-	// rule ②: leftover singletons sharing a common parent.
+	// regla ②: nodos sueltos restantes que comparten un padre común.
 	comps := uf.components()
 	byParent := map[int64][]int64{}
 	for _, ids := range comps {
 		if len(ids) != 1 {
-			continue // only rescue singletons; never re-shuffle ≥2 blocks
+			continue // rescata solo nodos sueltos; nunca reorganiza bloques de ≥2
 		}
 		s := ids[0]
 		for _, par := range g.parents[s] {
-			if g.nodes[par].Kind == db.KindDigest { // anchor must be a real node, not a digest
+			if g.nodes[par].Kind == db.KindDigest { // el ancla debe ser un nodo real, no un digest
 				continue
 			}
 			byParent[par] = append(byParent[par], s)
@@ -234,13 +231,13 @@ func (g *coldGraph) group(set map[int64]bool, p coldParams) []block {
 	}
 	for _, sibs := range byParent {
 		if len(sibs) < 2 {
-			continue // a lone cold child under a parent stays a true singleton (§3①)
+			continue // un único hijo frío bajo un padre sigue siendo un verdadero nodo suelto (§3①)
 		}
 		for i := 1; i < len(sibs); i++ {
 			uf.union(sibs[0], sibs[i])
 		}
 	}
-	// Emit surviving components as blocks, each with its external-parent anchors.
+	// Emite los componentes que sobreviven como bloques, cada uno con sus anclas de padres externos.
 	comps = uf.components()
 	var blocks []block
 	for _, ids := range comps {
@@ -272,16 +269,16 @@ func (g *coldGraph) group(set map[int64]bool, p coldParams) []block {
 		sort.Slice(anchors, func(i, j int) bool { return anchors[i] < anchors[j] })
 		blocks = append(blocks, block{Members: ids, Anchors: anchors})
 	}
-	// Deterministic order: by smallest member id.
+	// Orden determinista: por el id de miembro más pequeño.
 	sort.Slice(blocks, func(i, j int) bool { return blocks[i].Members[0] < blocks[j].Members[0] })
 	return blocks
 }
 
-// blockSignature is the change-detection key (§5.3): a hash over the sorted
-// member ids + each member's content_version, plus the anchor ids + versions
-// (so an anchor's summary/state change also invalidates the cached body). A
-// re-compaction whose block matches an existing active digest's signature
-// reuses the stored body and skips the LLM entirely.
+// blockSignature es la clave de detección de cambios (§5.3): un hash sobre los id ordenados de los
+// miembros + la content_version de cada uno, más los id y versiones de las anclas (para que un cambio
+// en el resumen o estado de un ancla también invalide el cuerpo en caché). Una recompactación cuyo
+// bloque coincide con la firma de un digest activo existente reutiliza el cuerpo guardado y omite por
+// completo el LLM.
 func blockSignature(b block, contentVer map[int64]int) string {
 	h := sha256.New()
 	for _, m := range b.Members {

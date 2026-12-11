@@ -26,9 +26,9 @@ func TestRequestHeaderLinesIncludesHost(t *testing.T) {
 	}
 }
 
-// TestDeleteHost verifies the delete contract: rows for hosts containing the
-// substring are removed together with their file trees, non-matching hosts are
-// untouched, and the count is right.
+// TestDeleteHost verifica el contrato de borrado: las filas de los hosts que contienen la subcadena
+// se eliminan junto con sus árboles de archivos, los hosts que no coinciden quedan intactos y el
+// conteo es correcto.
 func TestDeleteHost(t *testing.T) {
 	dir := t.TempDir()
 	tr, err := Open(dir, "127.0.0.1:0")
@@ -37,7 +37,8 @@ func TestDeleteHost(t *testing.T) {
 	}
 	defer tr.Close()
 
-	// Seed two hosts' index rows + trees directly (record() needs a live Flow).
+	// Siembra directamente las filas del índice + los árboles de dos hosts (record() necesita un Flow
+	// real).
 	for i, h := range []string{"a.example.com", "b.example.com"} {
 		id := fmt.Sprintf("1-%04d", i+1)
 		exDir := filepath.Join(dir, h, "GET", id)
@@ -54,7 +55,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		}
 	}
 
-	// Substring: "a.example" matches a.example.com only, leaves b.example.com.
+	// Subcadena: "a.example" coincide solo con a.example.com y deja b.example.com.
 	n, err := tr.DeleteHost("a.example")
 	if err != nil {
 		t.Fatal(err)
@@ -62,14 +63,14 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 	if n != 1 {
 		t.Fatalf("deleted=%d, want 1", n)
 	}
-	// Tree removed for the target, intact for the other host.
+	// Árbol eliminado para el objetivo, intacto para el otro host.
 	if _, err := os.Stat(filepath.Join(dir, "a.example.com")); !os.IsNotExist(err) {
 		t.Fatalf("a.example.com tree still exists (stat err=%v)", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "b.example.com")); err != nil {
 		t.Fatalf("b.example.com tree removed: %v", err)
 	}
-	// Index reduced to the other host's single row.
+	// El índice queda reducido a la única fila del otro host.
 	var c int
 	if err := tr.DB().QueryRow(`SELECT COUNT(*) FROM exchanges`).Scan(&c); err != nil {
 		t.Fatal(err)
@@ -77,12 +78,12 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 	if c != 1 {
 		t.Fatalf("rows=%d, want 1", c)
 	}
-	// A substring matching nothing is a no-op, not an error.
+	// Una subcadena que no coincide con nada no hace nada y no es un error.
 	n, err = tr.DeleteHost("nope.example")
 	if err != nil || n != 0 {
 		t.Fatalf("DeleteHost(missing)=%d, err=%v; want 0, nil", n, err)
 	}
-	// A broader substring sweeps the remaining host too.
+	// Una subcadena más amplia se lleva también el host restante.
 	if n, err = tr.DeleteHost("example.com"); err != nil || n != 1 {
 		t.Fatalf("DeleteHost(example.com)=%d, err=%v; want 1, nil", n, err)
 	}
@@ -92,8 +93,8 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 	}
 }
 
-// TestHosts verifies the target picker contract: distinct hosts with counts,
-// most recent activity first.
+// TestHosts verifica el contrato del selector de objetivos: hosts distintos con sus conteos,
+// primero los de actividad más reciente.
 func TestHosts(t *testing.T) {
 	dir := t.TempDir()
 	tr, err := Open(dir, "127.0.0.1:0")
@@ -119,7 +120,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 	if len(hosts) != 2 {
 		t.Fatalf("hosts=%d, want 2", len(hosts))
 	}
-	// newest activity (ts=3) first
+	// primero la actividad más reciente (ts=3)
 	if hosts[0].Host != "new.example.com" || hosts[0].Count != 1 {
 		t.Fatalf("hosts[0]=%+v, want new.example.com/1", hosts[0])
 	}
@@ -128,9 +129,9 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 	}
 }
 
-// TestDeleteHostsExact verifies the batch delete: exact host match only — a
-// host whose name contains another as a substring is untouched — duplicates in
-// the batch are harmless, and the per-host trees are removed.
+// TestDeleteHostsExact verifica el borrado por lotes: solo coincidencia exacta de host (un host
+// cuyo nombre contiene a otro como subcadena queda intacto), los duplicados en el lote no causan
+// problemas y se eliminan los árboles de cada host.
 func TestDeleteHostsExact(t *testing.T) {
 	dir := t.TempDir()
 	tr, err := Open(dir, "127.0.0.1:0")
@@ -149,12 +150,12 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 			t.Fatal(err)
 		}
 	}
-	// "api.example.com" is a substring of "api.example.com.cn".
+	// "api.example.com" es una subcadena de "api.example.com.cn".
 	seed("1-0001", "api.example.com")
 	seed("1-0002", "api.example.com.cn")
 	seed("1-0003", "shop.example.com")
 
-	// Duplicate entry in the batch must not double-delete or error.
+	// Una entrada duplicada en el lote no debe borrar dos veces ni dar error.
 	n, err := tr.DeleteHostsExact([]string{"api.example.com", "api.example.com", "shop.example.com"})
 	if err != nil {
 		t.Fatal(err)
@@ -313,8 +314,8 @@ func TestStageDeleteHostsExactRollbackReportsRestoreFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Simulate an out-of-band conflicting destination. Rollback must surface the
-	// failed rename instead of claiming the external data was restored.
+	// Simula un destino en conflicto creado por fuera. Rollback debe mostrar el cambio de nombre fallido
+	// en lugar de afirmar que se restauraron los datos externos.
 	if err := os.WriteFile(hostDir, []byte("conflict"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -326,9 +327,9 @@ func TestStageDeleteHostsExactRollbackReportsRestoreFailure(t *testing.T) {
 	}
 }
 
-// TestDeleteHostGCBlobs verifies blob garbage collection: after a host's trees
-// are removed, blobs referenced by no remaining exchange are deleted, while
-// blobs still referenced (including shared ones) survive.
+// TestDeleteHostGCBlobs verifica la recolección de blobs: tras eliminar los árboles de un host, se
+// borran los blobs que ningún intercambio restante referencia, mientras que los que siguen
+// referenciados (incluidos los compartidos) sobreviven.
 func TestDeleteHostGCBlobs(t *testing.T) {
 	dir := t.TempDir()
 	tr, err := Open(dir, "127.0.0.1:0")
@@ -337,7 +338,7 @@ func TestDeleteHostGCBlobs(t *testing.T) {
 	}
 	defer tr.Close()
 
-	// Two distinct blobs + one shared blob (referenced by two hosts).
+	// Dos blobs distintos + un blob compartido (referenciado por dos hosts).
 	blobA := filepath.Join(dir, "_blobs", "sha256", "aa", "aa", strings.Repeat("a", 64)+".bin")
 	blobB := filepath.Join(dir, "_blobs", "sha256", "bb", "bb", strings.Repeat("b", 64)+".bin")
 	blobC := filepath.Join(dir, "_blobs", "sha256", "cc", "cc", strings.Repeat("c", 64)+".bin")
@@ -373,12 +374,12 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 	ha := strings.Repeat("a", 64)
 	hb := strings.Repeat("b", 64)
 	hc := strings.Repeat("c", 64)
-	seed("1-0001", "a.example.com", ha) // sole reference to blobA
-	seed("1-0002", "b.example.com", hb) // sole reference to blobB
-	seed("1-0003", "c.example.com", hc) // shares blobC with d
+	seed("1-0001", "a.example.com", ha) // única referencia a blobA
+	seed("1-0002", "b.example.com", hb) // única referencia a blobB
+	seed("1-0003", "c.example.com", hc) // comparte blobC con d
 	seed("1-0004", "d.example.com", hc)
 
-	// Delete a: blobA orphaned → removed; blobB/blobC still referenced → kept.
+	// Borra a: blobA queda huérfano → eliminado; blobB/blobC siguen referenciados → se conservan.
 	if n, err := tr.DeleteHost("a.example"); err != nil || n != 1 {
 		t.Fatalf("DeleteHost(a.example)=%d, err=%v; want 1, nil", n, err)
 	}
@@ -392,7 +393,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		t.Fatalf("shared blobC removed while d still references it: %v", err)
 	}
 
-	// Delete c (shares blobC with d): blobC must survive.
+	// Borra c (comparte blobC con d): blobC debe sobrevivir.
 	if n, err := tr.DeleteHost("c.example"); err != nil || n != 1 {
 		t.Fatalf("DeleteHost(c.example)=%d, err=%v; want 1, nil", n, err)
 	}
@@ -400,7 +401,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		t.Fatalf("shared blobC removed after deleting one sharer: %v", err)
 	}
 
-	// Delete d: last reference gone → blobC collected.
+	// Borra d: desaparece la última referencia → blobC se recolecta.
 	if n, err := tr.DeleteHost("d.example"); err != nil || n != 1 {
 		t.Fatalf("DeleteHost(d.example)=%d, err=%v; want 1, nil", n, err)
 	}

@@ -94,7 +94,7 @@ func TestSideHTTPPreparationCancellationAndClear(t *testing.T) {
 			if err != nil || row.Context.Phase != "summarizing_history" {
 				t.Fatalf("phase not persisted: %+v %v", row, err)
 			}
-			// A blocked summary must not hold the global admission/clear mutex.
+			// Un resumen bloqueado no debe retener el mutex global de admisión/limpieza.
 			other, otherPath := f.conversation(t)
 			f.checkpoint(t, other)
 			f.call(t, "POST", otherPath, map[string]string{"question": "other session", "client_request_id": "independent"}, 202)
@@ -229,7 +229,7 @@ func TestSideHTTPBusyIsolationClearAndReconnect(t *testing.T) {
 	p, path := f.conversation(t)
 	f.call(t, "POST", path, map[string]string{"question": "old session", "client_request_id": "old"}, 409)
 	f.checkpoint(t, p)
-	// Main busy status must not reject the side request.
+	// El estado ocupado del agente principal no debe rechazar la solicitud paralela.
 	f.s.chatMu.Lock()
 	f.s.chatBusy[fmt.Sprintf("conv-%d", p.ConversationID)] = true
 	f.s.chatMu.Unlock()
@@ -247,7 +247,7 @@ func TestSideHTTPBusyIsolationClearAndReconnect(t *testing.T) {
 		t.Fatal("duplicate request re-executed")
 	}
 	f.call(t, "POST", path, map[string]string{"question": "another", "client_request_id": "two"}, 409)
-	// SSE reconnect always starts with a cumulative snapshot even with Last-Event-ID.
+	// La reconexión SSE siempre empieza con una copia acumulada, incluso con Last-Event-ID.
 	httpServer := httptest.NewServer(f.handler)
 	defer httpServer.Close()
 	for i := 0; i < 2; i++ {
@@ -378,7 +378,7 @@ func TestSideCheckpointPersistsBeforeAdmissionAndRestart(t *testing.T) {
 	<-done
 	f.call(t, "POST", "/api/side-questions/"+e.ID+"/cancel", nil, 200)
 	waitSide(t, f.m.pg, e.ID, "cancelled")
-	// Simulate an abrupt process exit: persisted running row survives, memory doesn't.
+	// Simula la salida abrupta del proceso: la fila guardada en ejecución sobrevive; la memoria, no.
 	orphan, _, err := f.m.pg.StartSideRequest(t.Context(), *snap, "orphan", "restart")
 	if err != nil {
 		t.Fatal(err)
@@ -405,7 +405,7 @@ func TestSideCheckpointPersistsBeforeAdmissionAndRestart(t *testing.T) {
 	if req, err := sidequestion.BuildRequest(*restored, nil, "continue after restart"); err != nil || req.Messages[0].Text() != "live checkpoint" {
 		t.Fatal("restart cannot ask from stored context")
 	}
-	// All routes pass the same authentication middleware.
+	// Todas las rutas pasan por el mismo middleware de autenticación.
 	w := httptest.NewRecorder()
 	f.handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 	if w.Code != 401 {
@@ -461,7 +461,7 @@ func TestSideTaskDrainPersistsBeforeArchive(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("side never started")
 	}
-	// The real archive entry point closes this same admission barrier first.
+	// El punto de entrada real del archivado cierra primero esta misma barrera de admisión.
 	if !f.s.beginTaskDelete(task.ID) {
 		t.Fatal("cannot close task admission")
 	}
@@ -504,8 +504,8 @@ func TestSideRestoredWorkerRuntimePublishesNewCheckpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Exercise the production startup path, including the deadline coordinator
-	// which registers the shared runtime before the worker loops.
+	// Prueba la vía de arranque de producción, incluido el coordinador de plazos,
+	// que registra el entorno de ejecución compartido antes de los bucles de los worker.
 	f.s.restoreTaskRuntimes()
 	t.Cleanup(func() {
 		for _, task := range f.m.List() {

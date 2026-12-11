@@ -1,14 +1,16 @@
 package notify
 
-// Snapshot 是 notification_events.snapshot 这一 JSONB 列的契约。写方是 db 层的
-// 漏洞落库事务，读方是 server 层的投递引擎与过滤匹配。定义放在本包是因为它是
-// 「通知领域」的载荷：db 只负责序列化，不理解字段含义。
+// Snapshot es el contrato de la columna JSONB notification_events.snapshot. Escribe la transacción de la capa
+// db que guarda la vulnerabilidad; leen el motor de envíos y el filtrado de la capa server. Se define en este
+// paquete porque es la carga útil del «dominio de notificaciones»: db solo la serializa, sin entender qué
+// significan los campos.
 //
-// 为什么冗余存漏洞字段而不在渲染时回查：漏洞事后会被改名、改级别、改状态，
-// 而推送内容应当反映**事发当时**的结论——回查会得到「事后被改成 low」的
-// 危险误导。另外 fan-out 与渲染因此不必 JOIN findings/tasks/assets 三张表。
+// Por qué se guardan campos de la vulnerabilidad de forma redundante en vez de consultarlos al renderizar:
+// después, a la vulnerabilidad se le puede cambiar el nombre, el nivel o el estado, y el aviso debe reflejar la
+// conclusión **en el momento del hecho**; consultar de nuevo llevaría al engaño peligroso de «luego la
+// bajaron a low». Además, así el fan-out y el renderizado no necesitan hacer JOIN de findings/tasks/assets.
 type Snapshot struct {
-	// 事件类型：finding_created / finding_status_changed
+	// Tipo de evento: finding_created / finding_status_changed
 	Kind      string  `json:"kind"`
 	FindingID int64   `json:"finding_id"`
 	TaskID    int64   `json:"task_id"`
@@ -17,33 +19,34 @@ type Snapshot struct {
 	Severity  string  `json:"severity"`
 	Summary   string  `json:"summary"`
 	AssetIDs  []int64 `json:"asset_ids"`
-	// 仅 kind=finding_status_changed 时非空。
+	// Solo tiene valor cuando kind=finding_status_changed.
 	FromStatus string `json:"from_status,omitempty"`
 	ToStatus   string `json:"to_status,omitempty"`
 }
 
-// Item 是一条待推送的漏洞，供渠道渲染。
+// Item es una vulnerabilidad por notificar, que el canal renderiza.
 type Item struct {
 	FindingID int64
 	Name      string
 	VulnClass string
 	Severity  string
 	Summary   string
-	// Assets 是解析后的资产展示名（如域名/IP）。由 server 层填充——
-	// 本包不碰数据库，拿不到名字。
+	// Assets son los nombres para mostrar de los activos ya resueltos (p. ej., dominio/IP). Los rellena la capa
+	// server: este paquete no toca la base de datos y no puede obtenerlos.
 	Assets []string
-	// DetailURL 是漏洞详情回链；为空表示未配 public_base_url，渲染时省略。
+	// DetailURL es el enlace al detalle de la vulnerabilidad; vacío significa que no se configuró public_base_url y
+	// se omite al renderizar.
 	DetailURL string
-	// 状态变更事件专用；两项均非空时渲染成「待处理 → 已修复」。
+	// Solo para eventos de cambio de estado; si ambos tienen valor se renderiza «Pendiente → Corregida».
 	FromStatus string
 	ToStatus   string
 }
 
-// IsStatusChange 报告该条目是否为状态变更事件。
+// IsStatusChange informa si el elemento es un evento de cambio de estado.
 func (i Item) IsStatusChange() bool { return i.FromStatus != "" || i.ToStatus != "" }
 
-// Title 返回条目的展示标题：优先人工命名的 name，回退漏洞类型 vulnclass，
-// 两者都空时用一个占位符——绝不输出空标题。
+// Title devuelve el título para mostrar del elemento: primero el name puesto a mano; si falta, el tipo de
+// vulnerabilidad vulnclass; si ambos están vacíos, un texto de relleno. Nunca se emite un título vacío.
 func (i Item) Title() string {
 	if i.Name != "" {
 		return i.Name
@@ -51,19 +54,21 @@ func (i Item) Title() string {
 	if i.VulnClass != "" {
 		return i.VulnClass
 	}
-	return "(未命名漏洞)"
+	return "(Vulnerabilidad sin nombre)"
 }
 
-// Message 是一次渠道发送的完整内容。
+// Message es el contenido completo de un envío por un canal.
 type Message struct {
-	// 单条推送时长度为 1；汇总推送（digest）时为一整批。
-	// 空切片是非法的，调用方须保证至少一条。
+	// En un aviso individual la longitud es 1; en un aviso de resumen (digest) es un lote completo.
+	// Un slice vacío no es válido; el llamador debe garantizar al menos un elemento.
 	Items []Item
-	// Batch=true 时按汇总消息渲染（换标题、带上时间窗与条数）。
+	// Con Batch=true se renderiza como mensaje de resumen (otro título, con ventana de tiempo y cantidad).
 	Batch bool
-	// WindowMinutes 是汇总周期（分钟），仅 Batch=true 时用于文案「近 N 分钟」。
-	// 刻意由配置显式传入而不是渲染时算 time.Since：渲染保持确定性，才好测。
+	// WindowMinutes es el periodo del resumen (en minutos); solo se usa con Batch=true, en el texto «Últimos N minutos».
+	// Se pasa a propósito desde la configuración en lugar de calcular time.Since al renderizar: así el
+	// renderizado es determinista y fácil de probar.
 	WindowMinutes int
-	// HomeURL 是平台面板地址（全局 public_base_url）；空则不带面板入口。
+	// HomeURL es la dirección del panel de la plataforma (public_base_url global); si está vacía no se incluye el
+	// acceso al panel.
 	HomeURL string
 }

@@ -12,28 +12,31 @@ import (
 	"time"
 )
 
-// webhookChannel 是通用 Webhook 适配器：用户自定 URL、方法、请求头与 JSON 模板。
-// 它的存在让本功能不必为 Slack / Mattermost / Discord / 自建系统各写一个实现——
-// 那些平台都能被一个可配模板覆盖。
+// webhookChannel es el adaptador de Webhook genérico: el usuario define URL, método, encabezados y plantilla JSON.
+// Gracias a él, esta función no necesita una implementación para cada uno de Slack / Mattermost / Discord /
+// sistemas propios: todas esas plataformas se cubren con una plantilla configurable.
 type webhookChannel struct{}
 
 func (webhookChannel) Kind() string { return KindWebhook }
 
-// 通用 Webhook 没有官方限制，返回 0 表示默认不限流，由使用者按对端能力自定。
+// El Webhook genérico no tiene límite oficial; devolver 0 significa no limitar por defecto, y que el usuario decida
+// según la capacidad del otro extremo.
 func (webhookChannel) DefaultRatePerMin() int { return 0 }
 
-// 掩码 url 与 headers：目标地址本身常带 token，自定义头里通常放着鉴权凭据，
-// 两者都会出现在接口回显里，所以都要挡。
-// 代价是编辑时若想改动其中一个头，需要重新填整组头（掩码值会被解释为「保持原值」）——
-// 这个取舍是刻意的：宁可多填一次，也不把凭据回显到浏览器。
+// Se enmascaran url y headers: la propia dirección de destino suele llevar un token y los encabezados personalizados
+// suelen contener credenciales de autenticación; ambos aparecerían en lo que devuelve la API, así que hay que
+// ocultar los dos.
+// El costo es que, para cambiar un solo encabezado al editar, hay que volver a escribir el grupo completo (un valor
+// enmascarado se interpreta como «conservar el original»). Es una decisión deliberada: mejor escribirlo una vez
+// más que devolver credenciales al navegador.
 func (webhookChannel) SecretKeys() []string { return []string{"url", "headers"} }
 
-// 目的地是 url。改 url 时必须重新表态 headers —— 否则原始 Authorization 头
-// 会被原样发到新地址，这正是掩码绕过的主路径。
+// El destino es url. Al cambiar url hay que volver a indicar headers; si no, el encabezado Authorization original se
+// enviaría tal cual a la dirección nueva, que es justo la vía principal para eludir el enmascarado.
 func (webhookChannel) DestinationKeys() []string { return []string{"url"} }
 
-// webhookDefaultTemplate 是未填模板时的兜底请求体：一个直白的 JSON 结构，
-// 覆盖绝大多数「收一条 JSON 入库」的自建接收端。
+// webhookDefaultTemplate es el cuerpo de respaldo cuando no se definió plantilla: una estructura JSON sencilla que
+// cubre la gran mayoría de los receptores propios del tipo «recibir un JSON y guardarlo».
 const webhookDefaultTemplate = `{
   "title": {{json .Title}},
   "batch": {{.Batch}},
@@ -54,14 +57,14 @@ const webhookDefaultTemplate = `{
   ]
 }`
 
-// webhookTemplateData 是暴露给用户模板的上下文。
+// webhookTemplateData es el contexto que se expone a la plantilla del usuario.
 type webhookTemplateData struct {
 	Title   string
 	Batch   bool
 	Count   int
 	Items   []webhookItem
 	HomeURL string
-	// SentAt 是本次投递时间（RFC3339），供接收端记录。
+	// SentAt es la hora de este envío (RFC3339), para que el receptor la registre.
 	SentAt string
 }
 
@@ -76,24 +79,25 @@ type webhookItem struct {
 	DetailURL     string
 	FromStatus    string
 	ToStatus      string
-	// StatusLabel 是状态变更的可读描述，如「待处理 → 已修复」；非状态变更时为空。
+	// StatusLabel es la descripción legible del cambio de estado, como «Pendiente → Corregida»; vacío si no es un cambio
+	// de estado.
 	StatusLabel string
 }
 
 func (webhookChannel) Validate(cfg map[string]any) error {
 	raw := cfgString(cfg, "url")
 	if raw == "" {
-		return errors.New("缺少目标 URL")
+		return errors.New("Falta la URL de destino")
 	}
 	if err := validateHTTPURL(raw); err != nil {
-		return fmt.Errorf("目标 URL 无效: %w", err)
+		return fmt.Errorf("URL de destino no válida: %w", err)
 	}
 	if m := strings.ToUpper(cfgString(cfg, "method")); m != "" && m != http.MethodGet && m != http.MethodPost && m != http.MethodPut && m != http.MethodPatch {
-		return fmt.Errorf("不支持的方法 %s（可用 GET/POST/PUT/PATCH）", m)
+		return fmt.Errorf("Método no admitido %s (opciones: GET/POST/PUT/PATCH)", m)
 	}
 	if tpl := cfgString(cfg, "body_template"); tpl != "" {
 		if _, err := parseWebhookTemplate(tpl); err != nil {
-			return fmt.Errorf("请求体模板语法错误: %w", err)
+			return fmt.Errorf("error de sintaxis en la plantilla del cuerpo de la solicitud: %w", err)
 		}
 	}
 	return nil
@@ -108,25 +112,25 @@ func (c webhookChannel) Send(ctx context.Context, cfg map[string]any, m Message)
 		method = http.MethodPost
 	}
 
-	// GET 不带请求体：把内容塞进 query 超出模板能力范围，也不符合 GET 语义，
-	// 所以 GET 只适合「命中即触发钩子」这类接收端。
+	// GET no lleva cuerpo: meter el contenido en la query queda fuera de lo que puede hacer la plantilla y tampoco
+	// respeta la semántica de GET, así que GET solo sirve para receptores del tipo «basta con llamarlo para disparar».
 	var payload any
 	if method != http.MethodGet {
 		body, err := renderWebhookBody(cfgString(cfg, "body_template"), m)
 		if err != nil {
 			return 0, Permanent(err)
 		}
-		// 模板渲染出的是字符串形式的 JSON，这里转成 json.RawMessage 原样发出，
-		// 避免二次转义把用户精心构造的结构套进一个 JSON 字符串里。
+		// La plantilla produce JSON en forma de cadena; aquí se convierte en json.RawMessage y se envía tal cual, para evitar
+		// que un segundo escape meta dentro de una cadena JSON la estructura que el usuario armó con cuidado.
 		if !json.Valid([]byte(body)) {
-			return 0, Permanent(errors.New("请求体模板渲染结果不是合法 JSON"))
+			return 0, Permanent(errors.New("La plantilla del cuerpo de la solicitud no produce JSON válido"))
 		}
 		payload = json.RawMessage(body)
 	}
 
 	headers := cfgMap(cfg, "headers")
 	if ct := cfgString(cfg, "content_type"); ct != "" {
-		// 允许覆盖，但放在 headers 之后应用，保证显式配置优先。
+		// Se permite sobrescribir, pero se aplica después de headers para que la configuración explícita tenga prioridad.
 		if headers == nil {
 			headers = map[string]string{}
 		}
@@ -135,42 +139,44 @@ func (c webhookChannel) Send(ctx context.Context, cfg map[string]any, m Message)
 	if _, err := doJSON(ctx, method, cfgString(cfg, "url"), headers, payload); err != nil {
 		return 0, err
 	}
-	// 通用 Webhook 不截断正文（接收端是用户自己的服务，体积由 body_template 决定），
-	// 因此整批都算送达。
+	// El Webhook genérico no trunca el cuerpo (el receptor es un servicio del propio usuario y el tamaño lo decide
+	// body_template), por eso el lote completo cuenta como entregado.
 	return len(m.Items), nil
 }
 
-// renderWebhookBody 用用户模板（或默认模板）渲染请求体。
+// renderWebhookBody genera el cuerpo de la solicitud con la plantilla del usuario (o la predeterminada).
 func renderWebhookBody(tpl string, m Message) (string, error) {
 	if strings.TrimSpace(tpl) == "" {
 		tpl = webhookDefaultTemplate
 	}
 	t, err := parseWebhookTemplate(tpl)
 	if err != nil {
-		return "", fmt.Errorf("请求体模板语法错误: %w", err)
+		return "", fmt.Errorf("error de sintaxis en la plantilla del cuerpo de la solicitud: %w", err)
 	}
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, newWebhookTemplateData(m)); err != nil {
-		return "", fmt.Errorf("渲染请求体模板失败: %w", err)
+		return "", fmt.Errorf("falló la aplicación de la plantilla del cuerpo de la solicitud: %w", err)
 	}
 	return buf.String(), nil
 }
 
-// parseWebhookTemplate 解析模板。
+// parseWebhookTemplate interpreta la plantilla.
 //
-// missingkey=zero 让缺失的 map 键渲染成零值而不是报错——但本文件的上下文是结构体，
-// 主要作用是让 .Items 为空时 range 不出错。真正需要防的是 .Items 为 nil。
+// missingkey=zero hace que las claves de map que faltan se rendericen con su valor cero en lugar de dar error; pero
+// el contexto de este archivo es un struct, y su función principal es que range no falle cuando .Items está vacío.
+// Lo que de verdad hay que prevenir es que .Items sea nil.
 func parseWebhookTemplate(tpl string) (*template.Template, error) {
 	return template.New("body").Funcs(webhookTemplateFuncs).Option("missingkey=zero").Parse(tpl)
 }
 
-// webhookTemplateFuncs 是暴露给模板的辅助函数。
+// webhookTemplateFuncs son las funciones auxiliares que se exponen a la plantilla.
 var webhookTemplateFuncs = template.FuncMap{
-	// json 把任意值序列化成 JSON。
+	// json serializa cualquier valor a JSON.
 	//
-	// 这个函数不是锦上添花而是必需的：省去它，用户只能写 {{.Title}} 直接插值，
-	// 而漏洞标题里只要有引号或换行，整段请求体就不再是合法 JSON——接收端会
-	// 拒收，且报错信息指向「JSON 解析失败」，完全联想不到是标题里有个引号。
+	// Esta función no es un adorno, es imprescindible: sin ella el usuario solo podría interpolar directamente
+	// {{.Title}} y, en cuanto el título de una vulnerabilidad tuviera comillas o un salto de línea, todo el cuerpo
+	// dejaría de ser JSON válido. El receptor lo rechazaría con un error de «fallo al interpretar el JSON», y nadie
+	// imaginaría que la causa son unas comillas en el título.
 	"json": func(v any) (string, error) {
 		raw, err := json.Marshal(v)
 		if err != nil {
@@ -178,7 +184,7 @@ var webhookTemplateFuncs = template.FuncMap{
 		}
 		return string(raw), nil
 	},
-	// jsons 用于把 JSON 片段嵌进另一段 JSON 字符串值内部（做一层字符串转义）。
+	// jsons sirve para incrustar un fragmento JSON dentro de una cadena de otro JSON (aplica un nivel de escape de cadena).
 	"jsons": func(v any) (string, error) {
 		raw, err := json.Marshal(v)
 		if err != nil {
@@ -188,7 +194,7 @@ var webhookTemplateFuncs = template.FuncMap{
 		if err != nil {
 			return "", err
 		}
-		// 去掉外层引号：调用方自己决定要不要加引号。
+		// Quita las comillas exteriores: el llamador decide si las pone.
 		return string(quoted[1 : len(quoted)-1]), nil
 	},
 }

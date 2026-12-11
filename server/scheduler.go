@@ -12,13 +12,14 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// Scheduler drives P3 triggers: on each tick it fires due interval triggers and
-// scans for new findings / newly-met goals (any task) to fire event triggers.
-// Each fire enqueues a NEW conversation on the agent's per-agent trigger queue
-// (StartTriggeredRun): fires for the same agent run one at a time in FIFO order,
-// distinct agents still run concurrently. State is persisted (per-trigger last_fire
-// + finding watermark + fired-goal set) so a restart resumes without double-firing.
-// Triggers only attach to CUSTOM agents.
+// Scheduler impulsa los disparadores P3: en cada tick activa los disparadores por intervalo que ya
+// vencieron y busca hallazgos nuevos u objetivos recién cumplidos (de cualquier tarea) para activar los
+// disparadores por evento. Cada activación encola una conversación NUEVA en la cola de disparos propia
+// del agente (StartTriggeredRun): las activaciones de un mismo agente se ejecutan de a una en orden
+// FIFO, mientras que agentes distintos siguen ejecutándose en paralelo. El estado se persiste
+// (last_fire por disparador + marca de agua de hallazgos + conjunto de objetivos ya disparados), de
+// modo que un reinicio continúa sin disparar dos veces.
+// Los disparadores solo se asocian a agentes PERSONALIZADOS.
 type Scheduler struct {
 	s    *Server
 	pg   *db.DB
@@ -26,18 +27,19 @@ type Scheduler struct {
 }
 
 const (
-	schedKeyLastFinding    = "last_finding_id"    // watermark: max finding node id fired for
-	schedKeyFiredGoals     = "fired_goals"        // JSON array of goal node ids already fired
-	schedKeyLastTimeout    = "last_timeout_id"    // watermark: max task id fired for task timeout
-	schedKeyLastToolCall   = "last_toolcall_id"   // watermark: max activity id fired for tool call
-	schedKeyLastTaskCreate = "last_taskcreate_id" // watermark: max task id fired for task create
+	schedKeyLastFinding    = "last_finding_id"    // marca de agua: id máximo de nodo de hallazgo ya disparado
+	schedKeyFiredGoals     = "fired_goals"        // arreglo JSON de ids de nodos de objetivo ya disparados
+	schedKeyLastTimeout    = "last_timeout_id"    // marca de agua: id máximo de tarea ya disparado por tiempo límite de tarea
+	schedKeyLastToolCall   = "last_toolcall_id"   // marca de agua: id máximo de actividad ya disparado por llamada a herramienta
+	schedKeyLastTaskCreate = "last_taskcreate_id" // marca de agua: id máximo de tarea ya disparado por creación de tarea
 )
 
 func newScheduler(s *Server) *Scheduler {
 	return &Scheduler{s: s, pg: s.m.pg, tick: 5 * time.Second}
 }
 
-// Run loops until ctx is done, ticking the scheduler. Started once from server New.
+// Run se repite hasta que ctx termina y hace avanzar el scheduler en cada tick. Se inicia una sola vez
+// desde el New del servidor.
 func (sc *Scheduler) Run(ctx context.Context) {
 	if sc.pg == nil {
 		return
@@ -50,14 +52,15 @@ func (sc *Scheduler) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			sc.s.reconcileConcurrency() // 并发上限:有空位就把排队任务补位启动
+			sc.s.reconcileConcurrency() // límite de concurrencia: si hay lugar, inicia tareas en cola para ocuparlo
 			sc.step()
 		}
 	}
 }
 
-// init seeds the watermarks on first run so pre-existing findings/goals don't all
-// fire at once — only events created AFTER the scheduler first starts count.
+// init siembra las marcas de agua en la primera ejecución para que los hallazgos/objetivos
+// preexistentes no se disparen todos a la vez: solo cuentan los eventos creados DESPUÉS del primer
+// inicio del scheduler.
 func (sc *Scheduler) init() {
 	if sc.mustState(schedKeyLastFinding) == "" {
 		var maxID int64
@@ -130,7 +133,7 @@ func (sc *Scheduler) step() {
 	sc.fireTaskCreates(triggers)
 }
 
-// fireIntervals fires triggers whose interval has elapsed since last_fire.
+// fireIntervals activa los disparadores cuyo intervalo ya transcurrió desde last_fire.
 func (sc *Scheduler) fireIntervals(triggers []*db.AgentTrigger) {
 	now := time.Now()
 	for _, tr := range triggers {
@@ -142,13 +145,13 @@ func (sc *Scheduler) fireIntervals(triggers []*db.AgentTrigger) {
 			continue
 		}
 		_ = sc.pg.TouchTriggerFire(tr.ID)
-		ctx := "\n\n【本次为定时触发】" + now.Format(" 2006-01-02 15:04:05 MST")
-		sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("定时触发 · %s", now.Format("15:04")), tr.IntervalMessage+ctx, 0, false, "", "")
+		ctx := "\n\n[Esta ejecución se activó por horario]" + now.Format(" 2006-01-02 15:04:05 MST")
+		sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("Activación programada · %s", now.Format("15:04")), tr.IntervalMessage+ctx, 0, false, "", "")
 	}
 }
 
-// fireFindings fires on_finding triggers for findings above the persisted
-// watermark (monotonic node id → no double-fire across restarts).
+// fireFindings activa los disparadores on_finding para los hallazgos que superan la marca de agua
+// persistida (id de nodo monótono → sin disparos dobles entre reinicios).
 func (sc *Scheduler) fireFindings(triggers []*db.AgentTrigger) {
 	var want []*db.AgentTrigger
 	for _, tr := range triggers {
@@ -161,9 +164,9 @@ func (sc *Scheduler) fireFindings(triggers []*db.AgentTrigger) {
 	if err != nil || len(events) == 0 {
 		return
 	}
-	// Advance the watermark whether or not any on_finding trigger is active: a
-	// finding fires only for triggers live at the moment it appears. Otherwise a
-	// trigger enabled later would replay the entire historical backlog at once.
+	// La marca de agua avanza haya o no un disparador on_finding activo: un hallazgo solo activa los
+	// disparadores vigentes en el momento en que aparece. De lo contrario, un disparador habilitado más
+	// tarde reproduciría de una vez todo el historial acumulado.
 	maxID := last
 	for _, e := range events {
 		if e.NodeID > maxID {
@@ -172,16 +175,17 @@ func (sc *Scheduler) fireFindings(triggers []*db.AgentTrigger) {
 		if len(want) == 0 {
 			continue
 		}
-		msgCtx := fmt.Sprintf("\n\n【本次由任务发现 finding 触发】\n发现: [%s/%s] %s",
+		msgCtx := fmt.Sprintf("\n\n[Esta ejecución la activó un finding de la tarea]\nHallazgo: [%s/%s] %s",
 			e.VulnClass, e.Severity, e.Summary)
 		for _, tr := range want {
-			sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("finding 触发 · task#%d", e.TaskID), tr.FindingMessage+msgCtx, e.TaskID, true, e.TaskDesc, e.TaskGoal)
+			sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("Activación por finding · task#%d", e.TaskID), tr.FindingMessage+msgCtx, e.TaskID, true, e.TaskDesc, e.TaskGoal)
 		}
 	}
 	_ = sc.pg.SetSchedState(schedKeyLastFinding, strconv.FormatInt(maxID, 10))
 }
 
-// fireGoals fires on_goal_met triggers for met goals not yet in the fired set.
+// fireGoals activa los disparadores on_goal_met para los objetivos cumplidos que aún no están en el
+// conjunto de disparados.
 func (sc *Scheduler) fireGoals(triggers []*db.AgentTrigger) {
 	var want []*db.AgentTrigger
 	for _, tr := range triggers {
@@ -193,8 +197,8 @@ func (sc *Scheduler) fireGoals(triggers []*db.AgentTrigger) {
 	if err != nil || len(events) == 0 {
 		return
 	}
-	// Mark goals as consumed whether or not a trigger is active, so enabling an
-	// on_goal_met trigger later doesn't replay every already-met goal.
+	// Los objetivos se marcan como consumidos haya o no un disparador activo, para que habilitar más tarde
+	// un disparador on_goal_met no reproduzca todos los objetivos ya cumplidos.
 	fired := sc.firedGoalSet()
 	changed := false
 	for _, e := range events {
@@ -206,9 +210,9 @@ func (sc *Scheduler) fireGoals(triggers []*db.AgentTrigger) {
 		if len(want) == 0 {
 			continue
 		}
-		msgCtx := fmt.Sprintf("\n\n【本次由任务完成目标触发】\n达成目标: %s", e.Summary)
+		msgCtx := fmt.Sprintf("\n\n[Esta ejecución se activó porque la tarea cumplió un objetivo]\nObjetivo cumplido: %s", e.Summary)
 		for _, tr := range want {
-			sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("目标触发 · task#%d", e.TaskID), tr.GoalMessage+msgCtx, e.TaskID, true, e.TaskDesc, e.TaskGoal)
+			sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("Activación por objetivo · task#%d", e.TaskID), tr.GoalMessage+msgCtx, e.TaskID, true, e.TaskDesc, e.TaskGoal)
 		}
 	}
 	if changed {
@@ -216,8 +220,8 @@ func (sc *Scheduler) fireGoals(triggers []*db.AgentTrigger) {
 	}
 }
 
-// fireTaskTimeouts fires on_task_timeout triggers for tasks that newly reached
-// status='timeout' above the persisted watermark (task id → no double-fire).
+// fireTaskTimeouts activa los disparadores on_task_timeout para las tareas que acaban de llegar a
+// status='timeout' por encima de la marca de agua persistida (id de tarea → sin disparos dobles).
 func (sc *Scheduler) fireTaskTimeouts(triggers []*db.AgentTrigger) {
 	var want []*db.AgentTrigger
 	for _, tr := range triggers {
@@ -230,7 +234,7 @@ func (sc *Scheduler) fireTaskTimeouts(triggers []*db.AgentTrigger) {
 	if err != nil || len(events) == 0 {
 		return
 	}
-	// Advance the watermark even with no active trigger — see fireFindings.
+	// La marca de agua avanza aunque no haya ningún disparador activo; ver fireFindings.
 	maxID := last
 	for _, e := range events {
 		if e.NodeID > maxID {
@@ -239,16 +243,16 @@ func (sc *Scheduler) fireTaskTimeouts(triggers []*db.AgentTrigger) {
 		if len(want) == 0 {
 			continue
 		}
-		msgCtx := "\n\n【本次由任务超时触发】"
+		msgCtx := "\n\n[Esta ejecución se activó porque la tarea agotó su tiempo]"
 		for _, tr := range want {
-			sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("超时触发 · task#%d", e.TaskID), tr.TaskTimeoutMessage+msgCtx, e.TaskID, true, e.TaskDesc, e.TaskGoal)
+			sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("Activación por límite de tiempo · task#%d", e.TaskID), tr.TaskTimeoutMessage+msgCtx, e.TaskID, true, e.TaskDesc, e.TaskGoal)
 		}
 	}
 	_ = sc.pg.SetSchedState(schedKeyLastTimeout, strconv.FormatInt(maxID, 10))
 }
 
-// fireTaskCreates fires on_task_create triggers for tasks newly created above the
-// persisted watermark (task id → no double-fire across restarts).
+// fireTaskCreates activa los disparadores on_task_create para las tareas recién creadas por encima de
+// la marca de agua persistida (id de tarea → sin disparos dobles entre reinicios).
 func (sc *Scheduler) fireTaskCreates(triggers []*db.AgentTrigger) {
 	var want []*db.AgentTrigger
 	for _, tr := range triggers {
@@ -261,7 +265,7 @@ func (sc *Scheduler) fireTaskCreates(triggers []*db.AgentTrigger) {
 	if err != nil || len(events) == 0 {
 		return
 	}
-	// Advance the watermark even with no active trigger — see fireFindings.
+	// La marca de agua avanza aunque no haya ningún disparador activo; ver fireFindings.
 	maxID := last
 	for _, e := range events {
 		if e.NodeID > maxID {
@@ -270,17 +274,18 @@ func (sc *Scheduler) fireTaskCreates(triggers []*db.AgentTrigger) {
 		if len(want) == 0 {
 			continue
 		}
-		msgCtx := "\n\n【本次由任务创建触发】"
+		msgCtx := "\n\n[Esta ejecución se activó por la creación de la tarea]"
 		for _, tr := range want {
-			sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("任务创建触发 · task#%d", e.TaskID), tr.TaskCreateMessage+msgCtx, e.TaskID, true, e.TaskDesc, e.TaskGoal)
+			sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("Activación por creación de tarea · task#%d", e.TaskID), tr.TaskCreateMessage+msgCtx, e.TaskID, true, e.TaskDesc, e.TaskGoal)
 		}
 	}
 	_ = sc.pg.SetSchedState(schedKeyLastTaskCreate, strconv.FormatInt(maxID, 10))
 }
 
-// fireToolCalls fires on_tool_call triggers for tool calls (tool_result rows) above
-// the persisted watermark whose tool name is in the trigger's selected set. The fire
-// message carries the task id/desc/goal + tool name + (truncated) input & output.
+// fireToolCalls activa los disparadores on_tool_call para las llamadas a herramientas (filas
+// tool_result) por encima de la marca de agua persistida cuyo nombre de herramienta está en el conjunto
+// seleccionado del disparador. El mensaje del disparo lleva id/descripción/objetivo de la tarea +
+// nombre de la herramienta + entrada y salida (truncadas).
 func (sc *Scheduler) fireToolCalls(triggers []*db.AgentTrigger) {
 	var want []*db.AgentTrigger
 	for _, tr := range triggers {
@@ -293,7 +298,7 @@ func (sc *Scheduler) fireToolCalls(triggers []*db.AgentTrigger) {
 	if err != nil || len(events) == 0 {
 		return
 	}
-	// Advance the watermark even with no active trigger — see fireFindings.
+	// La marca de agua avanza aunque no haya ningún disparador activo; ver fireFindings.
 	maxID := last
 	for _, e := range events {
 		if e.NodeID > maxID {
@@ -302,8 +307,9 @@ func (sc *Scheduler) fireToolCalls(triggers []*db.AgentTrigger) {
 		if len(want) == 0 {
 			continue
 		}
-		// A failed finding write has no committed finding to report. Keep other
-		// tool-error triggers available for user-defined automation.
+		// Una escritura de hallazgo fallida no tiene un hallazgo confirmado que informar. Los demás
+		// disparadores por error de herramienta siguen disponibles para la automatización definida por el
+		// usuario.
 		if e.ToolIsErr && e.Tool == "report_finding" {
 			continue
 		}
@@ -311,19 +317,19 @@ func (sc *Scheduler) fireToolCalls(triggers []*db.AgentTrigger) {
 		if e.ToolIsErr {
 			errTag = "[error] "
 		}
-		msgCtx := fmt.Sprintf("\n\n【本次由工具调用触发】\n工具: %s\n入参: %s\n返回: %s%s",
+		msgCtx := fmt.Sprintf("\n\n[Esta ejecución la activó una llamada a herramienta]\nHerramienta: %s\nParámetros: %s\nRespuesta: %s%s",
 			e.Tool, trunc(e.ToolInput, 1500), errTag, trunc(e.ToolOutput, 1500))
 		for _, tr := range want {
 			if !containsFold(tr.ToolNames, e.Tool) {
 				continue
 			}
-			sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("工具触发 · %s · task#%d", e.Tool, e.TaskID), tr.ToolCallMessage+msgCtx, e.TaskID, true, e.TaskDesc, e.TaskGoal)
+			sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("Activación por herramienta · %s · task#%d", e.Tool, e.TaskID), tr.ToolCallMessage+msgCtx, e.TaskID, true, e.TaskDesc, e.TaskGoal)
 		}
 	}
 	_ = sc.pg.SetSchedState(schedKeyLastToolCall, strconv.FormatInt(maxID, 10))
 }
 
-// containsFold reports whether name is in set (case-insensitive).
+// containsFold indica si name está en set (sin distinguir mayúsculas de minúsculas).
 func containsFold(set []string, name string) bool {
 	for _, s := range set {
 		if strings.EqualFold(s, name) {
@@ -333,13 +339,13 @@ func containsFold(set []string, name string) bool {
 	return false
 }
 
-// trunc caps s to max runes, appending an ellipsis + original length when cut.
+// trunc limita s a max runas y, si recorta, agrega puntos suspensivos + la longitud original.
 func trunc(s string, max int) string {
 	r := []rune(s)
 	if len(r) <= max {
 		return s
 	}
-	return string(r[:max]) + fmt.Sprintf("…(已截断,共 %d 字)", len(r))
+	return string(r[:max]) + fmt.Sprintf("… (truncado, %d caracteres en total)", len(r))
 }
 
 func (sc *Scheduler) mustState(key string) string {

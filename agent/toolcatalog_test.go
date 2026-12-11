@@ -8,8 +8,8 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// TestBuiltinToolSeeds ensures the catalog builds from a nil-store ToolSet without
-// panicking, has stable keys, unions agent bindings, and carries real descriptions.
+// TestBuiltinToolSeeds asegura que el catálogo se construya desde un ToolSet con stores nil sin entrar
+// en panic, tenga claves estables, una las vinculaciones de agentes y lleve descripciones reales.
 func TestBuiltinToolSeeds(t *testing.T) {
 	seeds := BuiltinToolSeeds()
 	if len(seeds) == 0 {
@@ -22,7 +22,7 @@ func TestBuiltinToolSeeds(t *testing.T) {
 		}
 		byKey[s.Key] = s
 	}
-	// record_fact is bound to worker (also mainagent, which can log confirmed facts).
+	// record_fact está vinculada a worker (y también a mainagent, que puede registrar hechos confirmados).
 	rf, ok := byKey["record_fact"]
 	hasWorker := false
 	for _, a := range rf.Agents {
@@ -33,12 +33,12 @@ func TestBuiltinToolSeeds(t *testing.T) {
 	if !ok || !hasWorker {
 		t.Errorf("record_fact agents = %v, want to include worker", rf.Agents)
 	}
-	// add_task_scope is bound to the planner (deliberate scope widening).
+	// add_task_scope está vinculada al planner (ampliación deliberada del alcance).
 	if ts, ok := byKey["add_task_scope"]; !ok || len(ts.Agents) == 0 {
 		t.Errorf("add_task_scope not seeded / has no agent binding: %v", ts.Agents)
 	}
-	// SDK generic tools (incl. sleep, now part of DefaultTools) are deliberately NOT
-	// seeded — every agent owns them; they flow through ToolResolve untouched.
+	// Las herramientas genéricas del SDK (incl. sleep, ahora parte de DefaultTools) NO se siembran a
+	// propósito: todos los agentes las tienen; pasan por ToolResolve sin cambios.
 	for _, k := range []string{"Bash", "Read", "Write", "Edit", "Grep", "sleep"} {
 		if _, ok := byKey[k]; ok {
 			t.Errorf("SDK tool %q should not be seeded", k)
@@ -46,8 +46,9 @@ func TestBuiltinToolSeeds(t *testing.T) {
 	}
 }
 
-// TestDecorateToolInjectsDefaults verifies a schema "default" fills a missing param
-// before the underlying handler runs, and an explicitly-provided value is kept.
+// TestDecorateToolInjectsDefaults verifica que un "default" del esquema complete un parámetro faltante
+// antes de que se ejecute el manejador subyacente, y que se conserve un valor proporcionado
+// explícitamente.
 func TestDecorateToolInjectsDefaults(t *testing.T) {
 	var seen map[string]any
 	base := actool.Build(actool.Spec{
@@ -66,7 +67,7 @@ func TestDecorateToolInjectsDefaults(t *testing.T) {
 		t.Errorf("description = %q", dec.Description())
 	}
 
-	// limit omitted → default 3 injected; q kept.
+	// limit omitido → se inyecta el valor predeterminado 3; q se conserva.
 	if _, err := dec.Call(context.Background(), json.RawMessage(`{"q":"x"}`), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestDecorateToolInjectsDefaults(t *testing.T) {
 		t.Errorf("injected = %v, want limit=3 q=x", seen)
 	}
 
-	// limit provided → default does NOT override.
+	// limit proporcionado → el valor predeterminado NO lo sustituye.
 	if _, err := dec.Call(context.Background(), json.RawMessage(`{"limit":9}`), nil); err != nil {
 		t.Fatal(err)
 	}

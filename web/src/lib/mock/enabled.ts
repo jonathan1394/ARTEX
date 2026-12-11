@@ -1,3 +1,4 @@
-// Mock 开关。构建期注入的公开变量（NEXT_PUBLIC_ 前缀才在浏览器可读）。
-// Vercel 上设 NEXT_PUBLIC_MOCK=1 即整站走 mock、无需后端。
+// Interruptor del mock. Variable pública inyectada al compilar (solo las que llevan el prefijo
+// NEXT_PUBLIC_ se pueden leer en el navegador).
+// En Vercel, con NEXT_PUBLIC_MOCK=1 todo el sitio usa el mock y no necesita backend.
 export const MOCK = process.env.NEXT_PUBLIC_MOCK === "1";

@@ -70,35 +70,35 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-// resolutionLabel names the LLM a session runs on. The badge shows this alone and
-// keeps the model id in its tooltip. Env-backed configs can arrive without a name,
-// so fall back to the model id rather than rendering an empty badge.
+// resolutionLabel nombra el LLM con el que corre una sesión. La insignia muestra solo esto y
+// deja el id del modelo en su tooltip. Las configuraciones que vienen de variables de entorno pueden
+// llegar sin nombre, así que se recurre al id del modelo en vez de mostrar una insignia vacía.
 function resolutionLabel(r: TaskLLMResolution): string {
-  return r.name || r.model || "Unnamed Configuration";
+  return r.name || r.model || "Configuración sin nombre";
 }
 
-// fmtBytes renders a human file size for attachment chips (mirrors transcript.tsx).
+// fmtBytes muestra un tamaño de archivo legible en los chips de adjuntos (igual que transcript.tsx).
 function fmtBytes(n: number): string {
   if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
   if (n >= 1 << 10) return `${(n / (1 << 10)).toFixed(1)} KB`;
   return `${n} B`;
 }
 
-// ── Reliability model (see docs/task-session-history-sse-remediation.md) ──────────
-// The task's activity is NO LONGER one unbounded `allActivity` array replayed from
-// SSE since=0. Instead:
-//   • Each UI session (main | plan | intent:<id>) has its own lazily-loaded, reverse-
-//     paginated cache (SessionState below). Opening a session loads only its latest
-//     page; scrolling up pages older history in.
-//   • A single task-level SSE (opened at since=snapshot_cursor from the first history
-//     page) tails ALL agents' new activity; frames are dispatched by session_key.
-//   • History + SSE meet gap-free at snapshot_cursor and are merged by seq (dedup),
-//     so refresh / tab-switch / sleep / reconnect never drop the newest records.
+// ── Modelo de fiabilidad ──────────
+// La actividad de la tarea YA NO es un único arreglo `allActivity` sin límite que se reproduce desde
+// SSE since=0. En su lugar:
+//   • Cada sesión de la interfaz (main | plan | intent:<id>) tiene su propia caché de carga diferida y
+//     paginación inversa (SessionState más abajo). Abrir una sesión carga solo su última página;
+//     desplazarse hacia arriba trae páginas de historial más antiguas.
+//   • Un único SSE a nivel de tarea (abierto en since=snapshot_cursor de la primera página del
+//     historial) sigue la actividad nueva de TODOS los agentes; las tramas se reparten por session_key.
+//   • Historial + SSE se unen sin huecos en snapshot_cursor y se fusionan por seq (sin duplicados),
+//     así que actualizar / cambiar de pestaña / suspender / reconectar nunca pierde los registros más nuevos.
 
-const PAGE = 200; // history page size
-const SYSTEM_SCAN_PAGE = 500; // generic activity pages scanned to recover sparse system audit events
-const MAX_KEEP = 4000; // per-session in-memory cap; older pages re-fetched on scroll-up
-const STREAM_WINDOW_MS = 5000; // "live" = activity seen within this window
+const PAGE = 200; // tamaño de página del historial
+const SYSTEM_SCAN_PAGE = 500; // páginas de actividad genérica que se recorren para recuperar eventos de auditoría de system dispersos
+const MAX_KEEP = 4000; // límite en memoria por sesión; las páginas más antiguas se vuelven a pedir al desplazarse hacia arriba
+const STREAM_WINDOW_MS = 5000; // «en vivo» = actividad vista dentro de esta ventana
 const MAX_WORKER_MESSAGE_CHARS = 4000;
 
 function newWorkerMessageRequestID(): string {
@@ -112,18 +112,18 @@ function workerMessageCharCount(value: string): number {
   return Array.from(value).length;
 }
 
-// One session's lazily-loaded, reverse-paginated cache. `lastTs`/`unread` are kept
-// live even for sessions that were never opened, so the list shows liveness + unread
-// without holding their full history.
+// Caché de una sesión, de carga diferida y paginación inversa. `lastTs`/`unread` se mantienen al
+// día incluso en sesiones que nunca se abrieron, para que la lista muestre si están activas + los no
+// leídos sin guardar su historial completo.
 type SessionState = {
   items: Activity[];
   loaded: boolean;
   loading: boolean;
   loadingMore: boolean;
-  hasMore: boolean; // older history remains above the loaded window
-  earliestSeq: number; // earliest loaded id — reverse-pagination anchor
+  hasMore: boolean; // queda historial más antiguo por encima de la ventana cargada
+  earliestSeq: number; // id más antiguo cargado: ancla de la paginación inversa
   unread: number;
-  lastTs: string; // most-recent activity time (drives live badge; updated even when unloaded)
+  lastTs: string; // hora de la actividad más reciente (determina la insignia en vivo; se actualiza incluso sin cargar)
   error?: string;
 };
 type SessionStore = Record<string, SessionState>;
@@ -141,19 +141,19 @@ function emptyState(): SessionState {
   };
 }
 
-// sessionKeyOf routes an activity to its stable session key. worker="planner" covers
-// BOTH the Goal Agent's round-0 decomposition and the Planner (single Plan session).
+// sessionKeyOf dirige una actividad a su clave de sesión estable. worker="planner" abarca TANTO
+// la descomposición de la ronda 0 del Goal Agent COMO el Planner (una única sesión Plan).
 function sessionKeyOf(a: Activity): string {
   if (a.worker === "system" || a.kind === "llm_switch" || a.kind === "llm_failover") return "system";
-  if (a.worker === "mainagent") return `main:${a.main_seg ?? 0}`; // one key per conversation segment
+  if (a.worker === "mainagent") return `main:${a.main_seg ?? 0}`; // una clave por segmento de conversación
   if (a.worker === "planner") return "plan";
   if (a.intent_id) return `intent:${a.intent_id}`;
   return "unknown";
 }
 
-// mergeBySeq unions two activity lists by seq (dedup) in ascending seq order. Every
-// data source — latest page, older page, SSE compensation, live tail — goes through
-// this, so history responses can never clobber live records received meanwhile.
+// mergeBySeq une dos listas de actividad por seq (sin duplicados) en orden ascendente de seq. Todas
+// las fuentes de datos (última página, página más antigua, compensación de SSE, seguimiento en vivo)
+// pasan por aquí, así que las respuestas del historial nunca pueden pisar registros en vivo recibidos entretanto.
 function mergeBySeq(current: Activity[], incoming: Activity[]): Activity[] {
   if (!incoming.length) return current;
   const bySeq = new Map<number, Activity>();
@@ -162,31 +162,32 @@ function mergeBySeq(current: Activity[], incoming: Activity[]): Activity[] {
   return [...bySeq.values()].sort((p, q) => p.seq - q.seq);
 }
 
-// statusIcon maps a session status to its icon. Worker terminal states are
-// distinct & color-coded: 完成(绿勾圈) / 取消停止(琥珀斜杠圈) / 出错(红叉圈) /
-// 步数耗尽(紫). running=蓝色转圈, pending(待领取)=灰时钟.
+// statusIcon asocia el estado de una sesión con su icono. Los estados terminales del worker son
+// distintos y tienen código de color: completado (círculo verde con marca) / cancelado o detenido
+// (círculo ámbar con barra) / error (círculo rojo con cruz) / pasos agotados (violeta).
+// running = círculo azul girando, pending (por reclamar) = reloj gris.
 function statusIcon(status: SessionStatus) {
   switch (status) {
-    case "running": // 执行中
+    case "running": // en ejecución
       return <Loader2Icon className="size-3.5 animate-spin text-blue-500" />;
     case "paused":
       return <PauseIcon className="size-3.5 text-amber-500" />;
-    case "pending": // 待领取(open intent)
+    case "pending": // por reclamar (intent en open)
       return <ClockIcon className="size-3.5 text-muted-foreground" />;
-    case "done": // 完成
+    case "done": // completado
       return <CircleCheckIcon className="size-3.5 text-emerald-500" />;
-    case "stopped": // 取消/停止(被 planner 终止)
+    case "stopped": // cancelado/detenido (terminado por el planner)
       return <CircleSlashIcon className="size-3.5 text-amber-500" />;
-    case "blocked": // 出错
+    case "blocked": // error
       return <CircleXIcon className="size-3.5 text-red-500" />;
-    case "exhausted": // 步数耗尽(撞 max_turns)
+    case "exhausted": // pasos agotados (llegó a max_turns)
       return <ZapOffIcon className="size-3.5 text-violet-500" />;
-    case "deleted": // 用户假删除
+    case "deleted": // borrado lógico del usuario
       return <CircleSlashIcon className="size-3.5 text-muted-foreground" />;
   }
 }
 
-// fmtTokens renders a compact token count (1234 → 1.2k, 2_000_000 → 2M).
+// fmtTokens muestra la cantidad de tokens de forma compacta (1234 → 1.2k, 2_000_000 → 2M).
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
   if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
@@ -202,7 +203,7 @@ const TokenMetrics = React.forwardRef<
     labels?: "short" | "long";
   }
 >(({ input, cache, output, labels = "short", className, ...props }, ref) => {
-  const names = labels === "short" ? ["In", "Buf", "Out"] : ["input", "cache", "output"];
+  const names = labels === "short" ? ["Ent", "Caché", "Sal"] : ["entrada", "caché", "salida"];
   const values = [input, cache, output];
   return (
     <span
@@ -221,9 +222,9 @@ const TokenMetrics = React.forwardRef<
     </span>
   );
 });
-TokenMetrics.displayName = "TokenMetrics";
+TokenMetrics.displayName = "Métricas de tokens";
 
-// fmtDuration renders an elapsed milliseconds span compactly (90s → 1m30s).
+// fmtDuration muestra de forma compacta un lapso en milisegundos (90s → 1m30s).
 function fmtDuration(ms: number): string {
   const s = Math.floor(ms / 1000);
   if (s < 60) return `${s}s`;
@@ -234,22 +235,22 @@ function fmtDuration(ms: number): string {
 }
 
 const roleMeta = {
-  mainagent: { label: "Main Agent", icon: UserIcon },
-  planner: { label: "Planning Planner", icon: BrainIcon },
+  mainagent: { label: "Agente principal", icon: UserIcon },
+  planner: { label: "Planificador", icon: BrainIcon },
   worker: { label: "Workers", icon: RadioIcon },
-  system: { label: "System Auditing", icon: HistoryIcon },
+  system: { label: "Auditoría del sistema", icon: HistoryIcon },
 } as const;
 
-// The main-agent session is the interactive entry point of this tab and has no
-// dedicated backend "sessions" endpoint — it is a fixed UI affordance whose
-// transcript is the main-agent activity stream (worker="mainagent") for the task.
-// A main-agent session is one resettable conversation segment. Segment 0 is the
-// original session; "新建会话" creates further segments (seq 1,2,…) so the agent
-// starts on a clean transcript while the task's graph/assets/goal stay shared. Each
-// segment is a switchable UI session; only the current (highest) one is writable.
+// La sesión del agente principal es el punto de entrada interactivo de esta pestaña y no tiene un
+// endpoint "sessions" propio en el backend: es un elemento fijo de la interfaz cuya transcripción es el
+// stream de actividad del agente principal (worker="mainagent") de la tarea.
+// Una sesión del agente principal es un segmento de conversación que se puede reiniciar. El segmento 0
+// es la sesión original; el botón «Nueva» crea más segmentos (seq 1,2,…) para que el agente empiece con una
+// transcripción limpia mientras el grafo/los activos/el objetivo de la tarea siguen compartidos. Cada
+// segmento es una sesión de la interfaz a la que se puede cambiar; solo se puede escribir en el actual (el más alto).
 const mainSessionId = (seg: number) => `s-main-${seg}`;
 const mainSessionKey = (seg: number) => `main:${seg}`;
-const mainSessionTitle = (seg: number) => `Main Agent · Session #${seg + 1}`;
+const mainSessionTitle = (seg: number) => `Agente principal · Sesión #${seg + 1}`;
 const MAIN_ID = mainSessionId(0);
 const MAIN_SESSION: Session = {
   id: MAIN_ID,
@@ -261,34 +262,34 @@ const MAIN_SESSION: Session = {
   seg: 0,
 };
 
-// The planner session is, like the main-agent session, a fixed UI affordance with
-// no dedicated backend "sessions" endpoint — its transcript is every activity step
-// the planner emits (worker === "planner", which also carries the Goal Agent's
-// round-0 decomposition; the planner carries no intent_id since it generates intents).
+// La sesión del planner es, como la del agente principal, un elemento fijo de la interfaz sin
+// endpoint "sessions" propio en el backend: su transcripción son todos los pasos de actividad que emite
+// el planner (worker === "planner", que también lleva la descomposición de la ronda 0 del Goal Agent; el
+// planner no lleva intent_id porque es quien genera las intenciones).
 const PLANNER_ID = "s-planner";
 const PLANNER_SESSION: Session = {
   id: PLANNER_ID,
   role: "planner",
-  title: "Planning Planner · Situation Assessment",
+  title: "Planificador · Evaluación de la situación",
   status: "running",
   live: true,
   last_activity: "",
 };
 
-// LLM provider switches are task-level audit events rather than agent output. The
-// history endpoint has no "system" filter, so this fixed session is populated by
-// scanning the generic incremental activity endpoint and then tailed by task SSE.
+// Los cambios de proveedor LLM son eventos de auditoría a nivel de tarea, no salida de un agente. El
+// endpoint de historial no tiene filtro "system", así que esta sesión fija se llena recorriendo el
+// endpoint genérico de actividad incremental y luego la sigue el SSE de la tarea.
 const SYSTEM_ID = "s-system";
 const SYSTEM_SESSION: Session = {
   id: SYSTEM_ID,
   role: "system",
-  title: "System Events · LLM Failover",
+  title: "Eventos del sistema · Conmutación de LLM",
   status: "done",
   live: false,
   last_activity: "",
 };
 
-// keyForSession maps a UI Session → its stable store key (main:<seg> | plan | intent:<id>).
+// keyForSession convierte una Session de la interfaz → su clave estable en el almacén (main:<seg> | plan | intent:<id>).
 function keyForSession(s: Session): string {
   if (s.role === "mainagent") return `main:${s.seg ?? 0}`;
   if (s.role === "planner") return "plan";
@@ -296,7 +297,7 @@ function keyForSession(s: Session): string {
   return `intent:${s.intent_id}`;
 }
 
-// Map an exploration intent (TaskNode) state → a session status the UI renders.
+// Convierte el state de una intención de exploración (TaskNode) → un estado de sesión que la interfaz muestra.
 function intentStatus(state: string): SessionStatus {
   switch (state) {
     case "done":
@@ -309,24 +310,24 @@ function intentStatus(state: string): SessionStatus {
       return "stopped";
     case "paused":
       return "paused";
-    case "open": // 待领取，区别于执行中
+    case "open": // por reclamar, distinto de en ejecución
       return "pending";
-    case "deleted": // 用户假删除
+    case "deleted": // borrado lógico del usuario
       return "deleted";
-    default: // running
+    default: // en ejecución
       return "running";
   }
 }
 
-// Derive worker sessions from running/open intents — there is no backend
-// sessions endpoint, so intents (≈ worker units) are the closest real source.
+// Deriva las sesiones de worker a partir de las intenciones en running/open: el backend no tiene un
+// endpoint de sesiones, así que las intenciones (≈ unidades de worker) son la fuente real más cercana.
 function intentToSession(n: TaskNode): Session {
   const label = (n.payload ?? "").trim();
   const state = intentStatus(n.state);
   return {
     id: n.id,
     role: "worker",
-    title: label || `Intent ${n.id}`,
+    title: label || `Intención ${n.id}`,
     status: state,
     live: !n.inherited && state === "running",
     last_activity: n.ts,
@@ -369,7 +370,7 @@ function SessionItem({
     s.role === "worker" &&
     !s.inherited &&
     !deleted &&
-    // pending = 待领(open)意图;连同运行中/已暂停都允许删除。
+    // pending = intención por reclamar (open); igual que las que están en ejecución/en pausa, se permite eliminarla.
     (s.status === "running" || s.status === "paused" || s.status === "pending");
   return (
     <div
@@ -391,7 +392,7 @@ function SessionItem({
         )}
         {s.inherited && s.source_task_id && (
           <Badge variant="outline" className="shrink-0">
-            Source #{s.source_task_id}
+            Origen #{s.source_task_id}
           </Badge>
         )}
         <span
@@ -401,7 +402,7 @@ function SessionItem({
         </span>
         {deleted && (
           <Badge variant="outline" className="shrink-0 border-destructive/40 text-destructive">
-            Deleted
+            Eliminada
           </Badge>
         )}
         {hasPending && <ShieldAlertIcon className="size-3.5 shrink-0 text-amber-500" />}
@@ -413,7 +414,7 @@ function SessionItem({
         {s.live && (
           <span className="inline-flex items-center gap-1 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400">
             <span className="size-1 animate-pulse rounded-full bg-blue-500" />
-            Real-time
+            En tiempo real
           </span>
         )}
       </button>
@@ -425,8 +426,8 @@ function SessionItem({
             size="icon-xs"
             onClick={onCancel}
             disabled={controlling}
-            title="Delete this Intent (reason required, optional soft/hard delete)"
-            aria-label="Delete this Intent (reason required, optional soft/hard delete)"
+            title="Eliminar esta intención (motivo obligatorio; borrado lógico o físico)"
+            aria-label="Eliminar esta intención (motivo obligatorio; borrado lógico o físico)"
             className="text-destructive hover:text-destructive"
           >
             <Trash2Icon />
@@ -456,7 +457,7 @@ function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
     <Tooltip>
       <TooltipTrigger asChild>
         <Badge variant="outline" className="max-w-60 shrink-0 font-normal" title={firstRawLabel}>
-          <span className="truncate">Current Asset: {firstLabel}</span>
+          <span className="truncate">Activo actual: {firstLabel}</span>
           {displayAssets.length > 1 && <span className="shrink-0 tabular-nums">+{displayAssets.length - 1}</span>}
         </Badge>
       </TooltipTrigger>
@@ -467,7 +468,7 @@ function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
               <div className="break-all font-mono text-xs">{asset.label.trim() || `#${asset.asset_id}`}</div>
               <div className="mt-0.5 text-xs text-muted-foreground">
                 {taskAssetTypeLabel(asset.type)} · {taskAssetSourceLabel(asset.source)}
-                {asset.inherited ? ` · Source Task #${asset.source_task_id}` : ""}
+                {asset.inherited ? ` · Tarea de origen #${asset.source_task_id}` : ""}
               </div>
               <div className="mt-0.5 [overflow-wrap:anywhere] text-xs">{asset.source_summary}</div>
             </div>
@@ -503,25 +504,27 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     }
     return undefined;
   }, [approvalFocus.state?.source]);
-  // Keep a located archived/older session selectable after leaving focus mode.
+  // Mantiene seleccionable una sesión archivada/antigua ya ubicada después de salir del modo de enfoque.
   const [locatedSession, setLocatedSession] = React.useState<{ taskId: string; session: Session }>();
   React.useEffect(() => {
     if (focusSession) setLocatedSession({ taskId, session: focusSession });
   }, [taskId, focusSession]);
   const retainedSession = locatedSession?.taskId === taskId ? locatedSession.session : undefined;
   const activeId = focusSession?.id ?? selectedSessionId;
-  // Main-agent conversation segments (newest-first); currentSeg is the writable one.
+  // Segmentos de conversación del agente principal (del más nuevo al más antiguo); currentSeg es el que admite escritura.
   const [mainSegs, setMainSegs] = React.useState<{ seq: number; created_at: string }[]>([{ seq: 0, created_at: "" }]);
   const [currentSeg, setCurrentSeg] = React.useState(0);
   const [creatingMain, setCreatingMain] = React.useState(false);
   const [confirmNewMain, setConfirmNewMain] = React.useState(false);
-  // 手机端（<lg）会话列表默认折叠：屏幕高度本就紧张，列表若固定占掉 10~15rem，
-  // 下方的会话记录会被挤到只剩标题与输入框。折叠后记录区拿到几乎全部高度，
-  // 点标题栏可展开选会话，选完自动收起。桌面端不受影响（lg 起始终展开）。
+  // En el teléfono (<lg) la lista de sesiones está plegada de forma predeterminada: la altura de la
+  // pantalla ya es escasa y, si la lista ocupara 10~15rem fijos, el registro de la sesión de abajo quedaría
+  // reducido al título y al cuadro de entrada. Plegada, el área de registro recibe casi toda la altura; al
+  // tocar la barra de título se despliega para elegir sesión y se pliega sola después de elegir. El
+  // escritorio no se ve afectado (desde lg siempre está desplegada).
   const [listOpen, setListOpen] = React.useState(false);
-  // Per-session lazily-loaded caches, keyed by session_key (main | plan | intent:<id>).
+  // Cachés de carga diferida por sesión, indexadas por session_key (main | plan | intent:<id>).
   const [store, setStore] = React.useState<SessionStore>({});
-  // Worker sessions derived from exploration intents (paged past the old 300 cap).
+  // Sesiones de worker derivadas de las intenciones de exploración (paginadas más allá del antiguo límite de 300).
   const [intents, setIntents] = React.useState<TaskNode[]>([]);
   const [intentAssets, setIntentAssets] = React.useState<IntentAsset[]>([]);
   const [olderIntents, setOlderIntents] = React.useState<TaskNode[]>([]);
@@ -536,12 +539,12 @@ export function SessionsTab({ taskId }: { taskId: string }) {
   const [controllingIntent, setControllingIntent] = React.useState<string | null>(null);
   const [cancelIntent, setCancelIntent] = React.useState<Session | null>(null);
   const [cancelReason, setCancelReason] = React.useState("");
-  // 删除模式:soft=假删除(默认,置 deleted + 记原因,保留数据)| hard=真删除(级联移除独占子孙)。
+  // Modo de eliminación: soft = borrado lógico (predeterminado: marca deleted + registra el motivo, conserva los datos) | hard = borrado físico (elimina en cascada los descendientes exclusivos).
   const [deleteMode, setDeleteMode] = React.useState<"soft" | "hard">("soft");
   const [workerMessage, setWorkerMessage] = React.useState("");
   const [workerMessageRequestId, setWorkerMessageRequestId] = React.useState("");
   const [workerMessageSending, setWorkerMessageSending] = React.useState(false);
-  // 方式1 文件上传:选好的附件(已落到任务工作目录 uploads/),随下条消息一起发。
+  // Vía 1, subida de archivos: los adjuntos elegidos (ya guardados en uploads/ del directorio de trabajo de la tarea) se envían con el siguiente mensaje.
   const [attachments, setAttachments] = React.useState<ChatAttachment[]>([]);
   const [uploading, setUploading] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -553,16 +556,16 @@ export function SessionsTab({ taskId }: { taskId: string }) {
       const r = await api.chatUpload("task", taskId, Array.from(files));
       setAttachments((prev) => [...prev, ...r.attachments]);
     } catch (e) {
-      toast.error(`Upload failed: ${(e as Error).message}`);
+      toast.error(`No se pudo subir: ${(e as Error).message}`);
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
 
-  // Start a fresh main-agent session: only the segment counter advances — the task's
-  // graph/assets/goal are untouched, so the agent continues over the same task with a
-  // clean context. The old segment stays as read-only history you can switch back to.
+  // Inicia una sesión nueva del agente principal: solo avanza el contador de segmentos; el
+  // grafo/los activos/el objetivo de la tarea no se tocan, así que el agente continúa la misma tarea con un
+  // contexto limpio. El segmento anterior queda como historial de solo lectura al que se puede volver.
   async function createMainSession() {
     if (creatingMain) return;
     setCreatingMain(true);
@@ -570,13 +573,13 @@ export function SessionsTab({ taskId }: { taskId: string }) {
       const r = await api.newMainSession(taskId);
       setMainSegs((prev) => [{ seq: r.seq, created_at: r.created_at }, ...prev.filter((m) => m.seq !== r.seq)]);
       setCurrentSeg(r.current ?? r.seq);
-      // Seed an empty, loaded state so the new (empty) session renders immediately.
+      // Siembra un estado vacío y ya cargado para que la sesión nueva (vacía) se muestre de inmediato.
       setStore((prev) => ({ ...prev, [mainSessionKey(r.seq)]: { ...emptyState(), loaded: true } }));
       setActiveId(mainSessionId(r.seq));
       setListOpen(false);
       setInput("");
     } catch (e) {
-      toast.error(`Failed to Create Session: ${(e as Error).message}`);
+      toast.error(`No se pudo crear la sesión: ${(e as Error).message}`);
     } finally {
       setCreatingMain(false);
       setConfirmNewMain(false);
@@ -596,7 +599,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     async (session: Session, action: "pause" | "resume" | "cancel", reason?: string, mode?: "soft" | "hard") => {
       if (!session.intent_id || session.inherited || controllingIntent) return;
       if (action === "cancel" && !reason?.trim()) {
-        toast.error("Please Provide Deletion Reason");
+        toast.error("Indica el motivo de la eliminación");
         return;
       }
       setControllingIntent(session.intent_id);
@@ -604,25 +607,27 @@ export function SessionsTab({ taskId }: { taskId: string }) {
         const res = await api.controlIntent(taskId, session.intent_id, action, reason, mode);
         if (action === "pause") {
           patchIntentState(session.intent_id, "paused");
-          toast.success(`Worker #${session.intent_id} Paused`);
+          toast.success(`Worker #${session.intent_id} en pausa`);
         } else if (action === "resume") {
           patchIntentState(session.intent_id, "open");
-          toast.success(`Worker #${session.intent_id} recovered, awaiting reassignment`);
+          toast.success(`Worker #${session.intent_id} reactivado, esperando reasignación`);
         } else if (mode === "hard") {
-          // 真删除:意图及独占下游已物理移除,从列表剔除该行。
+          // Borrado físico: la intención y sus descendientes exclusivos ya se eliminaron físicamente; se quita esa fila de la lista.
           patchIntentState(session.intent_id);
           const d = res.deleted;
-          const extra = d ? `(including ${d.intents} intents / ${d.facts} facts / ${d.findings} findings)` : "";
-          toast.success(`Worker #${session.intent_id} And its exclusive downstream have been fully deleted${extra}`);
+          const extra = d ? `(incluye ${d.intents} intenciones / ${d.facts} hechos / ${d.findings} hallazgos)` : "";
+          toast.success(
+            `El worker #${session.intent_id} y los nodos que dependían solo de él se eliminaron por completo${extra}`,
+          );
           setCancelReason("");
         } else {
-          // 假删除:意图置 deleted、记录删除原因,保留节点与产出。
+          // Borrado lógico: la intención pasa a deleted, se registra el motivo de la eliminación y se conservan el nodo y lo producido.
           patchIntentState(session.intent_id, "deleted");
-          toast.success(`Worker #${session.intent_id} Deleted (reason recorded, planner will replan accordingly)`);
+          toast.success(`Worker #${session.intent_id} eliminado (motivo registrado; el planificador replanificará)`);
           setCancelReason("");
         }
       } catch (error) {
-        toast.error(`Worker Operation failed: ${(error as Error).message}`);
+        toast.error(`Error en la operación del worker: ${(error as Error).message}`);
       } finally {
         setControllingIntent(null);
         setCancelIntent(null);
@@ -631,44 +636,44 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     [controllingIntent, patchIntentState, taskId],
   );
 
-  // SSE connection state — surfaced so a dropped realtime link is visible, never
-  // silently shown as "no messages".
+  // Estado de la conexión SSE: se expone para que una conexión en tiempo real caída sea visible y
+  // nunca se muestre en silencio como «no hay mensajes».
   const [sseLive, setSseLive] = React.useState(false);
-  // Whole-task token total (all agents), polled from the backend aggregate.
+  // Total de tokens de toda la tarea (todos los agentes), obtenido por sondeo del agregado del backend.
   const [taskTokens, setTaskTokens] = React.useState<TokenTotal | null>(null);
   const [sessionTokens, setSessionTokens] = React.useState<Record<string, SessionTokenUsage>>({});
   const [llmResolutions, setLLMResolutions] = React.useState<TaskLLMResolutions | null>(null);
-  // Pending intercept requests for this task — used to show warning icons on sessions.
+  // Solicitudes de intercepción pendientes de esta tarea: sirven para mostrar iconos de advertencia en las sesiones.
   const [pendingIntercepts, setPendingIntercepts] = React.useState<InterceptApprovalRow[]>([]);
 
-  // Refs backing SSE/loading without re-render churn.
-  const snapshotRef = React.useRef(0); // task-level snapshot cursor → SSE since=
+  // Refs que sostienen el SSE/la carga sin provocar renderizados repetidos.
+  const snapshotRef = React.useRef(0); // cursor de la instantánea a nivel de tarea → since= del SSE
   const esRef = React.useRef<EventSource | null>(null);
-  const activeKeyRef = React.useRef(mainSessionKey(0)); // current session key (for SSE dispatch/unread)
-  const atBottomRef = React.useRef(true); // transcript pinned to bottom?
+  const activeKeyRef = React.useRef(mainSessionKey(0)); // clave de la sesión actual (para repartir el SSE/no leídos)
+  const atBottomRef = React.useRef(true); // ¿la transcripción está fijada al final?
   const llmToastSeqRef = React.useRef<Set<number>>(new Set());
   const chatStatusRequestRef = React.useRef(0);
   const firstIntentsRef = React.useRef<TaskNode[]>([]);
-  // Per-key request token: a stale response for a key is ignored (guards fast
-  // latest/older interleaving). Writes are ALWAYS keyed, so a late response can only
-  // touch its own session cache — never the currently-viewed one (see §7.5).
+  // Token de solicitud por clave: se ignora una respuesta obsoleta para esa clave (protege ante
+  // intercalados rápidos entre última página y páginas antiguas). Las escrituras SIEMPRE van por clave, así
+  // que una respuesta tardía solo puede tocar la caché de su propia sesión, nunca la que se está viendo (ver §7.5).
   const reqTokenRef = React.useRef<Record<string, number>>({});
-  // Keys with a latest-page load in flight — dedups the double trigger where the
-  // first-load effect and the active-session effect both want "main" on mount (the
-  // former also opens the SSE, so it must not be pre-empted).
+  // Claves con una carga de última página en curso: evita el doble disparo cuando el effect de la
+  // primera carga y el de la sesión activa piden "main" a la vez al montar (el primero además abre el SSE,
+  // así que nada debe adelantársele).
   const loadingKeysRef = React.useRef<Set<string>>(new Set());
 
-  // ── store helpers ──────────────────────────────────────────────────────────────
+  // ── funciones auxiliares del almacén ───────────────────────────────────────────
   const patchStore = React.useCallback((key: string, fn: (s: SessionState) => SessionState) => {
     setStore((prev) => ({ ...prev, [key]: fn(prev[key] ?? emptyState()) }));
   }, []);
 
-  // Load a session's LATEST page (before=0) on first open. Keyed + request-token
-  // guarded so a switch away can't corrupt the view.
+  // Carga la ÚLTIMA página (before=0) de una sesión al abrirla por primera vez. Va por clave y protegida
+  // con token de solicitud, para que cambiar a otra sesión no pueda corromper la vista.
   const loadSession = React.useCallback(
     (key: string) => {
-      if (MOCK) return; // MOCK preloads everything up front
-      if (loadingKeysRef.current.has(key)) return; // already in flight (e.g. main on mount)
+      if (MOCK) return; // MOCK precarga todo por adelantado
+      if (loadingKeysRef.current.has(key)) return; // ya en curso (p. ej., main al montar)
       loadingKeysRef.current.add(key);
       const token = (reqTokenRef.current[key] ?? 0) + 1;
       reqTokenRef.current[key] = token;
@@ -710,7 +715,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
             patchStore(key, (s) => ({
               ...s,
               loading: false,
-              error: (error as Error).message || "Load Failed",
+              error: (error as Error).message || "No se pudo cargar",
             }));
           })
           .finally(() => loadingKeysRef.current.delete(key));
@@ -720,10 +725,10 @@ export function SessionsTab({ taskId }: { taskId: string }) {
       api
         .activityHistory(taskId, key, 0, PAGE)
         .then((r) => {
-          if (reqTokenRef.current[key] !== token) return; // superseded
+          if (reqTokenRef.current[key] !== token) return; // reemplazada por otra más reciente
           if (r.snapshotCursor > snapshotRef.current) snapshotRef.current = r.snapshotCursor;
           patchStore(key, (s) => {
-            const items = mergeBySeq(r.items, s.items); // keep any live frames arrived meanwhile
+            const items = mergeBySeq(r.items, s.items); // conserva las tramas en vivo que llegaron entretanto
             return {
               ...s,
               items,
@@ -738,14 +743,14 @@ export function SessionsTab({ taskId }: { taskId: string }) {
         })
         .catch((e) => {
           if (reqTokenRef.current[key] !== token) return;
-          patchStore(key, (s) => ({ ...s, loading: false, error: (e as Error).message || "Load Failed" }));
+          patchStore(key, (s) => ({ ...s, loading: false, error: (e as Error).message || "No se pudo cargar" }));
         })
         .finally(() => loadingKeysRef.current.delete(key));
     },
     [taskId, patchStore],
   );
 
-  // Load one older page (scroll-up) for a session, preserving scroll position.
+  // Carga una página más antigua de una sesión (al desplazarse hacia arriba) y conserva la posición de desplazamiento.
   const loadEarlier = React.useCallback(
     (key: string, viewport: () => HTMLElement | null) => {
       const st = store[key];
@@ -779,7 +784,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     [taskId, store, patchStore],
   );
 
-  // ── task token total (whole task, all agents) ───────────────────────────────────
+  // ── total de tokens de la tarea (toda la tarea, todos los agentes) ──────────────
   React.useEffect(() => {
     let alive = true;
     const load = () =>
@@ -791,7 +796,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
           setSessionTokens(Object.fromEntries(r.sessions.map((item) => [item.session, item])));
         })
         .catch(() => {
-          // Polling is best-effort; the next interval retries automatically.
+          // El sondeo se hace en la medida de lo posible; el siguiente intervalo reintenta automáticamente.
         });
     void load();
     const t = setInterval(load, 5000);
@@ -812,8 +817,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
           if (alive && chatStatusRequestRef.current === request) setMainChatRunning(running);
         })
         .catch(() => {
-          // Keep the last authoritative value. Before the first success, recent
-          // activity remains a conservative fallback.
+          // Conserva el último valor autoritativo. Antes del primer éxito, la actividad
+          // reciente sirve como respaldo conservador.
         });
     };
     void load();
@@ -833,7 +838,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
           if (alive) setLLMResolutions(value);
         })
         .catch(() => {
-          // Polling is best-effort; the next interval retries automatically.
+          // El sondeo se hace en la medida de lo posible; el siguiente intervalo reintenta automáticamente.
         });
     void load();
     const timer = setInterval(load, 10_000);
@@ -852,7 +857,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
           if (alive) setPendingIntercepts(rows.filter((r) => r.status === "pending"));
         })
         .catch(() => {
-          // Polling is best-effort; the next interval retries automatically.
+          // El sondeo se hace en la medida de lo posible; el siguiente intervalo reintenta automáticamente.
         });
     void load();
     const t = setInterval(load, 5000);
@@ -862,19 +867,19 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     };
   }, [taskId]);
 
-  // Re-render on a timer so "streaming" liveness recomputes as activity goes stale.
+  // Vuelve a renderizar con un temporizador para que el estado «transmitiendo» se recalcule a medida que la actividad envejece.
   const [, setTick] = React.useState(0);
   React.useEffect(() => {
     const id = setInterval(() => setTick((t) => t + 1), 1500);
     return () => clearInterval(id);
   }, []);
 
-  // ── first load + single task SSE ────────────────────────────────────────────────
-  // On task open: load Main's latest page, take the task-level snapshot cursor from
-  // it, THEN open ONE task SSE at since=snapshot_cursor. History covers id≤cursor and
-  // the SSE covers id>cursor with no gap. The SSE tails ALL agents; frames are routed
-  // by session_key. EventSource auto-reconnects and (via our `id:` lines → Last-Event-
-  // ID) resumes from the DB, so a dropped realtime link self-heals; seq-merge dedups.
+  // ── primera carga + SSE único de la tarea ───────────────────────────────────────
+  // Al abrir la tarea: carga la última página de Main, toma de ella el cursor de la instantánea a nivel de
+  // tarea y DESPUÉS abre UN SOLO SSE de la tarea en since=snapshot_cursor. El historial cubre id≤cursor y
+  // el SSE cubre id>cursor, sin huecos. El SSE sigue a TODOS los agentes; las tramas se dirigen por
+  // session_key. EventSource se reconecta solo y (mediante nuestras líneas `id:` → Last-Event-ID)
+  // reanuda desde la base de datos, así que una conexión en tiempo real caída se recupera sola; la fusión por seq elimina duplicados.
   React.useEffect(() => {
     setStore({});
     setIntents([]);
@@ -887,18 +892,18 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     setSessionTokens({});
     setLLMResolutions(null);
     setSseLive(false);
-    setActiveId(MAIN_ID); // a stale worker id from the previous task must not leak in
+    setActiveId(MAIN_ID); // un id de worker obsoleto de la tarea anterior no debe filtrarse aquí
     setMainSegs([{ seq: 0, created_at: "" }]);
     setCurrentSeg(0);
     snapshotRef.current = 0;
     llmToastSeqRef.current = new Set();
     reqTokenRef.current = {};
-    // Reserve the initial main key so the active-session effect (which fires for main on
-    // mount) won't double-load it and pre-empt the SSE opened here.
+    // Reserva la clave main inicial para que el effect de la sesión activa (que se dispara para main al
+    // montar) no la cargue dos veces ni se adelante al SSE que se abre aquí.
     loadingKeysRef.current = new Set([mainSessionKey(0)]);
     let alive = true;
 
-    // MOCK demo: no SSE backend — pull one activity snapshot and bucket by session.
+    // Demo MOCK: sin backend SSE; obtiene una instantánea de la actividad y la reparte por sesión.
     if (MOCK) {
       api
         .activity(taskId)
@@ -936,9 +941,9 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     const token = (reqTokenRef.current.mainboot ?? 0) + 1;
     reqTokenRef.current.mainboot = token;
     let bootKey = mainSessionKey(0);
-    // Resolve the main-agent segments first, then load the CURRENT segment's history and
-    // open the SSE from its snapshot cursor. The SSE tails all segments and routes each
-    // frame by session_key (main:<seg>), so switching segments needs no new stream.
+    // Primero resuelve los segmentos del agente principal, luego carga el historial del segmento ACTUAL y
+    // abre el SSE desde su cursor de instantánea. El SSE sigue todos los segmentos y dirige cada trama por
+    // session_key (main:<seg>), así que cambiar de segmento no requiere un stream nuevo.
     api
       .mainSessions(taskId)
       .then((ms) => {
@@ -968,19 +973,19 @@ export function SessionsTab({ taskId }: { taskId: string }) {
             unread: 0,
           };
         });
-        // Open the single task SSE from the snapshot cursor.
+        // Abre el SSE único de la tarea desde el cursor de la instantánea.
         const es = new EventSource(
           sseUrl(`/api/exploration/activity/stream?task=${encodeURIComponent(taskId)}&since=${snapshotRef.current}`),
         );
         esRef.current = es;
         es.onopen = () => setSseLive(true);
-        es.onerror = () => setSseLive(false); // EventSource auto-reconnects; DB compensates the gap
+        es.onerror = () => setSseLive(false); // EventSource se reconecta solo; la base de datos compensa el hueco
         es.onmessage = (e) => {
           let a: Activity;
           try {
             a = JSON.parse(e.data) as Activity;
           } catch {
-            return; // ignore malformed frame
+            return; // ignora la trama mal formada
           }
           if ((a.kind === "llm_switch" || a.kind === "llm_failover") && !llmToastSeqRef.current.has(a.seq)) {
             llmToastSeqRef.current.add(a.seq);
@@ -998,17 +1003,17 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 if (alive) setLLMResolutions(value);
               })
               .catch(() => {
-                // The periodic resolver poll will retry if this event-triggered refresh fails.
+                // El sondeo periódico del resolver reintentará si falla esta actualización disparada por un evento.
               });
           }
           const k = sessionKeyOf(a);
           setStore((prev) => {
             const cur = prev[k] ?? emptyState();
             const activeK = activeKeyRef.current;
-            // Merge into sessions that are loaded, actively loading, or the current
-            // view (so returning is instant + a frame that lands mid-load isn't lost).
-            // A cold, inactive session also keeps a tiny accounting tail so the
-            // sidebar can add the latest unfinished usage without loading history.
+            // Fusiona en las sesiones que están cargadas, cargándose o son la vista
+            // actual (así volver es instantáneo + no se pierde una trama que llega a mitad de la carga).
+            // Una sesión fría e inactiva también conserva una cola contable mínima, para que
+            // la barra lateral pueda sumar el último uso sin terminar sin cargar el historial.
             if (!cur.loaded && !cur.loading && k !== activeK) {
               const accountingItems =
                 a.kind === "usage" || a.kind === "result" ? mergeBySeq(cur.items, [a]).slice(-4) : cur.items;
@@ -1018,8 +1023,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
               };
             }
             let items = mergeBySeq(cur.items, [a]);
-            // Memory bound: trim oldest when over cap (older re-fetched on scroll-up),
-            // but never while the user is reading this session's history (scrolled up).
+            // Límite de memoria: recorta lo más antiguo al pasar el tope (lo antiguo se vuelve a pedir al
+            // desplazarse hacia arriba), pero nunca mientras el usuario lee el historial de esta sesión (desplazado hacia arriba).
             let hasMore = cur.hasMore;
             let earliestSeq = cur.earliestSeq;
             const trimmable = k !== activeK || atBottomRef.current;
@@ -1036,7 +1041,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
       .catch((err) => {
         if (!alive || reqTokenRef.current.mainboot !== token) return;
         if ((err as Error).message === "superseded") return;
-        patchStore(bootKey, (s) => ({ ...s, loading: false, error: (err as Error).message || "Load Failed" }));
+        patchStore(bootKey, (s) => ({ ...s, loading: false, error: (err as Error).message || "No se pudo cargar" }));
       })
       .finally(() => loadingKeysRef.current.delete(bootKey));
 
@@ -1056,7 +1061,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
           if (active) setIntentAssets(assets);
         })
         .catch(() => {
-          // The next poll retries; Worker controls and transcripts remain available.
+          // El siguiente sondeo reintenta; los controles y las transcripciones del Worker siguen disponibles.
         });
     void load();
     const timer = setInterval(load, 5000);
@@ -1066,7 +1071,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     };
   }, [taskId]);
 
-  // ── worker (intent) session list — paged, poll first page lightly ───────────────
+  // ── lista de sesiones de worker (intención): paginada, sondeo ligero de la primera página ──
   React.useEffect(() => {
     let active = true;
     firstIntentsRef.current = [];
@@ -1096,7 +1101,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
           setFirstIntentsHasMore(r.hasMore);
         })
         .catch(() => {
-          // Polling is best-effort; the next interval retries automatically.
+          // El sondeo se hace en la medida de lo posible; el siguiente intervalo reintenta automáticamente.
         });
     void load();
     const t = setInterval(load, 5000);
@@ -1123,7 +1128,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
         setHasLoadedOlderIntentsPage(true);
       })
       .catch(() => {
-        // A later manual retry can fetch this page again.
+        // Un reintento manual posterior puede volver a pedir esta página.
       })
       .finally(() => setLoadingOlderIntents(false));
   }, [taskId, intents, olderIntents, loadingOlderIntents]);
@@ -1132,7 +1137,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
   const allIntents = React.useMemo(() => {
     const byId = new Map<string, TaskNode>();
     for (const n of olderIntents) byId.set(n.id, n);
-    for (const n of intents) byId.set(n.id, n); // fresh poll wins over older snapshot
+    for (const n of intents) byId.set(n.id, n); // el sondeo reciente prevalece sobre la instantánea anterior
     return [...byId.values()].sort((a, b) => Number(b.id) - Number(a.id));
   }, [intents, olderIntents]);
   const intentAssetsByID = React.useMemo(() => {
@@ -1149,14 +1154,14 @@ export function SessionsTab({ taskId }: { taskId: string }) {
   const workerSessions = React.useMemo(() => allIntents.map(intentToSession), [allIntents]);
   const intentsHasMore = hasLoadedOlderIntentsPage ? olderIntentsHasMore : firstIntentsHasMore;
 
-  // For each worker session (intent), derive the display title from the intent
-  // payload summary. Also store the full TaskNode for the hover-JSON tooltip.
+  // Para cada sesión de worker (intención), deriva el título visible del resumen del payload
+  // de la intención. También guarda el TaskNode completo para el tooltip JSON al pasar el cursor.
   const sessionMeta = React.useMemo(() => {
     const map = new Map<string, { title: string; json: unknown; deleted: boolean; deleteReason: string }>();
     for (const node of allIntents) {
-      let title = `Intent ${node.id}`;
+      let title = `Intención ${node.id}`;
       let parsedPayload: unknown = node.payload;
-      // 假删除:意图 state='deleted',删除原因在独立字段 delete_reason 上。
+      // Borrado lógico: la intención queda con state='deleted' y el motivo va en el campo independiente delete_reason.
       const deleted = node.state === "deleted";
       const deleteReason = node.delete_reason ?? "";
       if (node.payload) {
@@ -1174,15 +1179,15 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     return map;
   }, [allIntents]);
 
-  // Returns true if any pending intercept belongs to this session.
-  // Worker agent_name format: "work#N · #intentID". Main/planner match by role key.
+  // Devuelve true si alguna intercepción pendiente pertenece a esta sesión.
+  // Formato de agent_name del worker: "work#N · #intentID". Main/planner se comparan por la clave de rol.
   const hasPendingForSession = React.useCallback(
     (s: Session): boolean => {
       if (s.inherited) return false;
       if (!pendingIntercepts.length) return false;
       if (s.role === "mainagent") return pendingIntercepts.some((r) => r.agent_name === "mainagent");
       if (s.role === "planner") return pendingIntercepts.some((r) => r.agent_name === "planner");
-      // Worker: extract intent ID from "work#N · #<intentID>"
+      // Worker: extrae el ID de la intención de "work#N · #<intentID>"
       return pendingIntercepts.some((r) => {
         const m = r.agent_name.match(/·\s*#(\d+)$/);
         return m ? m[1] === s.intent_id : false;
@@ -1191,7 +1196,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     [pendingIntercepts],
   );
 
-  // Liveness from each session's last-seen activity time (kept fresh by the 1.5s tick).
+  // Actividad en vivo según la hora de la última actividad vista de cada sesión (la mantiene al día el tick de 1.5s).
   const recentLive = React.useCallback(
     (key: string) => {
       const ts = store[key]?.lastTs;
@@ -1204,14 +1209,14 @@ export function SessionsTab({ taskId }: { taskId: string }) {
   const currentMainKey = mainSessionKey(currentSeg);
   const plannerLive = recentLive("plan");
 
-  // Which main segment is streaming RIGHT NOW. A main turn is serialized per task, so at
-  // most one segment is live. Gate on the real running flag (sending / mainChatRunning)
-  // rather than "recent activity", and drop it the moment the turn's terminal record
-  // (kind='result', or an error) lands — otherwise the badge lingers for STREAM_WINDOW_MS
-  // after the agent already finished. null = nothing running.
+  // Qué segmento main está transmitiendo AHORA MISMO. Los turnos de main se serializan por tarea, así que
+  // hay como máximo un segmento en vivo. Depende del indicador real de ejecución (sending / mainChatRunning)
+  // y no de la «actividad reciente», y se apaga en cuanto llega el registro terminal del turno
+  // (kind='result' o un error); si no, la insignia seguiría visible durante STREAM_WINDOW_MS después de que
+  // el agente ya terminó. null = no hay nada en ejecución.
   const liveMainSeg = React.useMemo<number | null>(() => {
     if (!(sending || mainChatRunning)) return null;
-    // the streaming segment is the one with the freshest activity (incl. the just-sent turn)
+    // el segmento que transmite es el que tiene la actividad más reciente (incluido el turno recién enviado)
     let seg = currentSeg;
     let bestTs = -1;
     for (const m of mainSegs) {
@@ -1228,8 +1233,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     return seg;
   }, [sending, mainChatRunning, mainSegs, store, currentSeg]);
 
-  // Every main-agent segment is an independent, interactive session (like the top-level
-  // chat conversations) — you can talk in any of them, newest-first.
+  // Cada segmento del agente principal es una sesión independiente e interactiva (como las conversaciones
+  // del chat de nivel superior): se puede hablar en cualquiera de ellas, de la más nueva a la más antigua.
   const mainSessions = React.useMemo<Session[]>(
     () =>
       mainSegs.map((m) => ({
@@ -1271,25 +1276,26 @@ export function SessionsTab({ taskId }: { taskId: string }) {
   const isSystem = active.role === "system";
   const activeKey = keyForSession(active);
   const activeState = store[activeKey];
-  // A main turn is serialized per task (chat lock), so "busy" is task-wide: while any
-  // main segment is mid-turn the active composer is disabled. Clear it the moment the
-  // active session's terminal record (kind='result', or an error) lands, so the input
-  // re-enables immediately instead of waiting for the next chat-status poll.
+  // Los turnos de main se serializan por tarea (lock del chat), así que «ocupado» vale para toda la tarea:
+  // mientras algún segmento main esté a mitad de un turno, el cuadro de redacción activo queda deshabilitado.
+  // Se libera en cuanto llega el registro terminal de la sesión activa (kind='result' o un error), para que
+  // la entrada se habilite de inmediato en vez de esperar al siguiente sondeo del estado del chat.
   const activeItems = activeState?.items ?? [];
   const activeLast = activeItems[activeItems.length - 1];
   const activeSettled =
     !!activeLast && (activeLast.kind === "result" || (activeLast.kind === "text" && activeLast.is_error));
   const mainBusy = isMain && (sending || (!activeSettled && (mainChatRunning ?? recentLive(activeKey))));
-  // 折叠态（手机端）标题栏要替代整张列表：显示当前会话名 + 其它会话的未读合计，
-  // 否则收起后既不知道自己在看哪个会话，也看不到别处有新消息。
+  // Plegada (en el teléfono), la barra de título reemplaza a toda la lista: muestra el nombre de la sesión
+  // actual + el total de no leídos de las demás; si no, al plegarla no se sabría qué sesión se está viendo ni
+  // se notaría que hay mensajes nuevos en otra.
   const activeDisplayTitle = (active.role === "worker" ? sessionMeta.get(active.id)?.title : "") || active.title;
   const hiddenUnread = React.useMemo(
     () => Object.entries(store).reduce((sum, [key, s]) => (key === activeKey ? sum : sum + s.unread), 0),
     [store, activeKey],
   );
 
-  // Keep the SSE dispatcher's notion of the active session current, and lazily load
-  // + clear unread whenever the active session changes.
+  // Mantiene al día la sesión activa que conoce el repartidor del SSE y, cada vez que cambia la
+  // sesión activa, hace la carga diferida + limpia los no leídos.
   // biome-ignore lint/correctness/useExhaustiveDependencies: cache updates must not reactivate the current session.
   React.useEffect(() => {
     activeKeyRef.current = activeKey;
@@ -1327,25 +1333,25 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     if (approvalFocus.state) atBottomRef.current = false;
   }, [approvalFocus.state]);
 
-  // Main agent is the human↔orchestrator CONSOLE: only the conversation (user msgs +
-  // the main agent's own replies/steps). Planner session shows planner steps; a
-  // worker session shows only its intent's activity, led by the intent objective.
+  // El agente principal es la CONSOLA humano↔orquestador: solo la conversación (mensajes del usuario +
+  // las respuestas/pasos del propio agente principal). La sesión del planner muestra los pasos del planner;
+  // la de un worker muestra solo la actividad de su intención, encabezada por el objetivo de la intención.
   const activity = React.useMemo(() => {
     const items = activeState?.items ?? [];
-    // The main-agent console renders purely from server data: the human turn is
-    // persisted+broadcast by the backend BEFORE it returns, so it arrives over the
-    // same SSE stream (worker="mainagent") as every agent step — no client-side
-    // optimistic echo, hence no fabricated seq that could collide with real DB ids.
+    // La consola del agente principal se renderiza solo con datos del servidor: el backend persiste y
+    // difunde el turno humano ANTES de responder, así que llega por el mismo stream SSE (worker="mainagent")
+    // que cada paso del agente; no hay eco optimista en el cliente y, por lo tanto, tampoco un seq inventado
+    // que pueda chocar con los ids reales de la base de datos.
     if (isMain) return items;
     if (isPlanner || isSystem) return items;
-    // Worker session: the intent leads the transcript as a right-aligned "user"-style
-    // message (the task handed to this worker), followed by its execution steps.
+    // Sesión de worker: la intención encabeza la transcripción como un mensaje alineado a la derecha, al
+    // estilo de "user" (la tarea entregada a este worker), seguido de sus pasos de ejecución.
     const intentTitle = sessionMeta.get(active.id)?.title ?? active.title;
     const intentMsg: Activity = {
-      seq: -1, // sorts/leads before any real step (real seq ≥ 0)
-      worker: items[0]?.worker ?? active.id, // reuse the lane so no worker chips appear
+      seq: -1, // se ordena/va antes que cualquier paso real (seq real ≥ 0)
+      worker: items[0]?.worker ?? active.id, // reutiliza el carril para que no aparezcan chips de worker
       ts: active.last_activity || "",
-      kind: "intent", // LLM-generated objective — rendered as a distinct (non-human) bubble
+      kind: "intent", // objetivo generado por el LLM: se muestra como una burbuja distinta (no humana)
       summary: intentTitle,
       source_task_id: active.source_task_id,
       inherited: active.inherited,
@@ -1364,7 +1370,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     sessionMeta,
   ]);
 
-  // seq of this session's most-recent TodoWrite call — for the Todo popover.
+  // seq de la llamada a TodoWrite más reciente de esta sesión, para el popover de Todo.
   const latestTodoSeq = React.useMemo(() => {
     for (let i = activity.length - 1; i >= 0; i--) {
       const a = activity[i];
@@ -1373,9 +1379,9 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     return null;
   }, [activity]);
 
-  // Persisted result totals come from the backend's full activity history. Only
-  // the latest unfinished usage frame is added client-side, so partial history
-  // pages cannot undercount completed runs or double-count the active one.
+  // Los totales de resultados persistidos vienen del historial completo de actividad del backend. En el
+  // cliente solo se suma la última trama de uso sin terminar, así que las páginas parciales del historial no
+  // pueden contar de menos las ejecuciones completadas ni contar dos veces la activa.
   const tokenForSession = React.useCallback(
     (key: string): TokenTotal => {
       const saved = sessionTokens[key];
@@ -1414,8 +1420,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
       0,
   };
 
-  // Run duration = span from this session's first step to its last (for a live
-  // session, "now" so it ticks up — the 1.5s setTick above re-renders it).
+  // Duración de la ejecución = lapso desde el primer paso de esta sesión hasta el último (en una sesión en
+  // vivo, «ahora», para que avance; el setTick de 1.5s de arriba la vuelve a renderizar).
   const runDuration = React.useMemo(() => {
     let min = Infinity,
       max = 0;
@@ -1430,7 +1436,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     return Math.max(0, end - min);
   }, [activity, active.live]);
 
-  // ---- transcript auto-scroll (open → bottom; stick to bottom unless scrolled up) ----
+  // ---- desplazamiento automático de la transcripción (al abrir → al final; sigue al final salvo que el usuario suba) ----
   const contentRef = React.useRef<HTMLDivElement | null>(null);
   const viewport = React.useCallback(
     () => (contentRef.current?.closest('[data-slot="scroll-area-viewport"]') as HTMLElement | null) ?? null,
@@ -1443,12 +1449,12 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     const onScroll = () => {
       if (approvalFocus.state && !focusHistory.ready) return;
       atBottomRef.current = vp.scrollTop + vp.clientHeight >= vp.scrollHeight - 60;
-      if (vp.scrollTop <= 80) loadEarlier(activeKeyRef.current, viewport); // near top → older page
+      if (vp.scrollTop <= 80) loadEarlier(activeKeyRef.current, viewport); // cerca del inicio → página más antigua
     };
     vp.addEventListener("scroll", onScroll, { passive: true });
     return () => vp.removeEventListener("scroll", onScroll);
   }, [viewport, activeId, loadEarlier, approvalFocus.state, focusHistory.ready]);
-  // open/switch a session → jump to the latest (bottom)
+  // al abrir/cambiar de sesión → salta a lo más reciente (al final)
   // biome-ignore lint/correctness/useExhaustiveDependencies: activeId intentionally scrolls a newly selected session.
   React.useLayoutEffect(() => {
     const vp = viewport();
@@ -1457,21 +1463,21 @@ export function SessionsTab({ taskId }: { taskId: string }) {
       atBottomRef.current = true;
     }
   }, [activeId, viewport, approvalFocus.state]);
-  // new activity → stick to bottom only if the user is already pinned there
+  // actividad nueva → sigue al final solo si el usuario ya estaba fijado ahí
   // biome-ignore lint/correctness/useExhaustiveDependencies: activity growth intentionally drives live-edge scrolling.
   React.useLayoutEffect(() => {
     if (approvalFocus.state || !atBottomRef.current) return;
     const vp = viewport();
     if (vp) vp.scrollTop = vp.scrollHeight;
   }, [activity, viewport, approvalFocus.state]);
-  // Lazy detail loads (AnswerBlock / ToolBlock / Markdown) grow the content AFTER the
-  // activity array settles, WITHOUT changing its reference — so the layout effects
-  // above never re-fire and a freshly opened session would leave its last message
-  // scrolled partly off-screen (the final answer expands from a one-line summary to
-  // full markdown below the fold). A ResizeObserver re-pins to the bottom on any
-  // height change while the user is still at the bottom, so opening the main agent
-  // lands on the last message fully shown. contentRef's div is always mounted, so the
-  // observer catches the transcript mounting + each detail expanding.
+  // Las cargas diferidas de detalle (AnswerBlock / ToolBlock / Markdown) hacen crecer el contenido DESPUÉS
+  // de que el arreglo de actividad se estabiliza, SIN cambiar su referencia; por eso los layout effects de
+  // arriba no se vuelven a disparar y una sesión recién abierta dejaría su último mensaje parcialmente fuera
+  // de la pantalla (la respuesta final pasa de un resumen de una línea a Markdown completo por debajo de lo
+  // visible). Un ResizeObserver vuelve a fijar al final ante cualquier cambio de altura mientras el usuario
+  // siga al final, así que abrir el agente principal deja el último mensaje completamente visible. El div de
+  // contentRef siempre está montado, por lo que el observer capta el montaje de la transcripción + la
+  // expansión de cada detalle.
   // biome-ignore lint/correctness/useExhaustiveDependencies: activeId intentionally rebinds the observer to the new session's content.
   React.useEffect(() => {
     const el = contentRef.current;
@@ -1496,10 +1502,10 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     const atts = attachments;
     if (side.handleCommand(text, () => setInput(""))) return;
     if ((!text && atts.length === 0) || sending || mainBusy) return;
-    // No optimistic echo: the backend persists+broadcasts the human turn before it
-    // returns, so it streams back over SSE (worker="mainagent") with its real DB
-    // seq — the transcript renders it from server data like every other step. Clear
-    // the composer eagerly for responsiveness; restore it if the send fails.
+    // Sin eco optimista: el backend persiste y difunde el turno humano antes de responder, así que
+    // vuelve por SSE (worker="mainagent") con su seq real de la base de datos, y la transcripción lo
+    // renderiza con datos del servidor como cualquier otro paso. El cuadro de redacción se vacía de
+    // inmediato para dar respuesta ágil; se restaura si falla el envío.
     setInput("");
     setAttachments([]);
     setSending(true);
@@ -1511,9 +1517,9 @@ export function SessionsTab({ taskId }: { taskId: string }) {
         setMainChatRunning(mode === "llm");
       })
       .catch((e) => {
-        setInput(text); // restore so the user doesn't lose their text / attachments
+        setInput(text); // se restaura para que el usuario no pierda su texto / adjuntos
         setAttachments(atts);
-        toast.error(`Send failed: ${(e as Error).message || "Please Try Again Later"}`);
+        toast.error(`No se pudo enviar: ${(e as Error).message || "Inténtalo de nuevo más tarde"}`);
       })
       .finally(() => setSending(false));
   }
@@ -1524,7 +1530,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     if (side.handleCommand(message, () => setWorkerMessage(""))) return;
     if (!intentId || active.inherited || active.status !== "paused" || workerMessageSending || !message) return;
     if (workerMessageCharCount(message) > MAX_WORKER_MESSAGE_CHARS) {
-      toast.error(`Message Cannot Exceed ${MAX_WORKER_MESSAGE_CHARS} characters`);
+      toast.error(`El mensaje no puede superar los ${MAX_WORKER_MESSAGE_CHARS} caracteres`);
       return;
     }
     const requestId = workerMessageRequestId || newWorkerMessageRequestID();
@@ -1533,23 +1539,23 @@ export function SessionsTab({ taskId }: { taskId: string }) {
     api
       .sendWorkerMessage(taskId, intentId, message, requestId)
       .then((result) => {
-        // The server records the user turn and streams the run over SSE, so there is
-        // no optimistic insert: the message and the continuation arrive live.
+        // El servidor registra el turno del usuario y transmite la ejecución por SSE, así que no hay
+        // inserción optimista: el mensaje y la continuación llegan en vivo.
         patchIntentState(intentId, result.state);
         setWorkerMessage("");
         setWorkerMessageRequestId("");
-        toast.success(`Message Sent To Worker #${intentId}, Continued Immediately`);
+        toast.success(`Mensaje enviado al worker #${intentId}, que continúa de inmediato`);
       })
       .catch((error) => {
-        toast.error(`Send failed: ${(error as Error).message || "Please Try Again Later"}`);
+        toast.error(`No se pudo enviar: ${(error as Error).message || "Inténtalo de nuevo más tarde"}`);
       })
       .finally(() => setWorkerMessageSending(false));
   }
 
   const mainLoaded = !!store[currentMainKey]?.loaded;
-  // 发送键位由系统设置决定（localStorage），默认 Enter 发送。
+  // La tecla de envío se define en los ajustes del sistema (localStorage); de forma predeterminada, Enter envía.
   const sendMode = useChatSendMode();
-  // What the transcript pane should show for the active session.
+  // Qué debe mostrar el panel de transcripción para la sesión activa.
   const showLoader = !activeState || (activeState.loading && !activeState.loaded);
   const resolutionForSession = (session: Session): TaskLLMResolution | undefined => {
     if (!llmResolutions || session.inherited || session.role === "system") return undefined;
@@ -1563,9 +1569,9 @@ export function SessionsTab({ taskId }: { taskId: string }) {
 
   return (
     <TooltipProvider delayDuration={300}>
-      {/* Reserved height: page header (title row + target) + Tabs ≈ 7.5rem)+ Content Padding (Mobile) p-4,
-        Desktop: lg:p-6, with extra scroll margin; allocate 10rem / 13rem for two breakpoints: Mobile
-        Keeping 13rem wastes 3rem of record height. */}
+      {/* Altura reservada: encabezado de la página (fila del título + objetivo) + Tabs ≈ 7.5rem) + padding de Content (en el teléfono p-4,
+        en el escritorio lg:p-6), más un margen de desplazamiento; se asignan 10rem / 13rem para los dos breakpoints: en el teléfono
+        mantener 13rem desperdicia 3rem de altura del registro. */}
       <div
         className={cn(
           "grid h-[calc(100svh-10rem)] min-h-0 grid-cols-1 gap-4",
@@ -1573,7 +1579,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
           "lg:h-[calc(100svh-13rem)] lg:grid-cols-[18rem_1fr] lg:grid-rows-[minmax(0,1fr)]",
         )}
       >
-        {/* Left: session list */}
+        {/* Izquierda: lista de sesiones */}
         <div className="flex min-h-0 flex-col overflow-hidden rounded-lg border bg-card">
           <div className="border-b px-3 py-2">
             <div className="flex items-center justify-between gap-2">
@@ -1587,7 +1593,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 <ChevronDownIcon
                   className={cn("size-3.5 shrink-0 transition-transform lg:hidden", !listOpen && "-rotate-90")}
                 />
-                <span className="shrink-0">Session List</span>
+                <span className="shrink-0">Lista de sesiones</span>
                 {!listOpen && (
                   <>
                     <span className="min-w-0 truncate text-foreground lg:hidden" title={activeDisplayTitle}>
@@ -1607,17 +1613,21 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                     "inline-flex items-center gap-1 text-[10px]",
                     sseLive ? "text-emerald-500" : "text-amber-500",
                   )}
-                  title={sseLive ? "Live connection healthy" : "Live connection lost, reconnecting automatically (history still visible)"}
+                  title={
+                    sseLive
+                      ? "Conexión en vivo estable"
+                      : "Se perdió la conexión en vivo; reconectando automáticamente (el historial sigue visible)"
+                  }
                 >
                   {sseLive ? (
                     <>
                       <span className="size-1 animate-pulse rounded-full bg-emerald-500" />
-                      Real-time
+                      En tiempo real
                     </>
                   ) : (
                     <>
                       <WifiOffIcon className="size-3" />
-                      Reconnecting
+                      Reconectando
                     </>
                   )}
                 </span>
@@ -1627,7 +1637,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                    <span>Total Tasks</span>
+                    <span>Total de tareas</span>
                     <span>·</span>
                     <TokenMetrics
                       input={taskTokens.input_tokens}
@@ -1637,8 +1647,9 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                   </div>
                 </TooltipTrigger>
                 <TooltipContent>
-                  Input {taskTokens.input_tokens.toLocaleString()} · Output {taskTokens.output_tokens.toLocaleString()} ·
-                  Cache Read {taskTokens.cache_read_tokens.toLocaleString()} · Cache Write{" "}
+                  Entrada {taskTokens.input_tokens.toLocaleString()} · Salida{" "}
+                  {taskTokens.output_tokens.toLocaleString()} · Lectura de caché{" "}
+                  {taskTokens.cache_read_tokens.toLocaleString()} · Escritura de caché{" "}
                   {taskTokens.cache_write_tokens.toLocaleString()}
                 </TooltipContent>
               </Tooltip>
@@ -1667,8 +1678,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                           type="button"
                           onClick={() => setConfirmNewMain(true)}
                           disabled={creatingMain}
-                          title="Create a new main agent session (clear context, preserve task state)"
-                          aria-label="Create new main agent session"
+                          title="Crear una sesión nueva del agente principal (limpia el contexto y conserva el estado de la tarea)"
+                          aria-label="Crear sesión nueva del agente principal"
                           className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent/60 hover:text-foreground disabled:opacity-50"
                         >
                           {creatingMain ? (
@@ -1676,7 +1687,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                           ) : (
                             <PlusIcon className="size-3.5" />
                           )}
-                          Create New
+                          Nueva
                         </button>
                       )}
                     </div>
@@ -1693,7 +1704,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                           onClick={() => {
                             approvalFocus.close();
                             setActiveId(s.id);
-                            setListOpen(false); // 手机端选完即收起，把高度还给会话记录
+                            setListOpen(false); // en el teléfono se pliega al elegir y devuelve la altura al registro de la sesión
                             setWorkerMessage("");
                             setWorkerMessageRequestId("");
                           }}
@@ -1717,20 +1728,20 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                         ) : (
                           <RotateCwIcon className="size-3.5" />
                         )}
-                        Load Earlier Worker
+                        Cargar workers anteriores
                       </button>
                     )}
                   </div>
                 );
               })}
               {mainLoaded && !workerSessions.length && (
-                <div className="px-2 py-1 text-xs text-muted-foreground">No Active Worker Sessions.</div>
+                <div className="px-2 py-1 text-xs text-muted-foreground">No hay sesiones de worker activas.</div>
               )}
             </div>
           </ScrollArea>
         </div>
 
-        {/* Right: transcript */}
+        {/* Derecha: transcripción */}
         <SideQuestionWorkspace
           side={side}
           label={active.role === "worker" ? `Worker #${active.intent_id} · ${activeDisplayTitle}` : activeDisplayTitle}
@@ -1740,9 +1751,9 @@ export function SessionsTab({ taskId }: { taskId: string }) {
               {(() => {
                 const isWorker = active.role === "worker";
                 const meta = isWorker ? sessionMeta.get(active.id) : undefined;
-                // Worker: the intent moved into the transcript as a message, so the
-                // header shows a stable generic label (intent JSON stays on hover).
-                const title = isWorker ? "Worker Execute Session" : active.title;
+                // Worker: la intención pasó a la transcripción como un mensaje, así que el
+                // encabezado muestra una etiqueta genérica estable (el JSON de la intención sigue al pasar el cursor).
+                const title = isWorker ? "Sesión de ejecución del worker" : active.title;
                 const titleEl = <span className="min-w-0 truncate text-sm font-medium">{title}</span>;
                 return meta?.json ? (
                   <Tooltip>
@@ -1763,40 +1774,42 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                       variant="outline"
                       className="max-w-28 shrink-0 font-normal"
                       aria-label={
-                        activeResolution.available ? `Current configuration: ${resolutionLabel(activeResolution)}` : "Model unavailable"
+                        activeResolution.available
+                          ? `Configuración actual: ${resolutionLabel(activeResolution)}`
+                          : "Modelo no disponible"
                       }
                     >
                       <span className="truncate">
-                        {activeResolution.available ? resolutionLabel(activeResolution) : "Model unavailable"}
+                        {activeResolution.available ? resolutionLabel(activeResolution) : "Modelo no disponible"}
                       </span>
                     </Badge>
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="max-w-xs [overflow-wrap:anywhere]">
                     {activeResolution.available
                       ? [resolutionLabel(activeResolution), activeResolution.model].filter(Boolean).join(" / ")
-                      : activeResolution.reason || "No available LLM configuration"}
+                      : activeResolution.reason || "No hay configuraciones de LLM disponibles"}
                   </TooltipContent>
                 </Tooltip>
               )}
               {activeAssets && activeAssets.length > 0 && <WorkerAssetBadge assets={activeAssets} />}
               {active.inherited && active.source_task_id && (
-                <Badge variant="outline">Source Task #{active.source_task_id} · Read-only history</Badge>
+                <Badge variant="outline">Tarea de origen #{active.source_task_id} · Historial de solo lectura</Badge>
               )}
               {active.live && (
                 <span className="inline-flex items-center gap-1 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400">
                   <span className="size-1 animate-pulse rounded-full bg-blue-500" />
-                  Real-time
+                  En tiempo real
                 </span>
               )}
               {activeState?.hasMore && (
-                <span className="text-[10px] text-muted-foreground" title="Scroll up to load earlier history">
-                  ↑ Earlier history
+                <span className="text-[10px] text-muted-foreground" title="Sube para cargar el historial anterior">
+                  ↑ Historial anterior
                 </span>
               )}
               <div className="ml-auto flex min-w-0 max-w-full items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground max-sm:w-full max-sm:flex-wrap">
                 {tokenTotal.any && (
                   <Tooltip>
-                    {/* 手机端用短标签（入/缓/出）：长标签会把这一行撑成两行，进一步压缩记录区。 */}
+                    {/* En el teléfono se usan etiquetas cortas (Ent/Caché/Sal): las largas harían que esta fila ocupe dos líneas y reducirían aún más el área de registro. */}
                     <TooltipTrigger asChild>
                       <span className="inline-flex min-w-0 items-center">
                         <TokenMetrics
@@ -1816,20 +1829,20 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                       </span>
                     </TooltipTrigger>
                     <TooltipContent>
-                      Input {activeTokens.input_tokens.toLocaleString()} · Output{" "}
-                      {activeTokens.output_tokens.toLocaleString()} · Cache Read{" "}
-                      {activeTokens.cache_read_tokens.toLocaleString()} · Cache Write{" "}
+                      Entrada {activeTokens.input_tokens.toLocaleString()} · Salida{" "}
+                      {activeTokens.output_tokens.toLocaleString()} · Lectura de caché{" "}
+                      {activeTokens.cache_read_tokens.toLocaleString()} · Escritura de caché{" "}
                       {activeTokens.cache_write_tokens.toLocaleString()}
                     </TooltipContent>
                   </Tooltip>
                 )}
                 {runDuration != null && (
-                  <span className="inline-flex items-center gap-1" title="Runtime (first step → Last step)">
+                  <span className="inline-flex items-center gap-1" title="Duración (primer paso → último paso)">
                     <ClockIcon className="size-3" />
                     {fmtDuration(runDuration)}
                   </span>
                 )}
-                {isMain && <span>Interactive</span>}
+                {isMain && <span>Interactivo</span>}
               </div>
             </div>
             {(() => {
@@ -1839,13 +1852,14 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 <div className="flex items-start gap-2 border-b border-destructive/30 bg-destructive/5 px-4 py-2.5 text-xs">
                   <Trash2Icon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
                   <div className="min-w-0">
-                    <span className="font-medium text-destructive">This intent has been deleted by the user</span>
+                    <span className="font-medium text-destructive">El usuario eliminó esta intención</span>
                     <span className="text-muted-foreground">
-                      (Execution stopped; planner notified. Intent and output are retained, view history below.)
+                      (Ejecución detenida y planificador avisado. La intención y sus resultados se conservan; consulta
+                      el historial abajo.)
                     </span>
                     {dm.deleteReason && (
                       <p className="mt-1 break-words text-foreground">
-                        <span className="text-muted-foreground">Deletion reason: </span>
+                        <span className="text-muted-foreground">Motivo de eliminación: </span>
                         {dm.deleteReason}
                       </p>
                     )}
@@ -1863,34 +1877,34 @@ export function SessionsTab({ taskId }: { taskId: string }) {
               }}
               history={focusHistory}
             />
-            {/* Force Radix's internal viewport wrapper (display:table, sizes to content)
-            to block so wide/unbreakable steps (long commands, code, URLs) can't blow
-            out the width and defeat the truncation below — the transcript wraps to
-            the panel instead of overflowing horizontally. */}
+            {/* Fuerza a block el contenedor interno del viewport de Radix (display:table, se ajusta al
+            contenido) para que los pasos anchos/que no se pueden cortar (comandos largos, código, URL)
+            no desborden el ancho ni anulen el truncado de abajo: la transcripción ajusta línea según
+            el panel en vez de desbordarse horizontalmente. */}
             <ScrollArea type="auto" className="min-h-0 min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
               <div className="min-w-0 max-w-full p-4" ref={contentRef}>
                 {activeState?.loadingMore && (
                   <div className="flex items-center justify-center gap-2 pb-2 text-xs text-muted-foreground">
                     <Loader2Icon className="size-3.5 animate-spin" />
-                    Load earlier history…
+                    Cargar historial anterior…
                   </div>
                 )}
                 {showLoader ? (
                   <div className="flex items-center gap-2 pl-9 text-xs text-muted-foreground">
                     <Loader2Icon className="size-3.5 animate-spin" />
-                    Load activity stream…
+                    Cargando actividad…
                   </div>
                 ) : activeState?.error ? (
                   <div className="flex items-center gap-2 pl-9 text-xs text-red-500">
                     <CircleXIcon className="size-3.5" />
-                    Load failed: {activeState.error}
+                    No se pudo cargar: {activeState.error}
                     <Button
                       size="sm"
                       variant="ghost"
                       className="h-6 px-2 text-xs"
                       onClick={() => loadSession(activeKey)}
                     >
-                      Retry
+                      Reintentar
                     </Button>
                   </div>
                 ) : activity.length ? (
@@ -1903,7 +1917,9 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                   />
                 ) : (
                   <div className="pl-9 text-xs text-muted-foreground">
-                    {isMain ? "No dialogue yet. Send a message to the main Agent below to guide exploration or intervene." : "No activity records."}
+                    {isMain
+                      ? "Aún no hay diálogo. Envía un mensaje al agente principal para guiar la exploración o intervenir."
+                      : "Sin registros de actividad."}
                   </div>
                 )}
               </div>
@@ -1925,7 +1941,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                           type="button"
                           className="ml-0.5 text-muted-foreground hover:text-foreground"
                           onClick={() => setAttachments((p) => p.filter((x) => x.path !== a.path))}
-                          title="Remove"
+                          title="Quitar"
                         >
                           <XIcon className="size-3" />
                         </button>
@@ -1944,9 +1960,11 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                   <MentionTextarea
                     inputGroup
                     rows={1}
-                    aria-label="Message the main Agent"
+                    aria-label="Mensaje para el agente principal"
                     placeholder={
-                      mainBusy ? "Main Agent is running; you can type /btw to ask…" : "Message the main Agent, @ Reference vulnerabilities, assets, etc.…"
+                      mainBusy
+                        ? "El agente principal está en ejecución; escribe /btw para preguntar…"
+                        : "Escribe al agente principal; @ para citar vulnerabilidades, activos, etc.…"
                     }
                     value={input}
                     disabled={sending}
@@ -1964,13 +1982,13 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                       variant="ghost"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={mainBusy || uploading}
-                      title="Upload file"
-                      aria-label="Upload file"
+                      title="Subir archivo"
+                      aria-label="Subir archivo"
                     >
                       {uploading ? <Loader2Icon className="animate-spin" /> : <PaperclipIcon />}
                     </InputGroupButton>
                     {mainBusy && isBtwCommand(input) && (
-                      <InputGroupButton size="icon-xs" onClick={send} aria-label="Send bypass issue">
+                      <InputGroupButton size="icon-xs" onClick={send} aria-label="Enviar pregunta paralela">
                         <ArrowUpIcon />
                       </InputGroupButton>
                     )}
@@ -1981,8 +1999,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                         variant="destructive"
                         onClick={stop}
                         disabled={stopping}
-                        title="Stop current execution"
-                        aria-label="Stop current execution"
+                        title="Detener la ejecución actual"
+                        aria-label="Detener la ejecución actual"
                       >
                         {stopping ? <Loader2Icon className="animate-spin" /> : <SquareIcon />}
                       </InputGroupButton>
@@ -1993,8 +2011,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                         variant="default"
                         onClick={send}
                         disabled={(!input.trim() && attachments.length === 0) || sending}
-                        title="Send message"
-                        aria-label="Send message"
+                        title="Enviar mensaje"
+                        aria-label="Enviar mensaje"
                       >
                         {sending ? <Loader2Icon className="animate-spin" /> : <ArrowUpIcon />}
                       </InputGroupButton>
@@ -2010,8 +2028,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                   <MentionTextarea
                     inputGroup
                     rows={1}
-                    aria-label={`To Worker #${active.intent_id} Send message`}
-                    placeholder={`To Worker #${active.intent_id} Send message, @ Reference records, adjust execution direction…`}
+                    aria-label={`Enviar mensaje al worker #${active.intent_id}`}
+                    placeholder={`Escribe al worker #${active.intent_id}; @ para citar registros o ajustar el rumbo…`}
                     value={workerMessage}
                     onValueChange={(value) => {
                       setWorkerMessage(value);
@@ -2036,7 +2054,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                       {workerMessageCharCount(workerMessage)}/{MAX_WORKER_MESSAGE_CHARS}
                     </span>
                     {active.status === "running" && isBtwCommand(workerMessage) && (
-                      <InputGroupButton size="icon-xs" onClick={sendWorkerChat} aria-label="Send bypass issue">
+                      <InputGroupButton size="icon-xs" onClick={sendWorkerChat} aria-label="Enviar pregunta paralela">
                         <ArrowUpIcon />
                       </InputGroupButton>
                     )}
@@ -2047,8 +2065,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                         variant="destructive"
                         onClick={() => void controlWorker(active, "pause")}
                         disabled={controllingIntent === active.intent_id}
-                        title="Pause current Worker"
-                        aria-label="Pause current Worker"
+                        title="Pausar el worker actual"
+                        aria-label="Pausar el worker actual"
                       >
                         {controllingIntent === active.intent_id ? (
                           <Loader2Icon className="animate-spin" />
@@ -2064,13 +2082,13 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                           variant="ghost"
                           onClick={() => void controlWorker(active, "resume")}
                           disabled={controllingIntent === active.intent_id || workerMessageSending}
-                          title="Continue without sending a message"
-                          aria-label="Continue directly"
+                          title="Continuar sin enviar un mensaje"
+                          aria-label="Continuar directamente"
                         >
                           {controllingIntent === active.intent_id ? (
                             <Loader2Icon className="animate-spin" />
                           ) : (
-                            "Proceed directly"
+                            "Continuar directamente"
                           )}
                         </InputGroupButton>
                         <InputGroupButton
@@ -2082,8 +2100,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                             !workerMessage.trim() ||
                             workerMessageCharCount(workerMessage) > MAX_WORKER_MESSAGE_CHARS
                           }
-                          title="Send message"
-                          aria-label="Send message"
+                          title="Enviar mensaje"
+                          aria-label="Enviar mensaje"
                         >
                           {workerMessageSending ? <Spinner /> : <ArrowUpIcon />}
                         </InputGroupButton>
@@ -2114,18 +2132,21 @@ export function SessionsTab({ taskId }: { taskId: string }) {
         >
           <AlertDialogContent className="max-w-[min(32rem,calc(100vw-2rem))]">
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete Worker #{cancelIntent?.intent_id}?</AlertDialogTitle>
+              <AlertDialogTitle>¿Eliminar el worker #{cancelIntent?.intent_id}?</AlertDialogTitle>
               <AlertDialogDescription className="break-words whitespace-normal">
                 {deleteMode === "hard" ? (
                   <>
-                    <strong>Hard delete</strong> will physically remove this intent, and <strong>only what it supports</strong>
-                    downstream nodes (cascading to leaves to avoid orphaned data); shared nodes, goals, and root task facts will be retained.
-                    <strong>This operation cannot be undone.</strong> The planner will receive a deletion notice and replans accordingly.
+                    <strong>Borrado físico</strong> elimina por completo esta intención y{" "}
+                    <strong>los nodos que solo dependen de ella</strong> (en cascada hasta las hojas, para no dejar
+                    datos huérfanos); se conservan los nodos compartidos, los objetivos y los hechos de la tarea raíz.
+                    <strong>Esta operación no se puede deshacer.</strong> El planificador recibe el aviso y replanifica.
                   </>
                 ) : (
                   <>
-                    <strong>Soft delete</strong> will mark the intent as “Deleted” and record the deletion reason, intent nodes, and execution logs,
-                    All recorded facts and vulnerabilities <strong>are retained</strong>. Planners receive “intent deleted by user + reason” to replan.
+                    <strong>Borrado lógico</strong> marca la intención como “Eliminada” y registra el motivo; los nodos,
+                    los registros de ejecución y todos los hechos y vulnerabilidades guardados{" "}
+                    <strong>se conservan</strong>. El planificador recibe “intención eliminada por el usuario + motivo”
+                    para replanificar.
                   </>
                 )}
               </AlertDialogDescription>
@@ -2140,8 +2161,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                     deleteMode === "soft" ? "border-primary bg-primary/5" : "hover:bg-accent",
                   )}
                 >
-                  <div className="font-medium">Soft delete</div>
-                  <div className="text-xs text-muted-foreground">Retain data, traceable</div>
+                  <div className="font-medium">Borrado lógico</div>
+                  <div className="text-xs text-muted-foreground">Conserva los datos y la trazabilidad</div>
                 </button>
                 <button
                   type="button"
@@ -2151,33 +2172,33 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                     deleteMode === "hard" ? "border-destructive bg-destructive/5" : "hover:bg-accent",
                   )}
                 >
-                  <div className="font-medium">Permanent delete</div>
-                  <div className="text-xs text-muted-foreground">Cascade removal, irreversible</div>
+                  <div className="font-medium">Borrado permanente</div>
+                  <div className="text-xs text-muted-foreground">Elimina en cascada, irreversible</div>
                 </button>
               </div>
               <div className="grid gap-2">
                 <label htmlFor="cancel-reason" className="text-sm font-medium">
-                  Deletion reason (required)
+                  Motivo de eliminación (obligatorio)
                 </label>
                 <Textarea
                   id="cancel-reason"
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="Explain why this intent is deleted, e.g., wrong direction judgment / target expired / duplicate of another intent…"
+                  placeholder="Explica por qué eliminas esta intención, p. ej., rumbo equivocado / objetivo caducado / duplicada de otra intención…"
                   rows={3}
                   autoFocus
                 />
               </div>
             </div>
             <AlertDialogFooter>
-              <AlertDialogCancel>Back</AlertDialogCancel>
+              <AlertDialogCancel>Atrás</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 disabled={!cancelIntent || controllingIntent !== null || !cancelReason.trim()}
                 onClick={() => cancelIntent && void controlWorker(cancelIntent, "cancel", cancelReason, deleteMode)}
               >
                 {controllingIntent ? <Loader2Icon className="animate-spin" /> : <Trash2Icon />}
-                {deleteMode === "hard" ? "Delete permanently" : "Confirm deletion"}
+                {deleteMode === "hard" ? "Eliminar permanentemente" : "Confirmar eliminación"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -2186,15 +2207,16 @@ export function SessionsTab({ taskId }: { taskId: string }) {
         <AlertDialog open={confirmNewMain} onOpenChange={(open) => !open && setConfirmNewMain(false)}>
           <AlertDialogContent className="max-w-[min(32rem,calc(100vw-2rem))]">
             <AlertDialogHeader>
-              <AlertDialogTitle>Start new session?</AlertDialogTitle>
+              <AlertDialogTitle>¿Iniciar una sesión nueva?</AlertDialogTitle>
               <AlertDialogDescription className="break-words whitespace-normal">
-                Current session will be archived (switch back anytime); main Agent will continue with a clean context. Task graph, assets, and goals remain unaffected.
+                La sesión actual se archivará (puedes volver cuando quieras) y el agente principal seguirá con un
+                contexto limpio. El grafo, los activos y los objetivos de la tarea no cambian.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={creatingMain}>Cancel</AlertDialogCancel>
+              <AlertDialogCancel disabled={creatingMain}>Cancelar</AlertDialogCancel>
               <AlertDialogAction disabled={creatingMain} onClick={() => void createMainSession()}>
-                {creatingMain ? "Opening…" : "Start new session"}
+                {creatingMain ? "Abriendo…" : "Iniciar sesión nueva"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

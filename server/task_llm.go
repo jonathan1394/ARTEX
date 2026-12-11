@@ -20,7 +20,7 @@ import (
 )
 
 type taskAgentBundle struct {
-	runtime        *taskLLMRuntime // goal decomposition runtime
+	runtime        *taskLLMRuntime // entorno de ejecución de la descomposición de objetivos
 	plannerRuntime *taskLLMRuntime
 	workerRuntime  *taskLLMRuntime
 	mainRuntime    *taskLLMRuntime
@@ -78,9 +78,9 @@ func isTaskLLMChainExhausted(err error) bool {
 	return errors.As(err, &target) && target.chainExhausted
 }
 
-// isQuotaExhaustedError is intentionally strict. A generic 429, auth error,
-// network failure, or 5xx does not rotate providers; the response must explicitly
-// identify quota, credits, billing balance, or payment exhaustion.
+// isQuotaExhaustedError es estricto a propósito. Un 429 genérico, un error de autenticación,
+// una falla de red o un 5xx no cambian de proveedor; la respuesta debe identificar de forma
+// explícita que se agotaron la cuota, los créditos, el saldo de facturación o el pago.
 func isQuotaExhaustedError(err error) bool {
 	return err != nil && agent.IsQuotaExhaustedMessage(err.Error())
 }
@@ -90,8 +90,8 @@ type taskLLMSelection struct {
 	profileID int64
 	revision  int64
 	provider  llm.Provider
-	// retry 是这次选中的配置解析出来的重试参数(profile 覆盖 → 全局策略 → 内置默认)。
-	// 同 provider 安全窗口重试按它走,所以换了 profile 就换一套重试节奏。
+	// retry son los parámetros de reintento resueltos a partir de la configuración elegida esta vez (valor del perfil → política global → valores integrados).
+	// El reintento en la ventana segura con el mismo proveedor se rige por ellos, así que al cambiar de perfil cambia también el ritmo de reintentos.
 	retry agent.RetryConfig
 }
 
@@ -101,12 +101,14 @@ type taskLLMStreamHooks struct {
 	transition func(taskLLMSelection, db.TaskLLMTransition, error)
 }
 
-// current resolves the provider this role runs on, by precedence:
-// Agent 绑定 → 任务 LLM 配置链 → 全局/环境配置。
-// 绑定优先于任务链：某个角色被显式指定了模型，就一直跑在那个模型上；绑定不存在或
-// 构建失败时才降级到任务链，任务链为空时再降级到全局配置。
-// 返回的 profile id 只有走任务链时才非零 —— streamTaskLLM 以此判断额度错误是否
-// 应该推进任务的故障转移状态（绑定/全局路径不改任务链状态，沿用既有语义）。
+// current resuelve el proveedor con el que se ejecuta este rol, por orden de prioridad:
+// vínculo del agente → cadena de configuraciones de LLM de la tarea → configuración global/del entorno.
+// El vínculo tiene prioridad sobre la cadena de la tarea: si a un rol se le asignó un modelo de forma
+// explícita, siempre se ejecuta con ese modelo; solo si el vínculo no existe o no se puede construir se
+// degrada a la cadena de la tarea, y si esta está vacía, a la configuración global.
+// El id de perfil devuelto solo es distinto de cero cuando se usa la cadena de la tarea; streamTaskLLM lo
+// aprovecha para decidir si un error de cuota debe hacer avanzar el estado de conmutación por error de la
+// tarea (las vías de vínculo/global no modifican el estado de la cadena y mantienen la semántica existente).
 func (r *taskLLMRuntime) current() (taskLLMSelection, error) {
 	taskNum, err := parseTaskID(r.taskID)
 	if err != nil {
@@ -146,11 +148,11 @@ func (r *taskLLMRuntime) current() (taskLLMSelection, error) {
 	return sel, nil
 }
 
-// activeCfg resolves the task's currently-active LLM config, mirroring current()'s
-// source precedence (agent binding → active chain profile → global). Read-only and
-// best-effort: ok=false when nothing resolves, leaving the per-setting fallback to
-// the caller. If failover switches profiles, the change takes effect on the next
-// agent run (a fresh Session is built per run in captureRun).
+// activeCfg resuelve la configuración de LLM activa en este momento para la tarea, con la misma prioridad
+// de fuentes que current() (vínculo del agente → perfil activo de la cadena → global). Es de solo lectura y
+// hace lo posible: ok=false cuando no se resuelve nada, y deja el respaldo de cada ajuste a quien la llama.
+// Si la conmutación por error cambia de perfil, el cambio surte efecto en la siguiente ejecución del agente
+// (captureRun construye una Session nueva en cada ejecución).
 func (r *taskLLMRuntime) activeCfg() (agent.Config, bool) {
 	taskNum, err := parseTaskID(r.taskID)
 	if err != nil {
@@ -174,17 +176,17 @@ func (r *taskLLMRuntime) activeCfg() (agent.Config, bool) {
 	return agent.Config{}, false
 }
 
-// nonStreaming reports whether the task's currently-active LLM source is set to
-// non-streaming. Unresolvable → streaming (false), the safe default.
+// nonStreaming indica si la fuente de LLM activa de la tarea está configurada sin
+// streaming. Si no se puede resolver → streaming (false), el valor predeterminado seguro.
 func (r *taskLLMRuntime) nonStreaming() bool {
 	cfg, ok := r.activeCfg()
 	return ok && !cfg.Stream
 }
 
-// maxTokens returns the currently-active source's per-reply output cap.
-// Unresolvable → 0, i.e. send no cap, matching the pre-setting behaviour.
+// maxTokens devuelve el límite de salida por respuesta de la fuente activa en este momento.
+// Si no se puede resolver → 0, es decir, no se envía límite, igual que antes de que existiera el ajuste.
 func (r *taskLLMRuntime) maxTokens() int {
-	cfg, _ := r.activeCfg() // 未解析出配置时是零值 0
+	cfg, _ := r.activeCfg() // vale cero (0) si no se resolvió ninguna configuración
 	return cfg.MaxTokens
 }
 
@@ -196,9 +198,9 @@ func parseTaskID(id string) (int64, error) {
 	return n, nil
 }
 
-// streamHooks builds the failover/exhaustion callbacks shared by Stream and
-// Complete: how to read the current profile selection, how to mark it quota
-// exhausted, and how to emit a failover transition.
+// streamHooks construye los callbacks de conmutación por error/agotamiento que comparten Stream y
+// Complete: cómo leer la selección actual de perfil, cómo marcarlo con la cuota agotada
+// y cómo emitir una transición de conmutación.
 func (r *taskLLMRuntime) streamHooks() taskLLMStreamHooks {
 	return taskLLMStreamHooks{
 		current: r.current,
@@ -224,11 +226,11 @@ func (r *taskLLMRuntime) Stream(ctx context.Context, req llm.CompletionRequest) 
 	return streamTaskLLM(ctx, r.taskID, req, r.streamHooks())
 }
 
-// Complete is the non-streaming counterpart of Stream. A non-streaming call is
-// atomic — it never delivers partial output — so every failure is safe to retry
-// on the same provider or fail over to the next profile without risking
-// duplicated model output or tool execution (the "committed" bookkeeping the
-// streaming path needs is unnecessary here).
+// Complete es la contraparte sin streaming de Stream. Una llamada sin streaming es
+// atómica (nunca entrega una salida parcial), así que cualquier fallo se puede reintentar con
+// seguridad en el mismo proveedor o conmutar al siguiente perfil sin riesgo de duplicar la salida
+// del modelo ni la ejecución de herramientas (el registro de "committed" que necesita la vía con
+// streaming aquí no hace falta).
 func (r *taskLLMRuntime) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
 	ctx = llmrec.WithTaskID(ctx, r.taskID)
 	return completeTaskLLM(ctx, r.taskID, req, r.streamHooks())
@@ -246,18 +248,19 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 			usage   llm.Usage
 			callErr error
 		)
-		// 同 provider 安全窗口重试:非流式调用要么整体成功、要么整体失败,没有
-		// 中途已交付输出的问题,所以任何瞬时失败都可原样重试。
+		// Reintento en la ventana segura con el mismo proveedor: una llamada sin streaming tiene éxito o falla
+		// por completo, sin el problema de haber entregado parte de la salida, así que cualquier fallo transitorio
+		// puede reintentarse tal cual.
 		retries, backoffOf := sameProviderRetryPolicy(selection.retry)
 		for attempt := 0; ; attempt++ {
 			msg, sr, usage, callErr = selection.provider.Complete(ctx, req)
 			if callErr != nil && ctx.Err() == nil &&
 				attempt < retries && isRetryableStreamError(callErr) {
 				backoff := backoffOf(attempt)
-				log.Printf("[task-llm] task %s 非流式调用失败,%v 后同 provider 重试 (%d/%d): %v",
+				log.Printf("[task-llm] task %s: falló la llamada sin streaming; se reintenta en %v con el mismo provider (%d/%d): %v",
 					taskID, backoff, attempt+1, retries, callErr)
 				if sleepCtx(ctx, backoff) {
-					break // 退避期间 ctx 取消 → 停止重试
+					break // ctx cancelado durante la espera progresiva → deja de reintentar
 				}
 				continue
 			}
@@ -266,7 +269,7 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 		if callErr == nil {
 			return msg, sr, usage, nil
 		}
-		// profileID=0: 显式链已被清空;非额度错误:透传。二者都不改任务 failover 状态。
+		// profileID=0: la cadena explícita se vació; si no es un error de cuota, se transmite tal cual. Ninguno de los dos casos modifica el estado de failover de la tarea.
 		if selection.profileID == 0 || !isQuotaExhaustedError(callErr) {
 			return llm.Message{}, "", llm.Usage{}, callErr
 		}
@@ -280,7 +283,7 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 		if !transition.Stale && transition.NextProfileID == nil {
 			return llm.Message{}, "", llm.Usage{}, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, cause: callErr}
 		}
-		// 没有任何输出交付给调用方,换下一个 profile 重放同一逻辑请求是安全的。
+		// No se entregó ninguna salida a quien llama, así que es seguro repetir la misma solicitud lógica con el siguiente perfil.
 	}
 }
 
@@ -296,9 +299,11 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 			var pending []llm.StreamEvent
 			var streamErr error
 			retries, backoffOf := sameProviderRetryPolicy(selection.retry)
-			// 同 provider 安全窗口重试:committed 之前(还没向调用方交付任何输出)
-			// 的瞬时失败可以原样重放,不会重复模型输出或工具执行。committed 之后、
-			// ctx 取消、或确定性/额度错误则跳出,交给下方原有的透传/故障转移逻辑。
+			// Reintento en la ventana segura con el mismo proveedor: los fallos transitorios anteriores a committed
+			// (cuando todavía no se entregó ninguna salida a quien llama) pueden repetirse tal cual sin duplicar la
+			// salida del modelo ni la ejecución de herramientas. Después de committed, si ctx se cancela o si el error
+			// es determinista o de cuota, se sale del bucle y decide la lógica existente de más abajo (transmitir el
+			// error o conmutar).
 			for attempt := 0; ; attempt++ {
 				committed = false
 				pending = nil
@@ -328,10 +333,10 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 				if streamErr != nil && !committed && ctx.Err() == nil &&
 					attempt < retries && isRetryableStreamError(streamErr) {
 					backoff := backoffOf(attempt)
-					log.Printf("[task-llm] task %s 提交前流失败,%v 后同 provider 重试 (%d/%d): %v",
+					log.Printf("[task-llm] task %s: falló el stream antes de confirmar; se reintenta en %v con el mismo provider (%d/%d): %v",
 						taskID, backoff, attempt+1, retries, streamErr)
 					if sleepCtx(ctx, backoff) {
-						break // 退避期间 ctx 取消 → 停止重试
+						break // ctx cancelado durante la espera progresiva → deja de reintentar
 					}
 					continue
 				}
@@ -345,9 +350,9 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 				}
 				return
 			}
-			// profileID=0 means the explicit chain was cleared while this stable task
-			// bundle was still in use. Agent/global fallback errors follow the legacy
-			// behavior and never mutate task failover state.
+			// profileID=0 significa que la cadena explícita se vació mientras este conjunto estable de la tarea
+			// seguía en uso. Los errores del respaldo de agente/global conservan el comportamiento
+			// anterior y nunca modifican el estado de failover de la tarea.
 			if selection.profileID == 0 || !isQuotaExhaustedError(streamErr) {
 				for _, buffered := range pending {
 					if !yield(buffered, nil) {
@@ -361,9 +366,9 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 			if markErr != nil {
 				cause := fmt.Errorf("mark profile quota exhausted after %v: %w", streamErr, markErr)
 				if committed {
-					// Output may already have driven tool execution. Report the persistence
-					// failure, but classify it as router-handled so the worker does not
-					// replay the entire intent and duplicate those side effects.
+					// Es posible que la salida ya haya provocado la ejecución de herramientas. Se informa el fallo
+					// de persistencia, pero se clasifica como atendido por el router para que el worker no repita
+					// la intención completa y duplique esos efectos secundarios.
 					yield(llm.StreamEvent{}, &taskLLMError{taskID: taskID, cause: cause})
 				} else {
 					yield(llm.StreamEvent{}, cause)
@@ -377,8 +382,8 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 				yield(llm.StreamEvent{}, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, cause: streamErr})
 				return
 			}
-			// No event reached the caller, so replaying the same logical request on
-			// the next profile cannot duplicate model output or tool execution.
+			// Ningún evento llegó a quien llama, así que repetir la misma solicitud lógica con
+			// el siguiente perfil no puede duplicar la salida del modelo ni la ejecución de herramientas.
 		}
 	}
 }
@@ -394,23 +399,28 @@ func streamEventCommitsOutput(event llm.StreamEvent) bool {
 	}
 }
 
-// 提交前安全窗口内、对同一 provider 的【默认】重试次数。SDK 的 doStream 只重试建连
-// 阶段(拿到 200 之前);流一旦开始,中途断流 / overloaded / 流内 429 等瞬时故障会直接
-// 冒泡成 model_error,零重试。只要一个 token 都还没交给调用方(!committed),重放
-// 完全相同的请求就不会重复模型输出或工具副作用,因此这里补一层同 provider 退避重试,
-// 把这类抖动挡在意图整体重跑之前。可被 LLM 配置的重试覆盖/全局重试策略改写。
+// Número *predeterminado* de reintentos con el mismo proveedor dentro de la ventana segura previa a la
+// confirmación. doStream del SDK solo reintenta la fase de conexión (antes de recibir el 200); una vez
+// iniciado el stream, los fallos transitorios como un corte a mitad, overloaded o un 429 dentro del stream
+// suben directamente como model_error, sin ningún reintento. Mientras no se haya entregado ni un token a
+// quien llama (!committed), repetir exactamente la misma solicitud no duplica la salida del modelo ni los
+// efectos de las herramientas; por eso aquí se agrega una capa de reintentos con espera progresiva sobre el
+// mismo proveedor, que absorbe esas fluctuaciones antes de que la intención se vuelva a ejecutar por
+// completo. Se puede cambiar con los reintentos de la configuración de LLM o la política global de reintentos.
 const sameProviderStreamRetries = 2
 
-// sameProviderRetryBackoff 是第 attempt 次重试前的【默认】退避(0.5s、1s…,上限 4s),
-// 与 SDK 的指数梯度同风格但封顶更小,避免拖住 worker 的收尾/取消响应。
-// 以变量形式暴露,便于测试将退避置零。
+// sameProviderRetryBackoff es la espera *predeterminada* antes del reintento número attempt (0.5s, 1s…, con un
+// máximo de 4s). Sigue el mismo estilo exponencial del SDK, pero con un tope menor, para no retrasar la
+// respuesta del worker al cierre o a la cancelación.
+// Se expone como variable para que las pruebas puedan poner la espera en cero.
 var sameProviderRetryBackoff = func(attempt int) time.Duration {
 	return min(500*time.Millisecond*(1<<attempt), 4*time.Second)
 }
 
-// sameProviderRetryPolicy 解析这次调用用哪套同 provider 重试参数:配置里设了次数就
-// 用配置的(负数 = 关掉这层重试),设了间隔就把指数退避换成固定间隔,两者都没设时
-// 与改可配之前逐字节一致。
+// sameProviderRetryPolicy resuelve qué parámetros de reintento con el mismo proveedor usa esta llamada: si la
+// configuración define el número de intentos, se usa ese (negativo = desactiva esta capa de reintentos); si
+// define el intervalo, la espera exponencial se reemplaza por un intervalo fijo; si no define ninguno de los
+// dos, el comportamiento es idéntico, byte por byte, al de antes de que fuera configurable.
 func sameProviderRetryPolicy(r agent.RetryConfig) (retries int, backoff func(int) time.Duration) {
 	retries, backoff = sameProviderStreamRetries, sameProviderRetryBackoff
 	if r.StreamAttempts != 0 {
@@ -423,11 +433,12 @@ func sameProviderRetryPolicy(r agent.RetryConfig) (retries int, backoff func(int
 	return retries, backoff
 }
 
-// isRetryableStreamError 判断「提交前的流失败」是否值得在同一 provider 上重放。
-// 瞬时的传输中断 / 供应商过载 / 限流会自行恢复,可安全重试;而以下三类不重试:
-//   - 额度耗尽:交给 profile 故障转移处理,别在这里白烧重试
-//   - 上下文过长:相同请求重放也没用,交给 harness 的 reactive 压缩兜底
-//   - 4xx 确定性拒绝(400/401/403/404/422):到哪个 provider 都一样会失败
+// isRetryableStreamError decide si un «fallo del stream previo a la confirmación» merece repetirse en el mismo proveedor.
+// Los cortes transitorios de transporte, la sobrecarga del proveedor y los límites de velocidad se resuelven
+// solos y se pueden reintentar con seguridad; estos tres casos no se reintentan:
+//   - cuota agotada: la atiende la conmutación por error entre perfiles; no se gastan reintentos aquí
+//   - contexto demasiado largo: repetir la misma solicitud no sirve; queda a cargo de la compresión reactive del harness
+//   - rechazo determinista 4xx (400/401/403/404/422): fallaría igual con cualquier proveedor
 func isRetryableStreamError(err error) bool {
 	if err == nil {
 		return false
@@ -446,13 +457,13 @@ func isRetryableStreamError(err error) bool {
 			return false
 		}
 	}
-	// 其余(传输 reset/EOF/timeout、408/429/5xx、流内 error 事件如 anthropic
-	// overloaded_error 等)一律视为瞬时,允许重试。
+	// Todo lo demás (reset/EOF/timeout de transporte, 408/429/5xx, eventos error dentro del stream como
+	// overloaded_error de anthropic, etc.) se considera transitorio y se permite reintentar.
 	return true
 }
 
-// CompactionWindow mirrors current()'s precedence so the context window always
-// matches the provider the role will actually stream on.
+// CompactionWindow replica la prioridad de current() para que la ventana de contexto siempre
+// corresponda al proveedor con el que el rol realmente hará streaming.
 func (r *taskLLMRuntime) CompactionWindow() int {
 	if _, cfg, ok := r.s.agentBindingProvider(r.agentKey); ok {
 		return cfg.CompactionWindow()
@@ -486,11 +497,11 @@ func (r *taskLLMRuntime) CompactionWindow() int {
 	return minimum
 }
 
-// agentBindingProvider resolves the profile a role is explicitly bound to
-// (agents.llm_profile_id) — the highest-precedence level for task agents. ok=false
-// when the role has no binding or the bound profile no longer builds, so callers
-// fall through to the task chain. A bound profile stays exclusive unless
-// llm_pool_bind_fallback is on, which is what poolForBinding encodes.
+// agentBindingProvider resuelve el perfil al que un rol está vinculado de forma explícita
+// (agents.llm_profile_id), el nivel de mayor prioridad para los agentes de tareas. ok=false
+// cuando el rol no tiene vínculo o el perfil vinculado ya no se puede construir, para que quien
+// llama pase a la cadena de la tarea. Un perfil vinculado es exclusivo salvo que
+// llm_pool_bind_fallback esté activado, que es lo que codifica poolForBinding.
 func (s *Server) agentBindingProvider(agentKey string) (llm.Provider, agent.Config, bool) {
 	id := s.effectiveProfileForAgent(agentKey, nil)
 	if id == nil {
@@ -503,9 +514,9 @@ func (s *Server) agentBindingProvider(agentKey string) (llm.Provider, agent.Conf
 	return s.poolForBinding(*id, prov, cfg), cfg, true
 }
 
-// globalProvider returns the process-wide provider (persisted active profile or
-// environment config) — the last resort once a role has neither a binding nor a
-// task chain.
+// globalProvider devuelve el proveedor de todo el proceso (el perfil activo guardado o la
+// configuración del entorno): el último recurso cuando un rol no tiene vínculo ni cadena
+// de tarea.
 func (s *Server) globalProvider() (llm.Provider, agent.Config, bool) {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
@@ -515,10 +526,10 @@ func (s *Server) globalProvider() (llm.Provider, agent.Config, bool) {
 	return s.llmProv, s.llmCfg, true
 }
 
-// taskRuntimeAvailable reports whether every listed role can resolve a provider
-// under the runtime precedence in current(): the role's own binding first, then
-// the task chain, then global. An exhausted chain is a hard stop for unbound
-// roles rather than a silent fall through to global — same as current().
+// taskRuntimeAvailable indica si todos los roles enumerados pueden resolver un proveedor
+// con la prioridad de ejecución de current(): primero el vínculo propio del rol, luego
+// la cadena de la tarea y después el global. Una cadena agotada es un alto definitivo para los roles
+// sin vínculo, en lugar de pasar en silencio al global; igual que en current().
 func (s *Server) taskRuntimeAvailable(t *Task, agentKeys ...string) bool {
 	if t == nil || len(agentKeys) == 0 {
 		return false
@@ -564,37 +575,38 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	wk := agent.NewWorker(workerRuntime, "task-router", s.m.dir, tx, window, s.agentMaxTurns("worker"))
 	wk.SetFindingRecorder(s.evidenceStore())
 	wk.SetCompactionWindowResolver(workerRuntime.CompactionWindow)
-	wk.SetNonStreaming(workerRuntime.nonStreaming) // 按任务当前激活 profile 的流式开关(每轮读)
-	wk.SetMaxTokens(workerRuntime.maxTokens)       // 同上,输出上限也跟随当前激活 profile
-	wk.SetNoaEnabled(s.m.NoaCompactionEnabled)     // 实验功能:noa 上下文压缩(平台级开关,每 run 读)
+	wk.SetNonStreaming(workerRuntime.nonStreaming) // opción de streaming según el perfil activo de la tarea (se lee en cada ronda)
+	wk.SetMaxTokens(workerRuntime.maxTokens)       // igual que arriba: el límite de salida también sigue al perfil activo
+	wk.SetNoaEnabled(s.m.NoaCompactionEnabled)     // función experimental: compresión de contexto de noa (opción a nivel de plataforma, se lee en cada run)
 	wk.SetRunTimeout(time.Duration(s.agentRunSeconds("worker")) * time.Second)
 	wk.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	wk.SetWebSearch(s.webSearchFor("worker"))
-	wk.SetConstraintInject(s.constraintInjectWorker) // 操作约束注入 worker(可配置,默认开)
+	wk.SetConstraintInject(s.constraintInjectWorker) // inyecta las restricciones operativas en el worker (configurable, activado por defecto)
 	pl := agent.NewPlanner(plannerRuntime, "task-router", s.m.dir, tx, plannerRuntime.CompactionWindow(), s.agentMaxTurns("planner"))
 	pl.SetFindingRecorder(s.evidenceStore())
 	pl.SetCompactionWindowResolver(plannerRuntime.CompactionWindow)
 	pl.SetNonStreaming(plannerRuntime.nonStreaming)
 	pl.SetMaxTokens(plannerRuntime.maxTokens)
-	pl.SetNoaEnabled(s.m.NoaCompactionEnabled) // 实验功能:noa 上下文压缩(平台级开关,每 run 读)
+	pl.SetNoaEnabled(s.m.NoaCompactionEnabled) // función experimental: compresión de contexto de noa (opción a nivel de plataforma, se lee en cada run)
 	pl.SetKillWork(s.engine.KillWork)
 	pl.SetSteerWork(s.engine.SteerWork)
 	pl.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	pl.SetWebSearch(s.webSearchFor("planner"))
-	pl.SetConstraintInject(s.constraintInjectPlanner) // 操作约束注入 planner(可配置,默认开)
-	// cold-digest §7: 冷节点后台压缩。引擎经权威解析器实际驱动的就是这套 per-task planner
-	// (agentsForTask),Compactor 必须接在这里。走任务路由的 planner provider(§4:与 agent
-	// 同模型,随任务 LLM 链解析),压缩用 Complete 一次性生成 body。
+	pl.SetConstraintInject(s.constraintInjectPlanner) // inyecta las restricciones operativas en el planner (configurable, activado por defecto)
+	// cold-digest §7: compresión de nodos fríos en segundo plano. Lo que el motor ejecuta realmente a través del
+	// resolutor autoritativo es este planner por tarea (agentsForTask), así que el Compactor debe conectarse aquí.
+	// Usa el provider del planner enrutado por tarea (§4: el mismo modelo que el agente, resuelto con la cadena de
+	// LLM de la tarea) y genera el body de una sola vez con Complete.
 	pl.SetCompactor(agent.NewCompactor(plannerRuntime, "task-router"))
 	main := agent.NewMainAgent(mainRuntime, "task-router", s.m.dir, tx, mainRuntime.CompactionWindow(), s.agentMaxTurns("mainagent"))
 	main.SetFindingRecorder(s.evidenceStore())
 	main.SetCompactionWindowResolver(mainRuntime.CompactionWindow)
 	main.SetNonStreaming(mainRuntime.nonStreaming)
 	main.SetMaxTokens(mainRuntime.maxTokens)
-	main.SetNoaEnabled(s.m.NoaCompactionEnabled) // 实验功能:noa 上下文压缩(平台级开关,每 run 读)
+	main.SetNoaEnabled(s.m.NoaCompactionEnabled) // función experimental: compresión de contexto de noa (opción a nivel de plataforma, se lee en cada run)
 	main.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	main.SetWebSearch(s.webSearchFor("mainagent"))
-	main.SetSteerWork(s.engine.SteerWork) // steer_work：人对运行中 work 实时纠偏
+	main.SetSteerWork(s.engine.SteerWork) // steer_work: una persona corrige en tiempo real un work en ejecución
 	bundle := &taskAgentBundle{
 		runtime: goalRuntime, plannerRuntime: plannerRuntime, workerRuntime: workerRuntime,
 		mainRuntime: mainRuntime, pl: pl, wk: wk, main: main,
@@ -626,13 +638,13 @@ func (s *Server) emitTaskLLMTransition(t *Task, transition db.TaskLLMTransition,
 	}
 	mode := "automatic"
 	kind := "llm_switch"
-	summary := fmt.Sprintf("%s 额度不足", llmAuditProfileLabel(previous))
+	summary := fmt.Sprintf("%s sin cuota suficiente", llmAuditProfileLabel(previous))
 	if transition.NextProfileID != nil {
-		summary += fmt.Sprintf("，后续调用切换到 %s", llmAuditProfileLabel(next))
+		summary += fmt.Sprintf("; las siguientes llamadas usan %s", llmAuditProfileLabel(next))
 	} else {
 		mode = "exhausted"
 		kind = "llm_failover"
-		summary += "，配置链已耗尽"
+		summary += "; se agotó la cadena de configuraciones"
 	}
 	metadata, _ := json.Marshal(llmActivityMetadata{LLMTransition: llmTransitionAudit{
 		Mode: mode, Reason: cause.Error(), Previous: previous, Next: next,
@@ -647,18 +659,18 @@ func (s *Server) llmAuditProfile(id int64) *llmAuditProfile {
 	}
 	p, err := s.m.pg.ProfileByID(id)
 	if err != nil || p == nil {
-		return &llmAuditProfile{ID: id, Name: fmt.Sprintf("配置 #%d", id)}
+		return &llmAuditProfile{ID: id, Name: fmt.Sprintf("Configuración #%d", id)}
 	}
 	return &llmAuditProfile{ID: p.ID, Name: p.Name, Format: p.Format, Model: p.Model}
 }
 
 func llmAuditProfileLabel(profile *llmAuditProfile) string {
 	if profile == nil {
-		return "默认配置"
+		return "Configuración predeterminada"
 	}
 	name := profile.Name
 	if name == "" {
-		name = fmt.Sprintf("配置 #%d", profile.ID)
+		name = fmt.Sprintf("Configuración #%d", profile.ID)
 	}
 	detail := []string{}
 	if profile.Format != "" {
@@ -670,7 +682,7 @@ func llmAuditProfileLabel(profile *llmAuditProfile) string {
 	if len(detail) == 0 {
 		return name
 	}
-	return fmt.Sprintf("%s（%s）", name, strings.Join(detail, " / "))
+	return fmt.Sprintf("%s (%s)", name, strings.Join(detail, " / "))
 }
 
 func sameOptionalID(a, b *int64) bool {
@@ -689,9 +701,9 @@ func (s *Server) emitManualTaskLLMSwitch(t *Task, previousID, nextID *int64) db.
 	if nextID != nil {
 		next = s.llmAuditProfile(*nextID)
 	}
-	summary := fmt.Sprintf("用户手动将任务 LLM 从 %s 切换到 %s", llmAuditProfileLabel(previous), llmAuditProfileLabel(next))
+	summary := fmt.Sprintf("El usuario cambió manualmente el LLM de la tarea de %s a %s", llmAuditProfileLabel(previous), llmAuditProfileLabel(next))
 	metadata, _ := json.Marshal(llmActivityMetadata{LLMTransition: llmTransitionAudit{
-		Mode: "manual", Reason: "用户手动切换任务 LLM", Previous: previous, Next: next,
+		Mode: "manual", Reason: "El usuario cambió manualmente el LLM de la tarea", Previous: previous, Next: next,
 	}})
 	return s.engine.emitActivity(t, db.Activity{Worker: "system", Kind: "llm_switch", Summary: summary, Detail: summary, Metadata: metadata})
 }

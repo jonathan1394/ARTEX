@@ -12,44 +12,44 @@ import (
 	"time"
 )
 
-// DBFinding is a row in the standalone findings table. It persists across task
-// deletion unless the caller explicitly requests related finding cleanup.
+// DBFinding es una fila de la tabla independiente findings. Persiste tras la eliminación de la
+// tarea, salvo que quien llama pida explícitamente limpiar los hallazgos relacionados.
 type DBFinding struct {
 	TrafficCount          int
 	EvidenceVersion       int64
 	ReportEvidenceVersion int64
-	TrafficBindings       []FindingTrafficBinding // populated only for export
+	TrafficBindings       []FindingTrafficBinding // se llena solo para la exportación
 
 	ID              int64
 	TaskID          *int64
 	NodeID          *int64
 	VulnClass       string
-	Name            string // 漏洞名称(可读标题);为空时前端回退展示 VulnClass
+	Name            string // nombre de la vulnerabilidad (título legible); si está vacío, el frontend muestra VulnClass como respaldo
 	Severity        string
 	Summary         string
 	Evidence        string
 	Worker          string
 	AssetIDs        []int64
 	Status          string
-	Report          string // 详细报告(Markdown);仅 GetFinding 填充,列表查询不带
+	Report          string // informe detallado (Markdown); solo lo llena GetFinding, las consultas de listado no lo incluyen
 	CreatedAt       time.Time
-	TaskDescription string // populated via LEFT JOIN on tasks
+	TaskDescription string // se llena mediante LEFT JOIN con tasks
 }
 
-// Finding triage states (findings.status).
+// Estados de triaje de un hallazgo (findings.status).
 const (
-	FindingPending       = "pending"        // 待处理
-	FindingInProgress    = "in_progress"    // 处理中
-	FindingConfirmed     = "confirmed"      // 已确认(真实漏洞,未修复)
-	FindingResolved      = "resolved"       // 已处理
-	FindingFixed         = "fixed"          // 已修复
-	FindingFalsePositive = "false_positive" // 误报
-	FindingIgnored       = "ignored"        // 忽略
-	FindingDuplicate     = "duplicate"      // 重复
-	FindingRiskAccepted  = "risk_accepted"  // 风险接受
+	FindingPending       = "pending"        // pendiente
+	FindingInProgress    = "in_progress"    // en proceso
+	FindingConfirmed     = "confirmed"      // confirmado (vulnerabilidad real, sin corregir)
+	FindingResolved      = "resolved"       // resuelta
+	FindingFixed         = "fixed"          // corregida
+	FindingFalsePositive = "false_positive" // falso positivo
+	FindingIgnored       = "ignored"        // ignorada
+	FindingDuplicate     = "duplicate"      // duplicada
+	FindingRiskAccepted  = "risk_accepted"  // riesgo aceptado
 )
 
-// ValidFindingStatus reports whether s is a known triage state.
+// ValidFindingStatus indica si s es un estado de triaje conocido.
 func ValidFindingStatus(s string) bool {
 	switch s {
 	case FindingPending, FindingInProgress, FindingConfirmed, FindingResolved, FindingFixed,
@@ -59,15 +59,15 @@ func ValidFindingStatus(s string) bool {
 	return false
 }
 
-// Finding severity levels (findings.severity).
+// Niveles de severidad de un hallazgo (findings.severity).
 const (
-	SeverityCritical = "critical" // 严重
-	SeverityHigh     = "high"     // 高
-	SeverityMedium   = "medium"   // 中
-	SeverityLow      = "low"      // 低
+	SeverityCritical = "critical" // crítica
+	SeverityHigh     = "high"     // alta
+	SeverityMedium   = "medium"   // media
+	SeverityLow      = "low"      // baja
 )
 
-// ValidSeverity reports whether s is a known severity level.
+// ValidSeverity indica si s es un nivel de severidad conocido.
 func ValidSeverity(s string) bool {
 	switch s {
 	case SeverityCritical, SeverityHigh, SeverityMedium, SeverityLow:
@@ -76,9 +76,9 @@ func ValidSeverity(s string) bool {
 	return false
 }
 
-// AddFinding inserts a finding into the standalone findings table. taskID and
-// nodeID may be 0 (stored as NULL). name may be "" (frontend falls back to
-// vulnclass). Returns the new finding id.
+// AddFinding inserta un hallazgo en la tabla independiente findings. taskID y nodeID pueden ser 0
+// (se guardan como NULL). name puede ser "" (el frontend usa vulnclass como respaldo). Devuelve el
+// id del nuevo hallazgo.
 func (d *DB) AddFinding(taskID, nodeID int64, vulnclass, name, severity, summary, evidence, worker string, assetIDs []int64) (int64, error) {
 	aidsJSON, _ := json.Marshal(assetIDs)
 	if assetIDs == nil {
@@ -100,14 +100,15 @@ func (d *DB) AddFinding(taskID, nodeID int64, vulnclass, name, severity, summary
 	return id, err
 }
 
-// findingSelectCols is the column list (with task_description join) every finding
-// list query selects, so scanFinding stays in sync across callers.
+// findingSelectCols es la lista de columnas (con el join de task_description) que seleccionan todas
+// las consultas de listado de hallazgos, para que scanFinding se mantenga sincronizado entre
+// quienes la usan.
 const findingSelectCols = `f.id, f.task_id, f.node_id, f.vulnclass, COALESCE(f.name, ''), f.severity, f.summary,
 	       f.evidence, f.worker, f.asset_ids, COALESCE(f.status, 'pending'), f.created_at,
 	       COALESCE(t.description, '') AS task_description, f.evidence_version, f.report_evidence_version,
  (SELECT count(*) FROM finding_traffic_bindings b WHERE b.finding_id=f.id)`
 
-// scanFindings materializes rows selected via findingSelectCols.
+// scanFindings materializa las filas seleccionadas mediante findingSelectCols.
 func scanFindings(rows interface {
 	Next() bool
 	Scan(...any) error
@@ -127,8 +128,9 @@ func scanFindings(rows interface {
 	return out, rows.Err()
 }
 
-// ListFindings returns all findings (newest first), joined with task description.
-// Kept for the dashboard's summary; the paginated 发现 page uses ListFindingsPage.
+// ListFindings devuelve todos los hallazgos (los más recientes primero), unidos con la descripción
+// de la tarea.
+// Se conserva para el resumen del panel; la página paginada «Hallazgos» usa ListFindingsPage.
 func (d *DB) ListFindings(limit int) ([]*DBFinding, error) {
 	if limit <= 0 {
 		limit = 500
@@ -146,34 +148,35 @@ func (d *DB) ListFindings(limit int) ([]*DBFinding, error) {
 	return scanFindings(rows)
 }
 
-// FindingFilter narrows a paginated findings query. Empty-string fields mean "no
-// filter on that column". Sort is "severity" (severity desc, then newest) or
-// anything else (newest first).
+// FindingFilter acota una consulta paginada de hallazgos. Los campos con cadena vacía significan
+// «sin filtro en esa columna». Sort es "severity" (severidad descendente y luego lo más reciente) o
+// cualquier otro valor (lo más reciente primero).
 type FindingFilter struct {
 	Severity  string // high | medium | low
 	Status    string // pending | false_positive | ignored | resolved
 	VulnClass string
-	TaskID    string // 任务 id(字符串形式;空/非法 = 不按任务筛选)
-	Query     string // 名称/类型/摘要/证据/报告正文的模糊检索关键词
+	TaskID    string // id de tarea (en forma de cadena; vacío/inválido = no filtrar por tarea)
+	Query     string // palabra clave de búsqueda aproximada en nombre/tipo/resumen/evidencia/cuerpo del informe
 	Sort      string // "severity" | "time"
-	// AssetScope 是资产树的节点 key(a:<id> / c:<id> / r:<domain> / __none__),
-	// 选中一个节点等于选中它的整棵子树。空 = 不按资产筛选。
+	// AssetScope es la key de un nodo del árbol de activos (a:<id> / c:<id> / r:<domain> / __none__);
+	// seleccionar un nodo equivale a seleccionar todo su subárbol. Vacío = no filtrar por activo.
 	AssetScope string
 
-	// 下面三个由 applyAssetScope 从 AssetScope 解析而来,调用方不用设置。
-	assetIDs  []int64 // 子树里所有资产 id
-	assetNone bool    // 只要「未关联资产」的发现
-	assetMiss bool    // 选中的节点在当前筛选下不存在 → 结果恒空
+	// Los tres siguientes los obtiene applyAssetScope a partir de AssetScope; quien llama no necesita
+	// configurarlos.
+	assetIDs  []int64 // id de todos los activos del subárbol
+	assetNone bool    // solo los hallazgos de «Sin activo asociado»
+	assetMiss bool    // el nodo seleccionado no existe con el filtro actual → el resultado siempre es vacío
 }
 
-// FindingUnassignedTask is the task filter sentinel for findings whose task is
-// absent. That includes rows created without a task and rows retained after their
-// originating task was deleted (the findings FK is ON DELETE SET NULL).
+// FindingUnassignedTask es el centinela del filtro de tareas para hallazgos cuya tarea no existe.
+// Incluye tanto las filas creadas sin tarea como las que se conservaron tras eliminar su tarea de
+// origen (la FK de findings es ON DELETE SET NULL).
 const FindingUnassignedTask = "__unassigned__"
 
-// where builds the WHERE clause (shared by the page and count queries) plus its
-// positional args. All values are parameterized; Query also escapes ILIKE
-// wildcards so user input is always matched literally.
+// where construye la cláusula WHERE (compartida por las consultas de página y de conteo) junto con
+// sus argumentos posicionales. Todos los valores van parametrizados; Query además escapa los
+// comodines de ILIKE para que la entrada del usuario siempre se compare de forma literal.
 func (f FindingFilter) where() (string, []any) {
 	var conds []string
 	var args []any
@@ -187,21 +190,24 @@ func (f FindingFilter) where() (string, []any) {
 	add("severity", f.Severity)
 	add("status", f.Status)
 	add("vulnclass", f.VulnClass)
-	// task_id 是 bigint 列,按整数比较(不能走上面的文本 add);空/非法值忽略。
+	// task_id es una columna bigint y se compara como entero (no puede pasar por el add de texto de
+	// arriba); los valores vacíos o inválidos se ignoran.
 	if f.TaskID == FindingUnassignedTask {
 		conds = append(conds, "(f.task_id IS NULL OR t.id IS NULL)")
 	} else if tid, err := strconv.ParseInt(f.TaskID, 10, 64); err == nil && tid > 0 {
 		args = append(args, tid)
 		conds = append(conds, fmt.Sprintf("f.task_id = $%d", len(args)))
 	}
-	// 资产筛选:asset_ids 是 jsonb 数组,@> ANY(...) 能走 idx_findings_asset_ids。
+	// Filtro por activo: asset_ids es un arreglo jsonb, y @> ANY(...) puede usar
+	// idx_findings_asset_ids.
 	switch {
 	case f.assetMiss:
 		conds = append(conds, "FALSE")
 	case f.assetNone:
-		// 「未关联资产」= asset_ids 为空,或者里面的 id 一个都不在 assets 表里
-		// (资产已被删除)。两类都进资产树的未关联桶,这里必须同样收下,否则桶上
-		// 的计数会大于点开后能查到的条数。
+		// «Sin activo asociado» = asset_ids está vacío, o ninguno de sus id existe en la tabla assets (el
+		// activo ya se eliminó). Ambos casos entran en el grupo sin asociar del árbol de activos y aquí
+		// también hay que incluirlos; de lo contrario, el conteo del grupo sería mayor que la cantidad de
+		// registros que se obtienen al abrirlo.
 		conds = append(conds, `(
 			jsonb_array_length(COALESCE(f.asset_ids, '[]'::jsonb)) = 0
 			OR NOT EXISTS (
@@ -231,8 +237,8 @@ func (f FindingFilter) where() (string, []any) {
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
-// ListFindingsPage returns one page of findings matching the filter, plus the
-// total count of matching rows (for the frontend pager). page is 1-based.
+// ListFindingsPage devuelve una página de hallazgos que coinciden con el filtro, más el total de
+// filas coincidentes (para el paginador del frontend). page empieza en 1.
 func (d *DB) ListFindingsPage(f FindingFilter, page, pageSize int) ([]*DBFinding, int, error) {
 	if page <= 0 {
 		page = 1
@@ -250,15 +256,15 @@ func (d *DB) ListFindingsPage(f FindingFilter, page, pageSize int) ([]*DBFinding
 	if err := d.QueryRow(`SELECT COUNT(*) FROM findings f LEFT JOIN tasks t ON f.task_id=t.id`+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	// Avoid overflowing (page-1)*pageSize for an arbitrarily large page number.
-	// Once the requested page is beyond the exact count, no data query is needed.
+	// Evita el desbordamiento de (page-1)*pageSize con un número de página arbitrariamente grande.
+	// Cuando la página solicitada supera el conteo exacto, no hace falta consultar los datos.
 	if total == 0 || page > (total-1)/pageSize+1 {
 		return []*DBFinding{}, total, nil
 	}
 
 	order := "f.created_at DESC, f.id DESC"
 	if f.Sort == "severity" {
-		// critical > high > medium > low > 其它, then newest first.
+		// critical > high > medium > low > otros; luego, lo más reciente primero.
 		order = `CASE f.severity WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END DESC, f.created_at DESC, f.id DESC`
 	}
 	pageArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
@@ -277,12 +283,12 @@ func (d *DB) ListFindingsPage(f FindingFilter, page, pageSize int) ([]*DBFinding
 	return out, total, err
 }
 
-// FindingGroup is one task-level bucket in the global findings view. TaskID is
-// nil for both findings that never had a task and findings retained after task
-// deletion; those records intentionally share one "unassigned/deleted" bucket.
+// FindingGroup es un grupo a nivel de tarea en la vista global de hallazgos. TaskID es nil tanto
+// para los hallazgos que nunca tuvieron tarea como para los que se conservaron tras eliminarla;
+// esos registros comparten a propósito un único grupo «sin asignar/eliminada».
 type FindingGroup struct {
 	TaskID          *int64    `json:"task_id"`
-	TaskName        string    `json:"task_name"` // 可选任务名称;空=未命名
+	TaskName        string    `json:"task_name"` // nombre opcional de la tarea; vacío = sin nombre
 	TaskDescription string    `json:"task_description"`
 	TaskStatus      string    `json:"task_status"`
 	Count           int       `json:"count"`
@@ -293,9 +299,9 @@ type FindingGroup struct {
 	LastFoundAt     time.Time `json:"last_found_at"`
 }
 
-// ListFindingGroups returns a page of task groups matching the same filters as
-// ListFindingsPage. The group count and finding count are independent totals so
-// clients can page groups without losing the exact export/selection count.
+// ListFindingGroups devuelve una página de grupos de tareas que coinciden con los mismos filtros
+// que ListFindingsPage. El conteo de grupos y el de hallazgos son totales independientes, para que
+// los clientes puedan paginar grupos sin perder el conteo exacto de exportación/selección.
 func (d *DB) ListFindingGroups(f FindingFilter, page, pageSize int) ([]FindingGroup, int, int, error) {
 	if page <= 0 {
 		page = 1
@@ -362,15 +368,15 @@ func (d *DB) ListFindingGroups(f FindingFilter, page, pageSize int) ([]FindingGr
 	return groups, groupTotal, findingTotal, rows.Err()
 }
 
-// ErrFindingOriginUnavailable means a retained finding no longer has a live
-// owning task and finding node from which a follow-up intent can be derived.
+// ErrFindingOriginUnavailable significa que un hallazgo conservado ya no tiene una tarea
+// propietaria viva ni un nodo de hallazgo del cual derivar una intención de seguimiento.
 var ErrFindingOriginUnavailable = errors.New("finding origin is no longer available")
 
-// AddFindingFollowUpIntent atomically creates a priority-10 human intent from a
-// live finding node, copies that finding's asset anchors, records the
-// finding --derived_from--> intent lineage edge, and persists its audit activity.
-// The returned activity is the committed row and can be broadcast as-is without
-// calling AppendActivity again.
+// AddFindingFollowUpIntent crea de forma atómica una intención humana de prioridad 10 a partir de
+// un nodo de hallazgo vivo, copia las anclas de activos de ese hallazgo, registra la arista de
+// linaje finding --derived_from--> intent y persiste su actividad de auditoría.
+// La actividad devuelta es la fila ya confirmada y puede difundirse tal cual, sin volver a llamar a
+// AppendActivity.
 func (s *ExplorationStore) AddFindingFollowUpIntent(findingID, findingNodeID int64, description string, audit Activity) (int64, Activity, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -465,10 +471,12 @@ RETURNING id, created_at`, s.expID, audit.NodeID, utf8Clean(audit.Worker), utf8C
 	return intentID, audit, nil
 }
 
-// ListFindingsForExport returns findings for the 发现 page 导出功能，携带完整
-// report 字段、不分页。ids 非空时按这批 finding id 精确导出(勾选导出),忽略
-// filter;ids 为空时按 filter 导出(导出当前筛选/全部)。结果按严重等级降序、
-// 再按时间倒序,与「导出汇总报告」的分组顺序一致。
+// ListFindingsForExport devuelve los hallazgos para la función de exportación de la página
+// «Hallazgos», con el campo report completo y sin paginar. Si ids no está vacío, exporta
+// exactamente ese lote de id de finding (exportación por selección) e ignora filter; si ids está
+// vacío, exporta según filter (el filtro actual o todo). El resultado se ordena por severidad
+// descendente y luego por fecha descendente, igual que el orden de los grupos en «Exportar informe
+// consolidado».
 func (d *DB) ListFindingsForExport(f FindingFilter, ids []int64) ([]*DBFinding, error) {
 	const order = `ORDER BY CASE f.severity WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END DESC, f.created_at DESC`
 	cols := findingSelectCols + `, COALESCE(f.report, '')`
@@ -520,9 +528,9 @@ func (d *DB) ListFindingsForExport(f FindingFilter, ids []int64) ([]*DBFinding, 
 	return out, rows.Err()
 }
 
-// FindingStats is the whole-table aggregate powering the 发现 page's stat cards
-// and vuln-class filter — computed server-side so it stays exact regardless of
-// pagination.
+// FindingStats es el agregado de toda la tabla que alimenta las tarjetas de estadísticas y el
+// filtro por clase de vulnerabilidad de la página «Hallazgos»; se calcula en el servidor para que
+// siga siendo exacto sin importar la paginación.
 type FindingStats struct {
 	Total       int                 `json:"total"`
 	Pending     int                 `json:"pending"`
@@ -531,22 +539,22 @@ type FindingStats struct {
 	Medium      int                 `json:"medium"`
 	Low         int                 `json:"low"`
 	VulnClasses []string            `json:"vulnclasses"`
-	Tasks       []FindingTaskOption `json:"tasks"` // 有漏洞的任务(供「按任务」下拉)
+	Tasks       []FindingTaskOption `json:"tasks"` // tareas con vulnerabilidades (para el menú desplegable «Por tarea»)
 }
 
-// FindingTaskOption is one entry in the 发现 page's 任务 filter: a task that has at
-// least one finding, with its description and finding count. Description is empty when
-// the task has since been deleted (finding rows persist), so the frontend falls back to
-// the id.
+// FindingTaskOption es una entrada del filtro de tareas de la página «Hallazgos»: una tarea que
+// tiene al menos un hallazgo, con su descripción y su cantidad de hallazgos. Description está vacío
+// cuando la tarea ya se eliminó (las filas de hallazgos persisten), así que el frontend usa el id
+// como respaldo.
 type FindingTaskOption struct {
 	ID          int64  `json:"id"`
-	Name        string `json:"name"` // 可选任务名称;空=未命名
+	Name        string `json:"name"` // nombre opcional de la tarea; vacío = sin nombre
 	Description string `json:"description"`
 	Count       int    `json:"count"`
 }
 
-// FindingStats returns whole-table counts (by severity + pending) and the sorted
-// set of distinct vuln classes.
+// FindingStats devuelve los conteos de toda la tabla (por severidad + pendientes) y el conjunto
+// ordenado de clases de vulnerabilidad distintas.
 func (d *DB) FindingStats() (*FindingStats, error) {
 	st := &FindingStats{VulnClasses: []string{}, Tasks: []FindingTaskOption{}}
 	err := d.QueryRow(`SELECT
@@ -576,7 +584,9 @@ func (d *DB) FindingStats() (*FindingStats, error) {
 		return nil, err
 	}
 
-	// 任务下拉:有漏洞的任务,带描述(任务删除后为空,前端回退 id)和条数,最新有漏洞的排前。
+	// Menú desplegable de tareas: tareas con vulnerabilidades, con su descripción (vacía tras eliminar
+	// la tarea; el frontend usa el id como respaldo) y su cantidad; primero las que tienen
+	// vulnerabilidades más recientes.
 	trows, err := d.Query(`SELECT f.task_id, COALESCE(t.name, ''), COALESCE(t.description, ''), COUNT(*)
 		FROM findings f
 		LEFT JOIN tasks t ON f.task_id = t.id
@@ -627,9 +637,9 @@ func (d *DB) FindingStats() (*FindingStats, error) {
 	return st, nil
 }
 
-// GetFinding returns a single finding row (with task_description joined and the
-// full Markdown report), or nil when no row has that id. Unlike the list queries
-// it also selects `report` — that column is only needed on the detail page.
+// GetFinding devuelve una sola fila de hallazgo (con task_description unido y el informe Markdown
+// completo), o nil cuando ninguna fila tiene ese id. A diferencia de las consultas de listado,
+// también selecciona `report`: esa columna solo se necesita en la página de detalle.
 func (d *DB) GetFinding(id int64) (*DBFinding, error) {
 	f := &DBFinding{}
 	var aidsJSON string
@@ -650,11 +660,11 @@ func (d *DB) GetFinding(id int64) (*DBFinding, error) {
 	return f, nil
 }
 
-// DeleteFinding removes a finding entirely: the standalone findings row and its
-// originating exploration node (kind='finding'), so it disappears from the findings
-// list, the per-task 发现 Tab, and the exploration graph alike. Deleting the node
-// cascades its edges + node_assets and nulls any activity referencing it. Returns
-// rows affected (0 = no finding with that id).
+// DeleteFinding elimina un hallazgo por completo: la fila independiente de findings y su nodo de
+// exploración de origen (kind='finding'), de modo que desaparece tanto de la lista de hallazgos
+// como de la pestaña «Hallazgos» de la tarea y del grafo de exploración. Eliminar el nodo borra en
+// cascada sus aristas + node_assets y pone en NULL cualquier actividad que lo referencie. Devuelve
+// las filas afectadas (0 = no hay hallazgo con ese id).
 func (d *DB) DeleteFinding(id int64) (n int64, err error) {
 	err = d.WithEvidenceTx(context.Background(), func(tx *sql.Tx) error {
 		if err := LockFindingEvidenceTx(tx, id, nil); err != nil {
@@ -678,9 +688,9 @@ func (d *DB) DeleteFinding(id int64) (n int64, err error) {
 	return
 }
 
-// DeleteFindingsByTask removes all findings rows of a task. The originating
-// exploration finding nodes are cascade-deleted separately when the task's
-// exploration subgraph is dropped. Returns rows deleted.
+// DeleteFindingsByTask elimina todas las filas de findings de una tarea. Los nodos de hallazgo de
+// exploración de origen se eliminan en cascada por separado cuando se borra el subgrafo de
+// exploración de la tarea. Devuelve las filas eliminadas.
 func (d *DB) DeleteFindingsByTask(taskID int64) (int64, error) {
 	res, err := d.Exec(`DELETE FROM findings WHERE task_id=$1`, taskID)
 	if err != nil {
@@ -689,11 +699,14 @@ func (d *DB) DeleteFindingsByTask(taskID int64) (int64, error) {
 	return res.RowsAffected()
 }
 
-// SetFindingStatus updates one finding's triage state. Returns rows affected.
+// SetFindingStatus actualiza el estado de triaje de un hallazgo. Devuelve las filas afectadas.
 //
-// 底层 setter：只改状态、不登记推送事件。生产代码改状态请走
-// SetFindingStatusWithNotify —— 直接调本函数会让「状态变更推送」静默失效。
-// 保留它是为了让不关心通知的用例（参数校验、复测流程）能单独驱动状态。
+// Es el setter de bajo nivel: solo cambia el estado y no registra ningún evento de notificación.
+// Para cambiar el estado, el código de producción debe usar SetFindingStatusWithNotify: llamar
+// directamente a esta función hace que el «aviso de cambio de estado» deje de funcionar en
+// silencio.
+// Se conserva para que los casos a los que no les importa la notificación (validación de
+// parámetros, flujo de revalidación) puedan manejar el estado por separado.
 func (d *DB) SetFindingStatus(id int64, status string) (int64, error) {
 	res, err := d.Exec(`UPDATE findings SET status=$1 WHERE id=$2`, status, id)
 	if err != nil {
@@ -702,19 +715,20 @@ func (d *DB) SetFindingStatus(id int64, status string) (int64, error) {
 	return res.RowsAffected()
 }
 
-// SetFindingReportByNodeID sets the Markdown report on the standalone finding row
-// whose node_id matches — report_finding returns that node id, so an agent tool
-// can address the finding it just created. Returns rows affected (0 when no row).
+// SetFindingReportByNodeID establece el informe Markdown en la fila independiente del hallazgo cuyo
+// node_id coincide; report_finding devuelve ese id de nodo, así que una herramienta de agente puede
+// referirse al hallazgo que acaba de crear. Devuelve las filas afectadas (0 cuando no hay fila).
 func (d *DB) SetFindingReportByNodeID(nodeID int64, report string) (int64, error) {
 	return d.SetFindingReportVersionByNodeID(context.Background(), nodeID, report, nil)
 }
 
-// setFindingCol updates one text column on the standalone finding row AND mirrors
-// the new value into the originating exploration node's payload under jsonKey, so the
-// per-task 发现 Tab (which reads the node payload, not this table) stays in sync.
-// Returns rows affected (0 when no finding has that id); the node sync is best-effort.
-// col and jsonKey MUST be trusted constants (they are interpolated into SQL) — never
-// pass user input.
+// setFindingCol actualiza una columna de texto en la fila independiente del hallazgo Y replica el
+// nuevo valor en el payload del nodo de exploración de origen bajo jsonKey, para que la pestaña
+// «Hallazgos» de la tarea (que lee el payload del nodo, no esta tabla) siga sincronizada.
+// Devuelve las filas afectadas (0 cuando ningún hallazgo tiene ese id); la sincronización del nodo
+// se hace en la medida de lo posible.
+// col y jsonKey DEBEN ser constantes de confianza (se interpolan en el SQL): nunca pases entrada
+// del usuario.
 func (d *DB) setFindingCol(id int64, col, jsonKey, val string) (int64, error) {
 	var nodeID *int64
 	err := d.QueryRow(`UPDATE findings SET `+col+`=$1 WHERE id=$2 RETURNING node_id`, val, id).Scan(&nodeID)
@@ -732,25 +746,27 @@ func (d *DB) setFindingCol(id int64, col, jsonKey, val string) (int64, error) {
 	return 1, nil
 }
 
-// SetFindingSeverity updates one finding's severity (+ node payload sync). Returns
-// rows affected (0 when no finding has that id).
+// SetFindingSeverity actualiza la severidad de un hallazgo (+ sincronización del payload del nodo).
+// Devuelve las filas afectadas (0 cuando ningún hallazgo tiene ese id).
 func (d *DB) SetFindingSeverity(id int64, severity string) (int64, error) {
 	return d.setFindingCol(id, "severity", "severity", severity)
 }
 
-// SetFindingName updates one finding's 漏洞名称 (+ node payload sync). Empty name is
-// allowed — the frontend falls back to the vuln class for display.
+// SetFindingName actualiza el nombre de la vulnerabilidad de un hallazgo (+ sincronización del
+// payload del nodo). Se permite un nombre vacío: el frontend muestra la clase de vulnerabilidad
+// como respaldo.
 func (d *DB) SetFindingName(id int64, name string) (int64, error) {
 	return d.setFindingCol(id, "name", "name", name)
 }
 
-// SetFindingVulnClass updates one finding's 漏洞类别 (+ node payload sync).
+// SetFindingVulnClass actualiza la clase de vulnerabilidad de un hallazgo (+ sincronización del
+// payload del nodo).
 func (d *DB) SetFindingVulnClass(id int64, vulnclass string) (int64, error) {
 	return d.setFindingCol(id, "vulnclass", "vulnclass", vulnclass)
 }
 
-// FindingMeta is the standalone-row data (id, triage state, anchored assets) the
-// per-task view grafts onto its exploration-node findings.
+// FindingMeta son los datos de la fila independiente (id, estado de triaje, activos anclados) que
+// la vista por tarea incorpora a sus hallazgos de nodos de exploración.
 type FindingMeta struct {
 	TrafficCount int
 
@@ -759,16 +775,17 @@ type FindingMeta struct {
 	AssetIDs []int64
 }
 
-// FindingMetaByNodeID maps a task's finding node ids to their standalone-row
-// metadata (status + anchored asset ids) via the asset store, so callers holding
-// only an AssetStore (e.g. the agent ToolSet) can reach it without a raw *DB.
+// FindingMetaByNodeID asocia los id de nodo de hallazgo de una tarea con los metadatos de su fila
+// independiente (estado + id de los activos anclados) a través del almacén de activos, para que
+// quienes solo tienen un AssetStore (p. ej., el ToolSet del agente) puedan obtenerlos sin un *DB
+// directo.
 func (a *AssetStore) FindingMetaByNodeID(taskID int64) (map[int64]FindingMeta, error) {
 	return a.db.FindingMetaByNodeID(taskID)
 }
 
-// FindingMetaByNodeID maps a task's finding node ids to their standalone-row
-// metadata, so the per-task view (which reads exploration nodes) can show and
-// edit the same status — and the same anchored assets — as the global 发现 page.
+// FindingMetaByNodeID asocia los id de nodo de hallazgo de una tarea con los metadatos de su fila
+// independiente, para que la vista por tarea (que lee nodos de exploración) pueda mostrar y editar
+// el mismo estado, y los mismos activos anclados, que la página global «Hallazgos».
 func (d *DB) FindingMetaByNodeID(taskID int64) (map[int64]FindingMeta, error) {
 	out := map[int64]FindingMeta{}
 	if taskID <= 0 {

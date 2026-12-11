@@ -29,12 +29,12 @@ import (
 	"github.com/Autumn-27/norma/skill"
 )
 
-// validSkillName checks the agentskills.io name constraints, widened so a skill can
-// also be named in Chinese (or any other script): ASCII must stay lowercase
-// alphanumeric + hyphens, while non-ASCII letters/digits are accepted as-is.
-// 1-64 runes, must start with a letter, no leading/trailing/consecutive hyphens.
-// The name doubles as a directory name under skillDir, so nothing that could carry a
-// path (separators, dots, spaces, control characters) is allowed through.
+// validSkillName verifica las restricciones de nombre de agentskills.io, ampliadas para que un skill
+// también pueda tener nombre en chino (o en cualquier otra escritura): el ASCII debe seguir siendo
+// alfanumérico en minúsculas + guiones, mientras que las letras/dígitos no ASCII se aceptan tal cual.
+// De 1 a 64 runas, debe empezar con una letra, sin guiones iniciales/finales/consecutivos.
+// El nombre también sirve como nombre de directorio bajo skillDir, así que no se deja pasar nada que
+// pueda formar una ruta (separadores, puntos, espacios, caracteres de control).
 func validSkillName(name string) bool {
 	if name == "" || !utf8.ValidString(name) {
 		return false
@@ -60,14 +60,14 @@ func validSkillName(name string) bool {
 	return !strings.Contains(name, "--")
 }
 
-// reAgentKey mirrors the agents.key DB check: lowercase letter start, then
-// lowercase letters / digits / underscores.
+// reAgentKey replica la verificación de agents.key en la base de datos: empieza con letra minúscula y
+// sigue con letras minúsculas / dígitos / guiones bajos.
 var reAgentKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
-// pgReady returns the PG handle, or writes 503 and returns nil if unavailable.
+// pgReady devuelve el handle de PG, o escribe un 503 y devuelve nil si no está disponible.
 func (s *Server) pg(w http.ResponseWriter) *db.DB {
 	if s.m.pg == nil {
-		writeErr(w, 503, "管理后台数据源(PostgreSQL)未连接")
+		writeErr(w, 503, "La fuente de datos de administración (PostgreSQL) no está conectada")
 		return nil
 	}
 	return s.m.pg
@@ -80,7 +80,7 @@ func pathInt(r *http.Request, name string) (int64, bool) {
 
 func decode(r *http.Request, v any) error { return json.NewDecoder(r.Body).Decode(v) }
 
-// ---------- tasks (delete) ----------
+// ---------- tareas (eliminar) ----------
 
 const taskDeleteDrainTimeout = 10 * time.Second
 
@@ -92,9 +92,9 @@ func canonicalTaskID(raw string) (string, bool) {
 	return strconv.FormatInt(n, 10), true
 }
 
-// beginTaskDelete serializes the delete barrier with pause, resume, admission,
-// and FIFO reconciliation. Every lifecycle path rechecks deleting after taking
-// concMu, so none can commit a contradictory state once this returns.
+// beginTaskDelete serializa la barrera de eliminación con la pausa, la reanudación, la admisión y la
+// reconciliación FIFO. Todas las rutas del ciclo de vida vuelven a verificar deleting después de tomar
+// concMu, así que ninguna puede confirmar un estado contradictorio una vez que esto regresa.
 func (s *Server) beginTaskDelete(taskID string) bool {
 	s.concMu.Lock()
 	defer s.concMu.Unlock()
@@ -104,10 +104,10 @@ func (s *Server) beginTaskDelete(taskID string) bool {
 	return s.engine.BeginDelete(taskID)
 }
 
-// abortTaskDelete restores the execution barrier from the committed task row,
-// not from the in-memory state observed before deletion began. Keeping the task
-// paused on an unreadable row is conservative: a later explicit resume can
-// safely recover it without allowing work to escape an uncertain delete.
+// abortTaskDelete restaura la barrera de ejecución a partir de la fila de tarea confirmada, no del
+// estado en memoria observado antes de iniciar la eliminación. Mantener la tarea pausada cuando la fila
+// no se puede leer es lo conservador: una reanudación explícita posterior puede recuperarla de forma
+// segura sin permitir que el trabajo escape de una eliminación incierta.
 func (s *Server) abortTaskDelete(taskID string) {
 	s.concMu.Lock()
 	defer s.concMu.Unlock()
@@ -119,11 +119,11 @@ func (s *Server) abortTaskDelete(taskID string) {
 			state := task.lifecycleSnapshot()
 			keepPaused = state.Paused || state.Queued
 			if getErr != nil {
-				log.Printf("[task-delete] task %s 读取持久状态失败，使用内存状态恢复屏障: %v", taskID, getErr)
+				log.Printf("[task-delete] task %s: falló la lectura del estado guardado; la barrera se restaura con el estado en memoria: %v", taskID, getErr)
 			}
 		} else if getErr == nil {
-			// The request targeted a task that does not exist. Do not retain a
-			// synthetic pause entry after releasing its temporary delete barrier.
+			// La solicitud apuntaba a una tarea que no existe. No se conserva una entrada de pausa sintética
+			// después de liberar su barrera temporal de eliminación.
 			keepPaused = false
 		}
 	}
@@ -133,7 +133,7 @@ func (s *Server) abortTaskDelete(taskID string) {
 func (s *Server) pgDeleteTask(w http.ResponseWriter, r *http.Request) {
 	id, ok := canonicalTaskID(r.PathValue("id"))
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "任务 id 无效")
+		writeErr(w, http.StatusBadRequest, "El id de la tarea no es válido")
 		return
 	}
 	var opts DeleteTaskOptions
@@ -142,7 +142,7 @@ func (s *Server) pgDeleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.beginTaskDelete(id) {
-		writeErr(w, http.StatusConflict, "任务正在删除")
+		writeErr(w, http.StatusConflict, "La tarea se está eliminando")
 		return
 	}
 	deleted := false
@@ -152,13 +152,13 @@ func (s *Server) pgDeleteTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	// Main-agent runs use a separate context from planner/workers. Cancel it, then
-	// wait until both execution domains have returned before removing transcripts.
+	// Las ejecuciones del agente principal usan un contexto separado del de planner/workers. Se cancela y
+	// se espera a que ambos dominios de ejecución hayan regresado antes de eliminar las transcripciones.
 	s.cancelTaskChat(id, agent.AbortTaskDeleted)
 	drainCtx, cancelDrain := context.WithTimeout(r.Context(), taskDeleteDrainTimeout)
 	defer cancelDrain()
 	if err := s.waitTaskQuiescent(drainCtx, id); err != nil {
-		writeErr(w, http.StatusConflict, "任务仍有运行中的 Agent，删除已取消")
+		writeErr(w, http.StatusConflict, "La tarea todavía tiene agentes en ejecución; se canceló la eliminación")
 		return
 	}
 
@@ -170,8 +170,8 @@ func (s *Server) pgDeleteTask(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var committed *taskDeleteCommittedError
 		if errors.As(err, &committed) {
-			// PostgreSQL is already gone. Complete runtime teardown and return the
-			// auditable counts together with the post-commit cleanup warning.
+			// PostgreSQL ya no la tiene. Se completa el desmontaje en ejecución y se devuelven los conteos
+			// auditables junto con la advertencia de la limpieza posterior a la confirmación.
 			s.engine.StopTask(id)
 			s.taskAgentMu.Lock()
 			delete(s.taskAgents, id)
@@ -183,9 +183,9 @@ func (s *Server) pgDeleteTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	// Manager has removed the task from the registry, so no new API operation can
-	// resolve it. Now stop and join every task-owned Engine goroutine and clear its
-	// lifecycle maps before releasing the delete barrier.
+	// El Manager ya quitó la tarea del registro, así que ninguna operación nueva de la API puede
+	// resolverla. Ahora se detienen y se esperan todas las goroutines del Engine que pertenecen a la tarea
+	// y se limpian sus mapas de ciclo de vida antes de liberar la barrera de eliminación.
 	s.engine.StopTask(id)
 	s.taskAgentMu.Lock()
 	delete(s.taskAgents, id)
@@ -217,7 +217,7 @@ func (s *Server) waitTaskQuiescent(ctx context.Context, taskID string) error {
 	}
 }
 
-// ---------- agents ----------
+// ---------- agentes ----------
 
 func (s *Server) pgListAgents(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
@@ -230,7 +230,8 @@ func (s *Server) pgListAgents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dtos := agentDTOs(ags)
-	// overlay per-agent binding counts (mcp/skill by id, tools by key) — best-effort.
+	// superpone los conteos de asignaciones por agente (mcp/skill por id, tools por key); es de mejor
+	// esfuerzo.
 	if mcp, skill, tools, err := pg.AgentBindingCounts(); err == nil {
 		for i := range dtos {
 			dtos[i].McpCount = mcp[ags[i].ID]
@@ -241,8 +242,8 @@ func (s *Server) pgListAgents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"agents": dtos})
 }
 
-// pgCreateAgent creates a CUSTOM conversational agent (builtin=false, role
-// 'assistant') and seeds it a starter prompt so its editor isn't blank.
+// pgCreateAgent crea un agente conversacional PERSONALIZADO (builtin=false, rol 'assistant') y le
+// siembra un prompt inicial para que su editor no aparezca en blanco.
 func (s *Server) pgCreateAgent(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -255,15 +256,15 @@ func (s *Server) pgCreateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Key, req.Name = strings.TrimSpace(req.Key), strings.TrimSpace(req.Name)
 	if !reAgentKey.MatchString(req.Key) {
-		writeErr(w, 400, "key 需小写字母开头，仅含小写字母/数字/下划线")
+		writeErr(w, 400, "key debe empezar con minúscula y contener solo minúsculas, números y guion bajo")
 		return
 	}
 	if req.Name == "" {
-		writeErr(w, 400, "名称不能为空")
+		writeErr(w, 400, "El nombre no puede estar vacío")
 		return
 	}
 	if exist, _ := pg.GetAgentByKey(req.Key); exist != nil {
-		writeErr(w, 409, "该 key 已存在")
+		writeErr(w, 409, "Esa key ya existe")
 		return
 	}
 	a, err := pg.CreateAgent(req.Key, req.Name, req.Description)
@@ -271,21 +272,22 @@ func (s *Server) pgCreateAgent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	// starter prompt so the editor shows something editable from the start.
+	// prompt inicial para que el editor muestre algo editable desde el comienzo.
 	if err := pg.SeedPromptIfEmpty(a.ID, agent.DefaultAssistantPrompt); err != nil {
-		log.Printf("[agents] seed starter prompt for %s 失败: %v", a.Key, err)
+		log.Printf("[agents] falló seed starter prompt de %s: %v", a.Key, err)
 	}
 	writeJSON(w, 200, agentDTO(a))
 }
 
-// pgUpdateAgent updates a custom agent's name/description (built-in agents rejected).
+// pgUpdateAgent actualiza el nombre y la descripción de un agente personalizado (los integrados se
+// rechazan).
 func (s *Server) pgUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	pg, a, ok := s.agentByKey(w, r)
 	if !ok {
 		return
 	}
 	if a.Builtin {
-		writeErr(w, 400, "内置 agent 不可修改名称/描述")
+		writeErr(w, 400, "No se puede modificar el nombre ni la descripción de un agente integrado")
 		return
 	}
 	var req struct{ Name, Description string }
@@ -295,7 +297,7 @@ func (s *Server) pgUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" {
-		writeErr(w, 400, "名称不能为空")
+		writeErr(w, 400, "El nombre no puede estar vacío")
 		return
 	}
 	if err := pg.UpdateAgentMeta(a.Key, req.Name, req.Description); err != nil {
@@ -305,15 +307,16 @@ func (s *Server) pgUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// pgDeleteAgent removes a custom agent (built-in rejected). Prompts/vars/visibility
-// cascade via FK; tool-binding cleanup is best-effort.
+// pgDeleteAgent elimina un agente personalizado (los integrados se rechazan). Los
+// prompts/vars/visibilidad se eliminan en cascada por FK; la limpieza de asignaciones de herramientas
+// es de mejor esfuerzo.
 func (s *Server) pgDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	pg, a, ok := s.agentByKey(w, r)
 	if !ok {
 		return
 	}
 	if a.Builtin {
-		writeErr(w, 400, "内置 agent 不可删除")
+		writeErr(w, 400, "No se puede eliminar un agente integrado")
 		return
 	}
 	if err := pg.DeleteAgent(a.Key); err != nil {
@@ -321,10 +324,10 @@ func (s *Server) pgDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := pg.RemoveAgentFromToolBindings(a.Key); err != nil {
-		log.Printf("[agents] 清理 %s 工具绑定失败: %v", a.Key, err)
+		log.Printf("[agents] falló la limpieza de las herramientas vinculadas a %s: %v", a.Key, err)
 	}
 	if err := pg.DeleteTriggersForAgent(a.Key); err != nil {
-		log.Printf("[agents] 清理 %s 触发器失败: %v", a.Key, err)
+		log.Printf("[agents] falló la limpieza de los activadores de %s: %v", a.Key, err)
 	}
 	writeJSON(w, 200, map[string]any{"deleted": a.Key})
 }
@@ -340,30 +343,32 @@ func (s *Server) agentByKey(w http.ResponseWriter, r *http.Request) (*db.DB, *db
 		return nil, nil, false
 	}
 	if a == nil {
-		writeErr(w, 404, "agent not found")
+		writeErr(w, 404, "El agente no existe")
 		return nil, nil, false
 	}
 	return pg, a, true
 }
 
-// pgSaveAgentConfig updates an agent's runtime config (currently max_turns) and
-// re-applies the live LLM so the change takes effect immediately.
+// pgSaveAgentConfig actualiza la configuración de ejecución de un agente (actualmente max_turns) y
+// vuelve a aplicar el LLM en uso para que el cambio surta efecto de inmediato.
 func (s *Server) pgSaveAgentConfig(w http.ResponseWriter, r *http.Request) {
 	pg, a, ok := s.agentByKey(w, r)
 	if !ok {
 		return
 	}
-	// All fields optional (pointers) so a partial patch (e.g. the triggers tab sending
-	// only trigger_* fields) leaves the untouched settings alone instead of resetting
-	// max_turns/run_seconds to 0.
+	// Todos los campos son opcionales (punteros), para que un patch parcial (p. ej. la pestaña de
+	// disparadores, que envía solo los campos trigger_*) deje intactos los demás ajustes en lugar de
+	// restablecer max_turns/run_seconds a 0.
 	var req struct {
 		MaxTurns         *int  `json:"max_turns"`
 		RunSeconds       *int  `json:"run_seconds"`
 		WebSearch        *bool `json:"web_search"`
 		InteractiveShell *bool `json:"interactive_shell"`
-		// llm_profile_id 三态:字段缺省=不动;显式 null=解绑(跟随任务/全局);数字=绑定该 profile。
+		// llm_profile_id tiene tres estados: campo ausente = no se toca; null explícito = se quita la
+		// asignación (sigue a la tarea o al global); número = se asigna ese perfil.
 		LLMProfileID json.RawMessage `json:"llm_profile_id"`
-		// P3 触发后处理策略(三者一起可选,提供任一即整体写入;未提供则不动)。
+		// Estrategia de procesamiento tras un disparo P3 (los tres son opcionales en conjunto: enviar
+		// cualquiera escribe el grupo completo; si no se envía ninguno, no se toca).
 		TriggerRunMode     *string `json:"trigger_run_mode"`
 		TriggerMergeMode   *string `json:"trigger_merge_mode"`
 		TriggerMaxParallel *int    `json:"trigger_max_parallel"`
@@ -373,15 +378,15 @@ func (s *Server) pgSaveAgentConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	profileChanged := false
-	if req.LLMProfileID != nil { // key present (数字 或 null)
+	if req.LLMProfileID != nil { // clave presente (número o null)
 		var id *int64
 		if err := json.Unmarshal(req.LLMProfileID, &id); err != nil {
-			writeErr(w, 400, "llm_profile_id 格式错误")
+			writeErr(w, 400, "El formato de llm_profile_id no es válido")
 			return
 		}
-		if id != nil { // 绑定:校验目标 profile 有效
+		if id != nil { // asignación: verifica que el perfil de destino sea válido
 			if _, ok := s.loadProfileConfig(*id); !ok {
-				writeErr(w, 400, "指定的 LLM 配置不存在或无效")
+				writeErr(w, 400, "La configuración de LLM indicada no existe o no es válida")
 				return
 			}
 		}
@@ -423,8 +428,9 @@ func (s *Server) pgSaveAgentConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// P3 触发策略:三者作为一组写入(SetAgentTriggerBehavior 一次写三列),缺的字段用
-	// 当前存量值回填,避免只传一个把另两个覆盖成默认。
+	// Estrategia de disparo P3: los tres se escriben como grupo (SetAgentTriggerBehavior escribe las tres
+	// columnas de una vez); los campos que faltan se completan con el valor guardado actual, para que
+	// enviar uno solo no sobrescriba los otros dos con el predeterminado.
 	if req.TriggerRunMode != nil || req.TriggerMergeMode != nil || req.TriggerMaxParallel != nil {
 		runMode, mergeMode, maxPar := a.TriggerRunMode, a.TriggerMergeMode, a.TriggerMaxParallel
 		if req.TriggerRunMode != nil {
@@ -441,15 +447,16 @@ func (s *Server) pgSaveAgentConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// an agent's LLM binding change also invalidates pinned-task / per-profile caches
-	// so their next round re-resolves each agent's bound model.
+	// cambiar la asignación de LLM de un agente también invalida las cachés de tareas fijadas y por perfil,
+	// para que en su siguiente ronda se vuelva a resolver el modelo asignado a cada agente.
 	if profileChanged {
 		s.invalidateProfileAgents()
 	}
-	// Task bundles capture operational Agent settings (turn/time budgets, tools,
-	// web search). Rebuild them even when no global profile is configured.
+	// Los paquetes de tareas capturan ajustes operativos del agente (presupuestos de turnos/tiempo,
+	// herramientas, búsqueda web). Se reconstruyen aunque no haya un perfil global configurado.
 	s.invalidateTaskAgents()
-	// rebuild the live agents so the new max_turns/run_seconds/binding apply without a restart.
+	// reconstruye los agentes en uso para que los nuevos max_turns/run_seconds/asignación se apliquen sin
+	// reiniciar.
 	s.cfgMu.Lock()
 	cfg, on := s.llmCfg, s.llmOn
 	s.cfgMu.Unlock()
@@ -483,7 +490,9 @@ func (s *Server) pgGetAgent(w http.ResponseWriter, r *http.Request) {
 	if sk == nil {
 		sk = []string{}
 	}
-	// 可选 LLM 配置列表(id/name/model/是否默认),供前端渲染 "默认模型" 下拉;当前绑定见 agent.llm_profile_id。
+	// Lista de configuraciones de LLM disponibles (id/name/model/si es la predeterminada) para que el
+	// frontend muestre el selector de "modelo predeterminado"; la asignación actual está en
+	// agent.llm_profile_id.
 	profs, _ := pg.ListProfiles()
 	llmProfiles := make([]map[string]any, 0, len(profs))
 	for _, p := range profs {
@@ -494,13 +503,14 @@ func (s *Server) pgGetAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"agent": agentDTO(a), "prompt": cur, "variables": vars, "versions": vers,
 		"visibility":   map[string]any{"mcp": mcp, "skill": sk},
-		"llm_profiles": llmProfiles, // 可绑定的 LLM 配置候选
+		"llm_profiles": llmProfiles, // configuraciones de LLM que se pueden asignar
 
-		"wrapup_prompt":            a.WrapupPrompt,                  // 已保存的收尾提示词(空=用内置默认)
-		"wrapup_default":           agent.WrapupDefault(a.Key),      // 内置默认(供占位/恢复默认)
-		"wrapup_max_turns":         a.WrapupMaxTurns,                // 已保存的收尾轮数(0=用内置默认)
-		"wrapup_max_turns_default": agent.WrapupTurnsDefault(a.Key), // 内置默认轮数(供 "0=默认N" 提示)
-		// 任务级超时收尾词(仅 worker/planner 有内置默认;task_timeout_supported 供前端决定是否显示该分区)
+		"wrapup_prompt":            a.WrapupPrompt,                  // prompt de cierre guardado (vacío = usa el integrado)
+		"wrapup_default":           agent.WrapupDefault(a.Key),      // valor integrado (para el marcador de posición o para restaurar el predeterminado)
+		"wrapup_max_turns":         a.WrapupMaxTurns,                // turnos de cierre guardados (0 = usa el valor integrado)
+		"wrapup_max_turns_default": agent.WrapupTurnsDefault(a.Key), // turnos integrados predeterminados (para el aviso "0 = predeterminado N")
+		// Prompt de cierre por tiempo límite a nivel de tarea (solo worker/planner tienen un valor integrado;
+		// con task_timeout_supported el frontend decide si muestra esa sección)
 		"task_timeout_wrapup_supported":         agent.TaskTimeoutWrapupDefault(a.Key) != "",
 		"task_timeout_wrapup_prompt":            a.TaskTimeoutWrapupPrompt,
 		"task_timeout_wrapup_default":           agent.TaskTimeoutWrapupDefault(a.Key),
@@ -532,8 +542,8 @@ func (s *Server) pgSavePrompt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"version": ver})
 }
 
-// pgResetPrompt restores an agent's prompt body to the in-code built-in default
-// (段 [A]). Only built-in agents have a code default; custom agents have none.
+// pgResetPrompt restaura el cuerpo del prompt de un agente al valor integrado en el código (sección
+// [A]). Solo los agentes integrados tienen un valor en el código; los personalizados no tienen ninguno.
 func (s *Server) pgResetPrompt(w http.ResponseWriter, r *http.Request) {
 	pg, a, ok := s.agentByKey(w, r)
 	if !ok {
@@ -541,7 +551,7 @@ func (s *Server) pgResetPrompt(w http.ResponseWriter, r *http.Request) {
 	}
 	tmpl, has := agent.BuiltinPromptSeeds()[a.Key]
 	if !has {
-		writeErr(w, 400, "该 agent 无内置默认提示词，无法恢复")
+		writeErr(w, 400, "Este agente no tiene un prompt predeterminado integrado; no se puede restaurar")
 		return
 	}
 	ver, err := pg.ResetPromptToDefault(a.ID, tmpl)
@@ -552,14 +562,14 @@ func (s *Server) pgResetPrompt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"version": ver})
 }
 
-// pgSaveWrapup stores an agent's wrap-up (settlement) prompt — the text injected on
-// timeout / step-exhaustion. Empty body clears the override → built-in default.
+// pgSaveWrapup guarda el prompt de cierre (liquidación) de un agente: el texto que se inyecta al
+// agotarse el tiempo límite o los pasos. Un cuerpo vacío borra el reemplazo → valor integrado.
 func (s *Server) pgSaveWrapup(w http.ResponseWriter, r *http.Request) {
 	pg, a, ok := s.agentByKey(w, r)
 	if !ok {
 		return
 	}
-	// MaxTurns is optional (pointer): omit to leave the stored turn budget untouched.
+	// MaxTurns es opcional (puntero): si se omite, no se toca el presupuesto de turnos guardado.
 	var body struct {
 		Prompt   string `json:"prompt"`
 		MaxTurns *int   `json:"max_turns"`
@@ -585,8 +595,8 @@ func (s *Server) pgSaveWrapup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// pgResetWrapup clears an agent's wrap-up prompt override so the code built-in
-// default is used again.
+// pgResetWrapup borra el prompt de cierre que reemplaza al de un agente para que se vuelva a usar el
+// integrado en el código.
 func (s *Server) pgResetWrapup(w http.ResponseWriter, r *http.Request) {
 	pg, a, ok := s.agentByKey(w, r)
 	if !ok {
@@ -607,8 +617,9 @@ func (s *Server) pgResetWrapup(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// pgSaveTaskTimeoutWrapup stores an agent's TASK-TIMEOUT wrap-up prompt + turn budget
-// (worker/planner only). Empty prompt / 0 turns clear the override → built-in default.
+// pgSaveTaskTimeoutWrapup guarda el prompt de cierre por TIEMPO LÍMITE DE TAREA + el presupuesto de
+// turnos de un agente (solo worker/planner). Un prompt vacío / 0 turnos borra el reemplazo → valor
+// integrado.
 func (s *Server) pgSaveTaskTimeoutWrapup(w http.ResponseWriter, r *http.Request) {
 	pg, a, ok := s.agentByKey(w, r)
 	if !ok {
@@ -622,7 +633,7 @@ func (s *Server) pgSaveTaskTimeoutWrapup(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 400, err.Error())
 		return
 	}
-	turns := a.TaskTimeoutWrapupMaxTurns // 未传则保留原值
+	turns := a.TaskTimeoutWrapupMaxTurns // si no se envía, se conserva el valor original
 	if body.MaxTurns != nil {
 		turns = *body.MaxTurns
 		if turns < 0 {
@@ -636,7 +647,7 @@ func (s *Server) pgSaveTaskTimeoutWrapup(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// pgResetTaskTimeoutWrapup clears the task-timeout wrap-up override → built-in default.
+// pgResetTaskTimeoutWrapup borra el reemplazo del cierre por tiempo límite de tarea → valor integrado.
 func (s *Server) pgResetTaskTimeoutWrapup(w http.ResponseWriter, r *http.Request) {
 	pg, a, ok := s.agentByKey(w, r)
 	if !ok {
@@ -738,7 +749,7 @@ func (s *Server) pgSetAgentVisibility(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// ---------- tools (内置工具目录) ----------
+// ---------- herramientas (catálogo de herramientas integradas) ----------
 
 func (s *Server) pgListTools(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
@@ -753,11 +764,12 @@ func (s *Server) pgListTools(w http.ResponseWriter, r *http.Request) {
 	if ts == nil {
 		ts = []*db.Tool{}
 	}
-	// Usage is best-effort decoration. Runtime tool resolution keeps using the plain
-	// catalog query, so agent assembly never pays for this aggregate.
+	// El uso es un adorno de mejor esfuerzo. La resolución de herramientas en ejecución sigue usando la
+	// consulta simple del catálogo, así que el armado de los agentes nunca paga el costo de esta
+	// agregación.
 	counts, countErr := pg.ToolUsageCounts()
 	if countErr != nil {
-		log.Printf("[tools] 读取调用统计失败: %v", countErr)
+		log.Printf("[tools] falló la lectura de las estadísticas de uso: %v", countErr)
 	} else {
 		for _, tool := range ts {
 			tool.Calls = counts[tool.Key]
@@ -766,10 +778,10 @@ func (s *Server) pgListTools(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"tools": ts})
 }
 
-// pgUpdateTool saves the page-editable fields of a built-in tool: description,
-// parameter schema (structure is expected unchanged — only per-param description/
-// default move), agent binding, and enabled. key is taken from the path and never
-// changes (it is welded to the Go handler).
+// pgUpdateTool guarda los campos de una herramienta integrada que se pueden editar en la página:
+// descripción, schema de parámetros (se espera que la estructura no cambie: solo varían la descripción
+// y el valor predeterminado de cada parámetro), asignación a agentes y enabled. key se toma de la ruta
+// y nunca cambia (está soldada al handler de Go).
 func (s *Server) pgUpdateTool(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -782,7 +794,7 @@ func (s *Server) pgUpdateTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cur == nil {
-		writeErr(w, 404, "工具不存在: "+key)
+		writeErr(w, 404, "La herramienta no existe: "+key)
 		return
 	}
 	var body struct {
@@ -803,9 +815,10 @@ func (s *Server) pgUpdateTool(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// pgResetTool overwrites a tool row with its code-defined defaults (description,
-// schema, agent binding) and re-enables it — the explicit "恢复默认" action, since
-// startup seeding is first-insert-only and never overwrites edits.
+// pgResetTool sobrescribe la fila de una herramienta con los valores definidos en el código
+// (descripción, schema, asignación a agentes) y la vuelve a habilitar: es la acción explícita
+// "Restaurar predeterminado", ya que la siembra del inicio solo inserta la primera vez y nunca
+// sobrescribe ediciones.
 func (s *Server) pgResetTool(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -825,7 +838,7 @@ func (s *Server) pgResetTool(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 		return
 	}
-	// orchestration/platform tools (auto agent) — default-bind to "auto".
+	// herramientas de orquestación/plataforma (agente auto): se asignan a "auto" de forma predeterminada.
 	autoAgents, _ := json.Marshal([]string{"auto"})
 	for _, t := range append(s.orchestrationTools(), s.platformTools()...) {
 		if t.Name() != key {
@@ -839,7 +852,7 @@ func (s *Server) pgResetTool(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 		return
 	}
-	writeErr(w, 404, "非内置工具或不存在: "+key)
+	writeErr(w, 404, "No es una herramienta integrada o no existe: "+key)
 }
 
 // ---------- mcp ----------
@@ -876,14 +889,15 @@ func (s *Server) pgSaveMCP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	// On initial add, auto-discover + cache the tool list so the UI shows it right
-	// away (bounded so a slow/broken server can't hang the request). Skipped on
-	// plain updates (e.g. enable toggles) to avoid re-spawning the server each time.
+	// Al agregarlo por primera vez, descubre y guarda en caché la lista de herramientas para que la
+	// interfaz la muestre enseguida (con tiempo acotado, para que un servidor lento o dañado no deje
+	// colgada la solicitud). Se omite en las actualizaciones simples (p. ej. al habilitar/deshabilitar)
+	// para no volver a lanzar el servidor cada vez.
 	if isNew && m.Enabled {
 		m.ID = id
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		if derr := s.discoverAndCacheMCP(ctx, &m); derr != nil {
-			log.Printf("[mcp] %s 添加后工具发现失败: %v", m.Name, derr)
+			log.Printf("[mcp] %s: falló el descubrimiento de herramientas después de agregarlo: %v", m.Name, derr)
 		}
 		cancel()
 	}
@@ -903,8 +917,9 @@ func (s *Server) pgDeleteMCP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"deleted": id})
 }
 
-// pgRefreshMCP re-discovers one MCP's tools on demand and re-caches them, so a
-// config change or an earlier discovery failure can be fixed without a restart.
+// pgRefreshMCP vuelve a descubrir bajo demanda las herramientas de un MCP y las guarda otra vez en
+// caché, para que un cambio de configuración o un fallo de descubrimiento anterior se pueda corregir
+// sin reiniciar.
 func (s *Server) pgRefreshMCP(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -924,20 +939,21 @@ func (s *Server) pgRefreshMCP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if target == nil {
-		writeErr(w, 404, "MCP 不存在")
+		writeErr(w, 404, "El MCP no existe")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	if err := s.discoverAndCacheMCP(ctx, target); err != nil {
-		writeErr(w, 502, "工具发现失败："+err.Error())
+		writeErr(w, 502, "Falló el descubrimiento de herramientas: "+err.Error())
 		return
 	}
 	tools, _ := pg.MCPToolsDetailed(id)
 	writeJSON(w, 200, map[string]any{"tools": tools})
 }
 
-// pgMCPTools returns one MCP's cached tools (name + description) for the detail UI.
+// pgMCPTools devuelve las herramientas en caché de un MCP (nombre + descripción) para la vista de
+// detalle.
 func (s *Server) pgMCPTools(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -955,7 +971,7 @@ func (s *Server) pgMCPTools(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"tools": tools})
 }
 
-// ---------- skills (文件系统) ----------
+// ---------- skills (sistema de archivos) ----------
 
 type skillFileNode struct {
 	Name          string   `json:"name"`
@@ -964,8 +980,8 @@ type skillFileNode struct {
 	Compatibility string   `json:"compatibility,omitempty"`
 	MCPs          []string `json:"mcps,omitempty"`
 	Files         []string `json:"files"`
-	// Usage ledger (db/skill_usage.go). Calls is 0 and LastUsed nil for a skill that
-	// was never invoked — the ledger only has rows for skills agents actually loaded.
+	// Registro de uso (db/skill_usage.go). Calls es 0 y LastUsed es nil para un skill que nunca se invocó:
+	// el registro solo tiene filas de los skills que los agentes cargaron de verdad.
 	Calls    int        `json:"calls"`
 	Tasks    int        `json:"tasks"`
 	Agents   []string   `json:"usage_agents"`
@@ -988,13 +1004,13 @@ func (s *Server) fsListSkills(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	// Usage is best-effort decoration: a ledger read failure leaves the counts at
-	// zero rather than failing the skill list itself.
+	// El uso es un adorno de mejor esfuerzo: si falla la lectura del registro, los conteos quedan en cero
+	// en lugar de hacer fallar la propia lista de skills.
 	statBySkill := map[string]db.SkillStat{}
 	if s.m.pg != nil {
 		stats, err := s.m.pg.SkillStats()
 		if err != nil {
-			log.Printf("[skills] 读取调用统计失败: %v", err)
+			log.Printf("[skills] falló la lectura de las estadísticas de uso: %v", err)
 		}
 		for _, st := range stats {
 			statBySkill[st.Skill] = st
@@ -1025,7 +1041,8 @@ func (s *Server) fsListSkills(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"skills": nodes})
 }
 
-// fsSkillUsage returns one skill's recent invocations, newest first (detail panel).
+// fsSkillUsage devuelve las invocaciones recientes de un skill, de lo más nuevo a lo más antiguo (panel
+// de detalle).
 func (s *Server) fsSkillUsage(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -1033,7 +1050,7 @@ func (s *Server) fsSkillUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("name")
 	if !validSkillName(name) {
-		writeErr(w, 400, "非法 skill 名")
+		writeErr(w, 400, "Nombre de skill no válido")
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -1045,8 +1062,8 @@ func (s *Server) fsSkillUsage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"calls": calls})
 }
 
-// fsMissingSkills lists skill names agents asked for that do not exist — the gap
-// list, i.e. which procedures are worth writing next.
+// fsMissingSkills lista los nombres de skills que los agentes pidieron y no existen: la lista de
+// faltantes, es decir, qué procedimientos vale la pena escribir a continuación.
 func (s *Server) fsMissingSkills(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -1061,7 +1078,7 @@ func (s *Server) fsMissingSkills(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"missing": missing})
 }
 
-// cleanStrs trims each string and drops empties.
+// cleanStrs recorta los espacios de cada cadena y descarta las vacías.
 func cleanStrs(in []string) []string {
 	out := make([]string, 0, len(in))
 	for _, s := range in {
@@ -1075,37 +1092,37 @@ func cleanStrs(in []string) []string {
 func (s *Server) fsCreateSkill(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name          string   `json:"name"`
-		Description   string   `json:"description"`   // required per agentskills.io spec
-		License       string   `json:"license"`       // optional
-		Compatibility string   `json:"compatibility"` // optional
-		MCPs          []string `json:"mcps"`          // optional; MCP servers this skill unlocks
-		Instructions  string   `json:"instructions"`  // optional; scaffolded if empty
+		Description   string   `json:"description"`   // obligatorio según la especificación de agentskills.io
+		License       string   `json:"license"`       // opcional
+		Compatibility string   `json:"compatibility"` // opcional
+		MCPs          []string `json:"mcps"`          // opcional; servidores MCP que este skill desbloquea
+		Instructions  string   `json:"instructions"`  // opcional; si está vacío se genera una plantilla
 	}
 	if err := decode(r, &body); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
 	if !validSkillName(body.Name) {
-		writeErr(w, 400, "skill name must be 1-64 lowercase alphanumeric/hyphen characters, not starting/ending/doubling hyphens")
+		writeErr(w, 400, "El nombre del skill debe tener entre 1 y 64 minúsculas, números o guiones, sin empezar ni terminar con guion ni repetirlos")
 		return
 	}
 	if strings.TrimSpace(body.Description) == "" {
-		writeErr(w, 400, "description is required")
+		writeErr(w, 400, "La descripción es obligatoria")
 		return
 	}
 	skillPath := filepath.Join(s.skillDir, body.Name)
 	if _, err := os.Stat(skillPath); err == nil {
-		writeErr(w, 409, "skill already exists")
+		writeErr(w, 409, "Ya existe el skill")
 		return
 	}
 	if err := os.MkdirAll(skillPath, 0o755); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	// Build a spec-compliant SKILL.md (agentskills.io format):
-	//   YAML frontmatter: name (required), description (required),
-	//                     license, compatibility (optional)
-	//   Markdown body:    step-by-step instructions
+	// Arma un SKILL.md conforme a la especificación (formato agentskills.io):
+	//   Frontmatter YAML: name (obligatorio), description (obligatorio),
+	//                     license, compatibility (opcionales)
+	//   Cuerpo Markdown:  instrucciones paso a paso
 	var sb strings.Builder
 	sb.WriteString("---\n")
 	fmt.Fprintf(&sb, "name: %s\n", body.Name)
@@ -1116,7 +1133,8 @@ func (s *Server) fsCreateSkill(w http.ResponseWriter, r *http.Request) {
 	if body.Compatibility != "" {
 		fmt.Fprintf(&sb, "compatibility: %s\n", body.Compatibility)
 	}
-	// mcps: MCP servers this skill unlocks on load (skill-gated deferred tools).
+	// mcps: servidores MCP que este skill desbloquea al cargarse (herramientas diferidas condicionadas al
+	// skill).
 	if mcps := cleanStrs(body.MCPs); len(mcps) > 0 {
 		fmt.Fprintf(&sb, "mcps: %s\n", strings.Join(mcps, ", "))
 	}
@@ -1124,7 +1142,7 @@ func (s *Server) fsCreateSkill(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(body.Instructions) != "" {
 		sb.WriteString(body.Instructions)
 	} else {
-		// scaffold a minimal Markdown body so the file is immediately useful
+		// genera un cuerpo Markdown mínimo para que el archivo sirva de inmediato
 		fmt.Fprintf(&sb, "## %s\n\n", body.Name)
 		sb.WriteString("<!-- Describe step-by-step instructions in Markdown. -->\n\n")
 		sb.WriteString("1. \n2. \n3. \n")
@@ -1137,15 +1155,15 @@ func (s *Server) fsCreateSkill(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, map[string]any{"name": body.Name})
 }
 
-// fsUpdateSkillMeta rewrites the SKILL.md frontmatter fields that are safe to
-// change without touching the instruction body: mcps, license, compatibility,
-// description. Only fields present in the request body are updated; omitted
-// fields are left as-is (the whole frontmatter is reconstructed from the
-// parsed values, so the write is a clean replace, not a line-patch).
+// fsUpdateSkillMeta reescribe los campos del frontmatter de SKILL.md que se pueden cambiar sin riesgo y
+// sin tocar el cuerpo de instrucciones: mcps, license, compatibility, description. Solo se actualizan
+// los campos presentes en el cuerpo de la solicitud; los omitidos quedan como están (el frontmatter
+// completo se reconstruye a partir de los valores interpretados, así que la escritura es un reemplazo
+// limpio y no un parche por líneas).
 func (s *Server) fsUpdateSkillMeta(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !validSkillName(name) {
-		writeErr(w, 400, "invalid skill name")
+		writeErr(w, 400, "El nombre del skill no es válido")
 		return
 	}
 	var body struct {
@@ -1158,10 +1176,16 @@ func (s *Server) fsUpdateSkillMeta(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	skillMD := filepath.Join(s.skillDir, name, "SKILL.md")
-	raw, err := os.ReadFile(skillMD)
+	root, err := os.OpenRoot(s.skillDir)
 	if err != nil {
-		writeErr(w, 404, "skill not found")
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer root.Close()
+	skillMD := filepath.Join(name, "SKILL.md")
+	raw, err := root.ReadFile(skillMD)
+	if err != nil {
+		writeErr(w, 404, "El skill no existe")
 		return
 	}
 	updated, err := rewriteSkillFrontmatter(raw, body.MCPs, body.Description, body.License, body.Compatibility)
@@ -1169,16 +1193,16 @@ func (s *Server) fsUpdateSkillMeta(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	if err := os.WriteFile(skillMD, updated, 0o644); err != nil {
+	if err := root.WriteFile(skillMD, updated, 0o644); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// rewriteSkillFrontmatter parses the SKILL.md YAML frontmatter and replaces the
-// fields given as non-nil pointers. The instruction body (after the closing ---) is
-// preserved verbatim. Returns an error if the file has no recognisable frontmatter.
+// rewriteSkillFrontmatter interpreta el frontmatter YAML de SKILL.md y reemplaza los campos recibidos
+// como punteros no nil. El cuerpo de instrucciones (después del --- de cierre) se conserva
+// literalmente. Devuelve un error si el archivo no tiene un frontmatter reconocible.
 func rewriteSkillFrontmatter(content []byte, mcps *[]string, description, license, compatibility *string) ([]byte, error) {
 	lines := strings.Split(string(content), "\n")
 	if len(lines) < 2 || strings.TrimSpace(lines[0]) != "---" {
@@ -1194,17 +1218,17 @@ func rewriteSkillFrontmatter(content []byte, mcps *[]string, description, licens
 	if fmEnd < 0 {
 		return nil, fmt.Errorf("SKILL.md frontmatter is not closed")
 	}
-	// Collect existing key → value from frontmatter (preserve unknown keys)
+	// Reúne los pares clave → valor existentes del frontmatter (conserva las claves desconocidas)
 	type kv struct{ k, v string }
 	var pairs []kv
 	for _, l := range lines[1:fmEnd] {
 		if idx := strings.IndexByte(l, ':'); idx >= 0 {
 			pairs = append(pairs, kv{strings.TrimSpace(l[:idx]), strings.TrimSpace(l[idx+1:])})
 		} else if strings.TrimSpace(l) != "" {
-			pairs = append(pairs, kv{"", l}) // preserve non-key lines verbatim
+			pairs = append(pairs, kv{"", l}) // conserva literalmente las líneas que no son claves
 		}
 	}
-	// Apply updates (nil pointer = no change)
+	// Aplica las actualizaciones (puntero nil = sin cambios)
 	applyStr := func(key string, val *string) {
 		if val == nil {
 			return
@@ -1222,7 +1246,7 @@ func rewriteSkillFrontmatter(content []byte, mcps *[]string, description, licens
 	applyStr("compatibility", compatibility)
 	if mcps != nil {
 		cleaned := cleanStrs(*mcps)
-		// Remove existing mcps line
+		// Elimina la línea mcps existente
 		filtered := pairs[:0]
 		for _, p := range pairs {
 			if p.k != "mcps" {
@@ -1234,7 +1258,7 @@ func rewriteSkillFrontmatter(content []byte, mcps *[]string, description, licens
 			pairs = append(pairs, kv{"mcps", strings.Join(cleaned, ", ")})
 		}
 	}
-	// Reconstruct
+	// Reconstruye
 	var sb strings.Builder
 	sb.WriteString("---\n")
 	for _, p := range pairs {
@@ -1246,23 +1270,23 @@ func rewriteSkillFrontmatter(content []byte, mcps *[]string, description, licens
 		sb.WriteByte('\n')
 	}
 	sb.WriteString("---\n")
-	// Body (lines after closing ---)
+	// Cuerpo (líneas después del --- de cierre)
 	if fmEnd+1 < len(lines) {
 		sb.WriteString(strings.Join(lines[fmEnd+1:], "\n"))
 	}
 	return []byte(sb.String()), nil
 }
 
-// zip-upload safety caps (defeat zip bombs / runaway archives).
+// topes de seguridad para la carga de zip (contra bombas zip / archivos desbordados).
 const (
-	maxSkillZipBytes   = 20 << 20  // 20MB compressed request body
-	maxSkillTotalBytes = 100 << 20 // 100MB total uncompressed
-	maxSkillFileBytes  = 20 << 20  // 20MB per extracted file
-	maxSkillEntries    = 4000      // max files in the archive
+	maxSkillZipBytes   = 20 << 20  // 20MB de cuerpo comprimido de la solicitud
+	maxSkillTotalBytes = 100 << 20 // 100MB en total sin comprimir
+	maxSkillFileBytes  = 20 << 20  // 20MB por archivo extraído
+	maxSkillEntries    = 4000      // máximo de archivos en el zip
 )
 
-// skillNameFromFrontmatter extracts the `name:` value from a SKILL.md's YAML
-// frontmatter (the block between the first two `---` lines). "" if absent.
+// skillNameFromFrontmatter extrae el valor de `name:` del frontmatter YAML de un SKILL.md (el bloque
+// entre las dos primeras líneas `---`). "" si no está.
 func skillNameFromFrontmatter(md []byte) string {
 	lines := strings.Split(string(md), "\n")
 	inFM := false
@@ -1273,27 +1297,27 @@ func skillNameFromFrontmatter(md []byte) string {
 				inFM = true
 				continue
 			}
-			break // end of frontmatter
+			break // fin del frontmatter
 		}
 		if inFM && strings.HasPrefix(t, "name:") {
 			v := strings.TrimSpace(strings.TrimPrefix(t, "name:"))
-			return strings.Trim(v, `"'`) // name: "中文技能" 也认
+			return strings.Trim(v, `"'`) // también reconoce name: "中文技能"
 		}
 	}
 	return ""
 }
 
-// fsUploadSkill installs a skill from an uploaded .zip. The archive must contain a
-// SKILL.md (at the root or under a single top-level dir); the skill name is taken
-// from that file's `name:` frontmatter (falling back to the top dir / zip name).
-// Zip-slip is defeated by validating every entry path with skillRelPath, and a set
-// of size/count caps guard against zip bombs. POST ?overwrite=true replaces an
-// existing skill of the same name.
+// fsUploadSkill instala un skill a partir de un .zip subido. El archivo debe contener un SKILL.md (en
+// la raíz o bajo un único directorio de primer nivel); el nombre del skill se toma del frontmatter
+// `name:` de ese archivo (y, en su defecto, del directorio de primer nivel o del nombre del zip).
+// El zip-slip se impide validando la ruta de cada entrada con skillRelPath, y un conjunto de topes de
+// tamaño y cantidad protege contra bombas zip. POST ?overwrite=true reemplaza un skill existente con el
+// mismo nombre.
 func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxSkillZipBytes)
 	file, hdr, err := r.FormFile("file")
 	if err != nil {
-		writeErr(w, 400, "缺少上传文件(表单字段 file)或超出大小限制")
+		writeErr(w, 400, "Falta el archivo (campo file del formulario) o supera el límite de tamaño")
 		return
 	}
 	defer file.Close()
@@ -1307,14 +1331,15 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	// entries carry UTF-8-decoded names (GBK 包也能读) and exclude archiver junk.
+	// entries lleva los nombres decodificados a UTF-8 (también se pueden leer paquetes en GBK) y excluye
+	// los archivos basura de los compresores.
 	entriesAll := skillZipEntries(zr)
 	if err := checkSkillZipMethods(entriesAll); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
 
-	// locate the shallowest SKILL.md → its directory is the skill root inside the zip.
+	// ubica el SKILL.md menos profundo → su directorio es la raíz del skill dentro del zip.
 	var skillMD *skillZipEntry
 	for i := range entriesAll {
 		e := &entriesAll[i]
@@ -1326,19 +1351,19 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if skillMD == nil {
-		writeErr(w, 400, "压缩包内未找到 SKILL.md")
+		writeErr(w, 400, "No se encontró SKILL.md en el archivo comprimido")
 		return
 	}
-	root := path.Dir(skillMD.name) // "." when SKILL.md is at the zip root
+	root := path.Dir(skillMD.name) // "." cuando SKILL.md está en la raíz del zip
 	prefix := ""
 	if root != "." {
 		prefix = root + "/"
 	}
 
-	// derive + validate the skill name from the SKILL.md frontmatter.
+	// obtiene y valida el nombre del skill a partir del frontmatter de SKILL.md.
 	md, err := readZipEntry(skillMD.f)
 	if err != nil {
-		writeErr(w, 400, "读取 SKILL.md 失败："+err.Error())
+		writeErr(w, 400, "No se pudo leer SKILL.md: "+err.Error())
 		return
 	}
 	name := skillNameFromFrontmatter(md)
@@ -1350,33 +1375,33 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		name = strings.TrimSuffix(base, path.Ext(base))
 	}
 	if !validSkillName(name) {
-		writeErr(w, 400, "skill 名称无效（取自 SKILL.md 的 name 字段）："+name+
-			"（≤64 字符，字母开头，只能用小写字母/数字/连字符或中文等非 ASCII 字母，不能有空格、点、路径分隔符）")
+		writeErr(w, 400, "El nombre del skill no es válido (se toma del campo name de SKILL.md): "+name+
+			" (≤64 caracteres, empieza con una letra; solo minúsculas/números/guiones o letras no ASCII como ñ o á; sin espacios, puntos ni separadores de ruta)")
 		return
 	}
 
 	skillPath := filepath.Join(s.skillDir, name)
 	overwrite := r.URL.Query().Get("overwrite") == "true"
 	if _, err := os.Stat(skillPath); err == nil && !overwrite {
-		writeErr(w, 409, "skill 已存在："+name+"（如需覆盖请确认后重试）")
+		writeErr(w, 409, "Ya existe el skill: "+name+" (confirma e inténtalo de nuevo si quieres sobrescribirlo)")
 		return
 	}
 
-	// extract into a temp dir first, then atomically swap in — a bad entry aborts
-	// the whole upload without leaving a half-written skill.
+	// extrae primero en un directorio temporal y luego lo intercambia de forma atómica: una entrada
+	// inválida aborta toda la carga sin dejar un skill a medio escribir.
 	_ = os.MkdirAll(s.skillDir, 0o755)
 	tmp, err := os.MkdirTemp(s.skillDir, ".upload-*")
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	defer os.RemoveAll(tmp) // no-op after a successful rename
+	defer os.RemoveAll(tmp) // no hace nada después de un renombrado exitoso
 
 	var total int64
 	entries := 0
 	for _, e := range entriesAll {
 		f := e.f
-		// only files under the skill root; skip anything outside it.
+		// solo los archivos bajo la raíz del skill; omite todo lo que esté fuera.
 		if prefix != "" && !strings.HasPrefix(e.name, prefix) {
 			continue
 		}
@@ -1386,15 +1411,15 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		}
 		clean, msg := skillRelPath(rel)
 		if msg != "" {
-			writeErr(w, 400, "压缩包含非法路径 "+e.name+"："+msg)
+			writeErr(w, 400, "El archivo comprimido contiene una ruta no válida "+e.name+": "+msg)
 			return
 		}
 		if entries++; entries > maxSkillEntries {
-			writeErr(w, 400, "压缩包文件过多")
+			writeErr(w, 400, "El archivo comprimido contiene demasiados archivos")
 			return
 		}
 		if f.UncompressedSize64 > maxSkillFileBytes {
-			writeErr(w, 400, "文件过大："+rel)
+			writeErr(w, 400, "El archivo es demasiado grande: "+rel)
 			return
 		}
 		dst := filepath.Join(tmp, clean)
@@ -1422,12 +1447,12 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		}
 		total += n
 		if total > maxSkillTotalBytes {
-			writeErr(w, 400, "压缩包解压后过大")
+			writeErr(w, 400, "El contenido descomprimido es demasiado grande")
 			return
 		}
 	}
 	if _, err := os.Stat(filepath.Join(tmp, "SKILL.md")); err != nil {
-		writeErr(w, 400, "解压后缺少 SKILL.md")
+		writeErr(w, 400, "Falta SKILL.md después de descomprimir")
 		return
 	}
 
@@ -1435,14 +1460,14 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		_ = os.RemoveAll(skillPath)
 	}
 	if err := os.Rename(tmp, skillPath); err != nil {
-		writeErr(w, 500, "安装失败："+err.Error())
+		writeErr(w, 500, "No se pudo instalar: "+err.Error())
 		return
 	}
 	writeJSON(w, 201, map[string]any{"name": name, "files": entries})
 }
 
-// readZipEntry reads a single entry's bytes (capped). Takes the *zip.File rather than
-// a name because zr.Open rejects names that aren't valid UTF-8 (GBK-named archives).
+// readZipEntry lee los bytes de una sola entrada (con tope). Recibe el *zip.File y no un nombre porque
+// zr.Open rechaza los nombres que no son UTF-8 válido (archivos con nombres en GBK).
 func readZipEntry(f *zip.File) ([]byte, error) {
 	rc, err := f.Open()
 	if err != nil {
@@ -1459,7 +1484,7 @@ func (s *Server) fsDeleteSkill(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("name")
 	if !validSkillName(name) {
-		writeErr(w, 400, "invalid skill name")
+		writeErr(w, 400, "El nombre del skill no es válido")
 		return
 	}
 	if err := pg.DeleteSkillVisibility(name); err != nil {
@@ -1473,42 +1498,43 @@ func (s *Server) fsDeleteSkill(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"deleted": name})
 }
 
-// skillPathBlocked lists the ASCII characters a skill-relative path may not contain.
-// '\' is a Windows separator; '%' keeps double-URL-encoding tricks from surviving
-// (Go's net/http URL-decodes PathValue once — %2F→/ %2e→. — so an attacker sending
-// %252e%252e arrives here as the literal "%2e%2e" and is rejected on the '%'); '#'
-// and '?' would truncate the path when it travels back through a URL; the rest are
-// reserved on Windows filesystems.
+// skillPathBlocked lista los caracteres ASCII que una ruta relativa de un skill no puede contener.
+// '\' es un separador de Windows; '%' evita que sobrevivan los trucos de doble codificación de URL
+// (net/http de Go decodifica PathValue una vez, %2F→/ %2e→., así que un atacante que envía %252e%252e
+// llega aquí como el literal "%2e%2e" y se rechaza por el '%'); '#' y '?' truncarían la ruta cuando
+// vuelva a viajar en una URL; los demás están reservados en los sistemas de archivos de Windows.
 const skillPathBlocked = `\%#?*:"<>|`
 
-// skillPathRune reports whether r may appear in a client-supplied skill path.
-// It is a blacklist over Unicode rather than an ASCII whitelist so that 中文 (and any
-// other script) file names work, while everything that makes path validation hard is
-// still refused: control/format characters, look-alike whitespace, separators.
+// skillPathRune indica si r puede aparecer en una ruta de skill enviada por el cliente.
+// Es una lista negra sobre Unicode y no una lista blanca ASCII, para que funcionen los nombres de
+// archivo en chino (y en cualquier otra escritura), mientras se sigue rechazando todo lo que complica
+// la validación de rutas: caracteres de control/formato, espacios en blanco de apariencia engañosa,
+// separadores.
 func skillPathRune(r rune) bool {
 	switch {
 	case r < 0x20, r == 0x7f, r == utf8.RuneError:
-		return false // NUL & control characters, invalid UTF-8
+		return false // NUL y caracteres de control, UTF-8 inválido
 	case strings.ContainsRune(skillPathBlocked, r):
 		return false
 	case unicode.Is(unicode.Cf, r), unicode.Is(unicode.Co, r), unicode.Is(unicode.Cs, r):
-		return false // zero-width joiners, bidi overrides (RLO 文件名伪装), private use
+		return false // uniones de ancho cero, anulaciones bidi (nombres de archivo disfrazados con RLO), uso privado
 	case r != ' ' && unicode.IsSpace(r):
-		return false // NBSP / 全角空格 之类：看着是空格，其实不是
+		return false // NBSP, espacio de ancho completo y similares: parecen espacios, pero no lo son
 	}
 	return true
 }
 
-// maxSkillPathLen caps a relative path so a pathological name can't reach the syscall.
+// maxSkillPathLen limita la longitud de una ruta relativa para que un nombre patológico no pueda llegar
+// a la llamada al sistema.
 const maxSkillPathLen = 512
 
-// skillRelPath validates a relative file path supplied by the client.
-// Returns the cleaned path and an empty error string on success.
-// Validation order matters: character check first (before Clean) so encoding tricks
-// can't survive normalization.
+// skillRelPath valida una ruta relativa de archivo enviada por el cliente.
+// Si todo está bien, devuelve la ruta limpia y una cadena de error vacía.
+// El orden de la validación importa: primero la verificación de caracteres (antes de Clean), para que
+// los trucos de codificación no puedan sobrevivir a la normalización.
 func skillRelPath(file string) (string, string) {
-	// 1. Character check — before normalization. Defeats null bytes, backslash,
-	//    '%', control characters and unicode look-alikes; CJK names pass through.
+	// 1. Verificación de caracteres, antes de la normalización. Impide bytes nulos, barra invertida,
+	//    '%', caracteres de control y caracteres unicode parecidos; los nombres CJK pasan.
 	if file == "" || len(file) > maxSkillPathLen {
 		return "", "invalid path: empty or too long"
 	}
@@ -1520,18 +1546,18 @@ func skillRelPath(file string) (string, string) {
 			return "", "invalid path: illegal character " + strconv.QuoteRune(r)
 		}
 	}
-	// 2. Reject ".." explicitly. With the whitelist above, encoding bypass is already
-	//    impossible, but we keep this check so the intent is obvious to reviewers.
+	// 2. Rechaza ".." de forma explícita. Con la lista blanca de arriba, eludirlo por codificación ya es
+	//    imposible, pero se conserva esta verificación para que la intención sea obvia al revisar.
 	if strings.Contains(file, "..") {
 		return "", "invalid path: '..' not allowed"
 	}
-	// 3. Reject leading slash and empty segments (double slash).
-	//    Leading slash would survive filepath.Clean as an absolute path.
+	// 3. Rechaza la barra inicial y los segmentos vacíos (doble barra).
+	//    Una barra inicial sobreviviría a filepath.Clean como ruta absoluta.
 	if strings.HasPrefix(file, "/") || strings.Contains(file, "//") {
 		return "", "invalid path: must be relative with no empty segments"
 	}
-	// 4. Normalize and final safety re-check after Clean.
-	//    filepath.Clean removes redundant separators and resolves single dots.
+	// 4. Normaliza y hace una última verificación de seguridad después de Clean.
+	//    filepath.Clean quita los separadores redundantes y resuelve los puntos simples.
 	clean := filepath.Clean(file)
 	if clean == "." || filepath.IsAbs(clean) || strings.HasPrefix(clean, "..") {
 		return "", "invalid path"
@@ -1539,16 +1565,16 @@ func skillRelPath(file string) (string, string) {
 	return clean, ""
 }
 
-// walkSkillFiles returns all files under root (relative to root), sorted,
-// including files in subdirectories (scripts/, references/, assets/, etc.).
-// walkSkillFiles returns all entries under root relative to root.
-// Directories are included with a trailing "/" so the frontend can distinguish
-// them from files and render empty folders in the tree.
+// walkSkillFiles devuelve todos los archivos bajo root (relativos a root), ordenados, incluidos los de
+// subdirectorios (scripts/, references/, assets/, etc.).
+// walkSkillFiles devuelve todas las entradas bajo root, relativas a root.
+// Los directorios se incluyen con una "/" final para que el frontend pueda distinguirlos de los
+// archivos y mostrar las carpetas vacías en el árbol.
 func walkSkillFiles(root string) ([]string, error) {
 	var entries []string
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
-			return nil // skip unreadable entries
+			return nil // omite las entradas ilegibles
 		}
 		rel, relErr := filepath.Rel(root, path)
 		if relErr != nil || rel == "." {
@@ -1567,12 +1593,12 @@ func walkSkillFiles(root string) ([]string, error) {
 func (s *Server) fsListFiles(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !validSkillName(name) {
-		writeErr(w, 400, "invalid skill name")
+		writeErr(w, 400, "El nombre del skill no es válido")
 		return
 	}
 	dirPath := filepath.Join(s.skillDir, name)
 	if _, err := os.Stat(dirPath); os.IsNotExist(err) {
-		writeErr(w, 404, "skill not found")
+		writeErr(w, 404, "El skill no existe")
 		return
 	}
 	files, err := walkSkillFiles(dirPath)
@@ -1589,7 +1615,7 @@ func (s *Server) fsListFiles(w http.ResponseWriter, r *http.Request) {
 func (s *Server) fsReadFile(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !validSkillName(name) {
-		writeErr(w, 400, "invalid skill name")
+		writeErr(w, 400, "El nombre del skill no es válido")
 		return
 	}
 	file, errMsg := skillRelPath(r.PathValue("file"))
@@ -1597,9 +1623,20 @@ func (s *Server) fsReadFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, errMsg)
 		return
 	}
-	data, err := os.ReadFile(filepath.Join(s.skillDir, name, file))
+	root, err := os.OpenRoot(s.skillDir)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	defer root.Close()
+	fullPath := filepath.Join(name, file)
+	if fi, err := root.Stat(fullPath); err == nil && !fi.Mode().IsRegular() {
+		writeErr(w, 400, "No es un archivo regular")
+		return
+	}
+	data, err := root.ReadFile(fullPath)
 	if os.IsNotExist(err) {
-		writeErr(w, 404, "file not found")
+		writeErr(w, 404, "El archivo no existe")
 		return
 	}
 	if err != nil {
@@ -1612,7 +1649,7 @@ func (s *Server) fsReadFile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) fsWriteFile(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !validSkillName(name) {
-		writeErr(w, 400, "invalid skill name")
+		writeErr(w, 400, "El nombre del skill no es válido")
 		return
 	}
 	file, errMsg := skillRelPath(r.PathValue("file"))
@@ -1627,18 +1664,24 @@ func (s *Server) fsWriteFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	skillPath := filepath.Join(s.skillDir, name)
-	if _, err := os.Stat(skillPath); os.IsNotExist(err) {
-		writeErr(w, 404, "skill not found")
-		return
-	}
-	fullPath := filepath.Join(skillPath, file)
-	// create parent subdirectory if needed (e.g. scripts/, references/, assets/)
-	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+	root, err := os.OpenRoot(s.skillDir)
+	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	if err := os.WriteFile(fullPath, []byte(body.Content), 0o644); err != nil {
+	defer root.Close()
+	skillPath := name
+	if _, err := root.Stat(skillPath); os.IsNotExist(err) {
+		writeErr(w, 404, "El skill no existe")
+		return
+	}
+	fullPath := filepath.Join(skillPath, file)
+	// crea el subdirectorio padre si hace falta (p. ej. scripts/, references/, assets/)
+	if err := root.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if err := root.WriteFile(fullPath, []byte(body.Content), 0o644); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -1648,7 +1691,7 @@ func (s *Server) fsWriteFile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) fsCreateDir(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !validSkillName(name) {
-		writeErr(w, 400, "invalid skill name")
+		writeErr(w, 400, "El nombre del skill no es válido")
 		return
 	}
 	var body struct {
@@ -1663,12 +1706,18 @@ func (s *Server) fsCreateDir(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, errMsg)
 		return
 	}
-	skillPath := filepath.Join(s.skillDir, name)
-	if _, err := os.Stat(skillPath); os.IsNotExist(err) {
-		writeErr(w, 404, "skill not found")
+	root, err := os.OpenRoot(s.skillDir)
+	if err != nil {
+		writeErr(w, 500, err.Error())
 		return
 	}
-	if err := os.MkdirAll(filepath.Join(skillPath, dir), 0o755); err != nil {
+	defer root.Close()
+	skillPath := name
+	if _, err := root.Stat(skillPath); os.IsNotExist(err) {
+		writeErr(w, 404, "El skill no existe")
+		return
+	}
+	if err := root.MkdirAll(filepath.Join(skillPath, dir), 0o755); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -1678,7 +1727,7 @@ func (s *Server) fsCreateDir(w http.ResponseWriter, r *http.Request) {
 func (s *Server) fsDeletePath(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !validSkillName(name) {
-		writeErr(w, 400, "invalid skill name")
+		writeErr(w, 400, "El nombre del skill no es válido")
 		return
 	}
 	file, errMsg := skillRelPath(r.PathValue("file"))
@@ -1686,19 +1735,25 @@ func (s *Server) fsDeletePath(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, errMsg)
 		return
 	}
-	fullPath := filepath.Join(s.skillDir, name, file)
-	if _, err := os.Stat(fullPath); os.IsNotExist(err) {
-		writeErr(w, 404, "not found")
+	root, err := os.OpenRoot(s.skillDir)
+	if err != nil {
+		writeErr(w, 500, err.Error())
 		return
 	}
-	if err := os.RemoveAll(fullPath); err != nil {
+	defer root.Close()
+	fullPath := filepath.Join(name, file)
+	if _, err := root.Lstat(fullPath); os.IsNotExist(err) {
+		writeErr(w, 404, "No encontrado")
+		return
+	}
+	if err := root.RemoveAll(fullPath); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
 	writeJSON(w, 200, map[string]any{"deleted": file})
 }
 
-// ---------- skill visibility ----------
+// ---------- visibilidad de skills ----------
 
 func (s *Server) pgSkillVisibility(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
@@ -1734,7 +1789,7 @@ func (s *Server) pgToggleSkillVisibility(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// ---------- visibility (MCP resource side + toggle) ----------
+// ---------- visibilidad (lado del recurso MCP + interruptor) ----------
 
 func (s *Server) pgResourceVisibility(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
@@ -1772,7 +1827,7 @@ func (s *Server) pgToggleVisibility(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// ---------- llm profiles ----------
+// ---------- perfiles de llm ----------
 
 func (s *Server) pgListProfiles(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
@@ -1792,11 +1847,11 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	if pg == nil {
 		return
 	}
-	// APIKey has json:"-" on db.LLMProfile so it is never leaked to the UI on
-	// read; accept it here via a sibling field for create/update. Streaming is a
-	// *bool shadowing the embedded json:"streaming": an absent field must default
-	// to streaming (true), which a plain bool zero value (false = non-streaming)
-	// would get wrong — legacy/partial clients that never send it stay streaming.
+	// APIKey tiene json:"-" en db.LLMProfile para que nunca se filtre a la interfaz al leer; aquí se acepta
+	// mediante un campo hermano para crear/actualizar. Streaming es un *bool que oculta el json:"streaming"
+	// embebido: un campo ausente debe tomar streaming (true) como valor predeterminado, algo que el valor
+	// cero de un bool simple (false = sin streaming) haría mal; los clientes antiguos o parciales que nunca
+	// lo envían siguen con streaming.
 	var body struct {
 		db.LLMProfile
 		APIKey    string `json:"api_key"`
@@ -1809,9 +1864,11 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	p := body.LLMProfile
 	p.APIKey = body.APIKey
 	p.Streaming = body.Streaming == nil || *body.Streaming
-	// 输出上限:负数无意义,归零(= 不发送该字段)。字段名开关只有 Chat Completions
-	// 用得上——anthropic 与 openai-responses 各自定死了字段名,存下来只会误导后续读者,
-	// 故非 openai 格式一律清空。未知取值同样清空,避免把 DB CHECK 的报错甩给用户。
+	// Límite de salida: los valores negativos no tienen sentido y se llevan a cero (= no se envía el
+	// campo). El selector del nombre del campo solo le sirve a Chat Completions: anthropic y
+	// openai-responses tienen cada uno su nombre fijo, y guardarlo solo confundiría a quien lo lea después,
+	// así que se vacía en todo formato que no sea openai. Los valores desconocidos también se vacían, para
+	// no arrojarle al usuario el error del CHECK de la base de datos.
 	if p.MaxTokens < 0 {
 		p.MaxTokens = 0
 	}
@@ -1823,19 +1880,20 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	// Editing a profile rebuilds any task pinned to it on its next round. Reapply
-	// the active profile too: the global fallback and explicit task chains must
-	// repopulate the same provider-cache entry and therefore share one limiter.
+	// Editar un perfil reconstruye en su siguiente ronda cualquier tarea fijada a él. También se vuelve a
+	// aplicar el perfil activo: el respaldo global y las cadenas explícitas de tareas deben volver a llenar
+	// la misma entrada de la caché de proveedores y, por lo tanto, compartir un solo limitador.
 	s.invalidateProfileAgents()
-	// Hot-apply. Not just when the ACTIVE profile changed: with failover on, any
-	// profile's key/model/priority/pool_exclude edit reshapes the chain, so the
-	// engine's provider has to be rebuilt either way.
+	// Se aplica en caliente. No solo cuando cambió el perfil ACTIVO: con la conmutación por error activada,
+	// editar la clave/modelo/priority/pool_exclude de cualquier perfil cambia la forma de la cadena, así
+	// que el proveedor del motor debe reconstruirse en ambos casos.
 	s.reapplyActiveProfile()
 	writeJSON(w, 200, map[string]any{"id": id})
 }
 
-// pgGetLLMRetryPolicy 返回全局重试策略(五层各自的次数+间隔)。未配置过 → 全零，
-// 前端把零显示成「默认」。
+// pgGetLLMRetryPolicy devuelve la política global de reintentos (cantidad + intervalo de cada una de
+// las cinco capas). Si nunca se configuró → todo en cero, y el frontend muestra el cero como
+// «Predeterminado».
 func (s *Server) pgGetLLMRetryPolicy(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -1844,9 +1902,10 @@ func (s *Server) pgGetLLMRetryPolicy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, pg.LLMRetryPolicy())
 }
 
-// pgSaveLLMRetryPolicy 保存全局重试策略。三个「跟着端点走」的层(建连/空响应/同
-// provider 安全窗口)是 provider 的构建参数或调用参数，改完必须让缓存里的 provider
-// 重建；熔断参数则直接推给进程级 Registry。
+// pgSaveLLMRetryPolicy guarda la política global de reintentos. Las tres capas que «dependen del
+// endpoint» (conexión/respuesta vacía/ventana segura con el mismo proveedor) son parámetros de
+// construcción o de llamada del proveedor, así que al cambiarlas hay que reconstruir los proveedores en
+// caché; los parámetros del cortacircuitos se envían directamente al Registry del proceso.
 func (s *Server) pgSaveLLMRetryPolicy(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -1876,11 +1935,11 @@ func (s *Server) pgDeleteProfile(w http.ResponseWriter, r *http.Request) {
 	if err := pg.DeleteProfileContext(r.Context(), id); err != nil {
 		switch {
 		case errors.Is(err, db.ErrActiveLLMProfileDelete):
-			writeErr(w, 409, "当前激活的 LLM 配置不能删除，请先激活其他配置")
+			writeErr(w, 409, "No se puede eliminar la configuración de LLM activa; activa otra primero")
 		case errors.Is(err, db.ErrLLMProfileReferencesChanged):
-			writeErr(w, 409, "LLM 配置正在被任务或会话修改，请重试")
+			writeErr(w, 409, "Una tarea o conversación está modificando la configuración de LLM; inténtalo de nuevo")
 		case errors.Is(err, context.DeadlineExceeded):
-			writeErr(w, 409, "等待 LLM 配置引用释放超时，请重试")
+			writeErr(w, 409, "Se agotó el tiempo de espera para liberar las referencias a la configuración de LLM; inténtalo de nuevo")
 		case errors.Is(err, db.ErrLLMProfileNotFound):
 			writeErr(w, 404, err.Error())
 		default:
@@ -1888,11 +1947,12 @@ func (s *Server) pgDeleteProfile(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.invalidateProfileAgents() // drop cached agents for the removed profile
-	s.llmHealth.Reset(id)       // its breaker state is meaningless now (row is FK-cascaded away)
+	s.invalidateProfileAgents() // descarta los agentes en caché del perfil eliminado
+	s.llmHealth.Reset(id)       // el estado de su cortacircuitos ya no tiene sentido (la fila se elimina en cascada por FK)
 	s.restoreTasksAfterProfileDelete(pg)
-	// Cache invalidation also removed the active profile's shared provider entry.
-	// Reapply after task-state sync so the wake-up observes the post-delete chain.
+	// La invalidación de la caché también quitó la entrada de proveedor compartida del perfil activo.
+	// Se vuelve a aplicar después de sincronizar el estado de las tareas para que el aviso de reactivación
+	// observe la cadena posterior a la eliminación.
 	s.reapplyActiveProfile()
 	writeJSON(w, 200, map[string]any{"deleted": id})
 }
@@ -1902,10 +1962,10 @@ func (s *Server) restoreTasksAfterProfileDelete(pg *db.DB) {
 		if taskID, err := strconv.ParseInt(task.ID, 10, 64); err == nil {
 			if pt, err := pg.GetTask(taskID); err == nil && pt != nil {
 				s.syncTaskLLMState(pt)
-				// Deleting the active entry may advance the task to a ready successor,
-				// or clear the explicit chain and restore its Agent/global fallback.
-				// Resume only intents that were blocked by the exhausted chain; a
-				// paused task remains paused and terminal tasks remain immutable.
+				// Eliminar la entrada activa puede hacer avanzar la tarea a una sucesora lista, o vaciar la cadena
+				// explícita y restaurar su respaldo de agente/global.
+				// Solo se reanudan las intenciones que quedaron bloqueadas por la cadena agotada; una tarea pausada
+				// sigue pausada y las tareas en estado terminal siguen inmutables.
 				if !isTerminalStatus(task.lifecycleSnapshot().Status) && s.taskRuntimeAvailable(task, "planner", "worker") {
 					if _, reopenErr := task.Store.ReopenIntentsByBlockedReason(db.IntentBlockedLLMQuota); reopenErr != nil {
 						log.Printf("[llm-profile] task %s reopen quota-blocked intents after profile delete: %v", task.ID, reopenErr)
@@ -1933,14 +1993,14 @@ func (s *Server) pgActivateProfile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	s.invalidateProfileAgents() // active change may affect pinned-task fallbacks
-	s.reapplyActiveProfile()    // switch the running engine to the newly activated profile
+	s.invalidateProfileAgents() // cambiar el activo puede afectar el respaldo de las tareas fijadas
+	s.reapplyActiveProfile()    // cambia el motor en ejecución al perfil recién activado
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// pgLLMPoolStatus reports the failover ("轮询") switches, the resolved chain order
-// and every profile's circuit-breaker state — what the LLM page renders as the
-// "轮询顺序" strip and the per-card health badges.
+// pgLLMPoolStatus informa los interruptores de la conmutación por error ("rotación"), el orden resuelto
+// de la cadena y el estado del cortacircuitos de cada perfil: lo que la página de LLM muestra como la
+// franja "Orden de rotación" y las insignias de salud de cada tarjeta.
 func (s *Server) pgLLMPoolStatus(w http.ResponseWriter, r *http.Request) {
 	if s.pg(w) == nil {
 		return
@@ -1948,15 +2008,15 @@ func (s *Server) pgLLMPoolStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.llmPoolStatus())
 }
 
-// pgLLMPoolReset clears a tripped profile's circuit breaker so the next call
-// tries it again immediately ("立即恢复"). id=0 clears every profile.
+// pgLLMPoolReset cierra el cortacircuitos de un perfil que se abrió para que la siguiente llamada lo
+// vuelva a probar de inmediato ("Restablecer ahora"). id=0 lo hace con todos los perfiles.
 func (s *Server) pgLLMPoolReset(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
 		return
 	}
 	var body struct {
-		ID int64 `json:"id"` // 0 / omitted = all
+		ID int64 `json:"id"` // 0 / omitido = todos
 	}
 	if err := decode(r, &body); err != nil {
 		writeErr(w, 400, err.Error())
@@ -1972,23 +2032,23 @@ func (s *Server) pgLLMPoolReset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.llmPoolStatus())
 }
 
-// pgListModels fetches available models from the provider's API endpoint.
-// Supports OpenAI-format (GET /models) and Anthropic-format (GET /v1/models); for
-// Anthropic-compatible third parties (e.g. DeepSeek) whose model list lives only on
-// the OpenAI path, it falls back to the OpenAI endpoint at the stripped root.
+// pgListModels obtiene los modelos disponibles del endpoint de la API del proveedor.
+// Admite el formato OpenAI (GET /models) y el formato Anthropic (GET /v1/models); para terceros
+// compatibles con Anthropic (p. ej. DeepSeek) cuya lista de modelos existe solo en la ruta OpenAI,
+// recurre al endpoint OpenAI sobre la raíz recortada.
 func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Provider  string `json:"provider"` // "openai" | "anthropic"
 		BaseURL   string `json:"base_url"`
 		APIKey    string `json:"api_key"`
 		Proxy     string `json:"proxy"`
-		ProfileID *int64 `json:"profile_id"` // fallback: use stored key from this profile
+		ProfileID *int64 `json:"profile_id"` // respaldo: usa la clave guardada en este perfil
 	}
 	if err := decode(r, &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	// Resolve API key: form input > profile stored key.
+	// Resuelve la clave de API: lo ingresado en el formulario > la clave guardada en el perfil.
 	apiKey := strings.TrimSpace(req.APIKey)
 	if apiKey == "" && req.ProfileID != nil {
 		if p, err := s.m.pg.ProfileByID(*req.ProfileID); err == nil && p != nil {
@@ -1996,17 +2056,17 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if apiKey == "" {
-		writeJSON(w, 200, map[string]any{"ok": false, "error": "未提供 API Key"})
+		writeJSON(w, 200, map[string]any{"ok": false, "error": "No se proporcionó la API Key"})
 		return
 	}
 
 	baseURL := strings.TrimRight(strings.TrimSpace(req.BaseURL), "/")
 	provider := strings.TrimSpace(req.Provider)
 
-	// Candidate endpoints to try in order. Some Anthropic-compatible providers
-	// (e.g. DeepSeek) implement /v1/messages under an /anthropic path but expose
-	// the model list only on their OpenAI-format path — so for anthropic we fall
-	// back to the OpenAI endpoint at the stripped root.
+	// Endpoints candidatos que se prueban en orden. Algunos proveedores compatibles con Anthropic (p. ej.
+	// DeepSeek) implementan /v1/messages bajo una ruta /anthropic pero exponen la lista de modelos solo en
+	// su ruta con formato OpenAI; por eso, para anthropic se recurre al endpoint OpenAI sobre la raíz
+	// recortada.
 	type candidate struct {
 		url string
 		hdr http.Header
@@ -2026,8 +2086,8 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 	var candidates []candidate
 	switch provider {
 	case "openai", "openai-responses":
-		// Responses API shares the OpenAI model list at /v1/models; tolerate a full
-		// endpoint URL of either format.
+		// Responses API comparte la lista de modelos de OpenAI en /v1/models; tolera una URL de endpoint
+		// completa en cualquiera de los dos formatos.
 		if baseURL == "" {
 			baseURL = "https://api.openai.com/v1"
 		}
@@ -2039,8 +2099,8 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		}
 		b := strings.TrimRight(strings.TrimSuffix(baseURL, "/v1/messages"), "/")
 		candidates = append(candidates, candidate{b + "/v1/models", anthropicHdr()})
-		// Fallback for Anthropic-compatible third parties whose model list lives on
-		// the OpenAI path: strip a trailing /anthropic and try the OpenAI endpoint.
+		// Respaldo para terceros compatibles con Anthropic cuya lista de modelos está en la ruta OpenAI: quita
+		// un /anthropic final y prueba el endpoint OpenAI.
 		if root := strings.TrimRight(strings.TrimSuffix(b, "/anthropic"), "/"); root != b {
 			candidates = append(candidates,
 				candidate{root + "/models", bearerHdr()},
@@ -2049,7 +2109,7 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Build HTTP client with optional proxy.
+	// Construye el cliente HTTP con un proxy opcional.
 	transport := &http.Transport{}
 	if p := strings.TrimSpace(req.Proxy); p != "" {
 		if pu, err := url.Parse(p); err == nil {
@@ -2058,35 +2118,35 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 	}
 	client := &http.Client{Transport: transport, Timeout: 30 * time.Second}
 
-	// Try each candidate; return the first that yields a non-empty model list.
+	// Prueba cada candidato; devuelve el primero que entregue una lista de modelos no vacía.
 	var lastErr string
 	emptyOK := false
 	for _, c := range candidates {
 		httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, c.url, nil)
 		if err != nil {
-			lastErr = "构建请求失败: " + err.Error()
+			lastErr = "No se pudo preparar la solicitud: " + err.Error()
 			continue
 		}
 		httpReq.Header = c.hdr
 		resp, err := client.Do(httpReq)
 		if err != nil {
-			lastErr = "请求失败: " + err.Error()
+			lastErr = "Falló la solicitud: " + err.Error()
 			continue
 		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			lastErr = fmt.Sprintf("API 返回 %d: %s", resp.StatusCode, string(body[:min(len(body), 512)]))
+			lastErr = fmt.Sprintf("La API devolvió %d: %s", resp.StatusCode, string(body[:min(len(body), 512)]))
 			continue
 		}
-		// Both OpenAI and Anthropic return {"data": [{"id": "..."},...]}.
+		// Tanto OpenAI como Anthropic devuelven {"data": [{"id": "..."},...]}.
 		var parsed struct {
 			Data []struct {
 				ID string `json:"id"`
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(body, &parsed); err != nil {
-			lastErr = "解析响应失败: " + err.Error()
+			lastErr = "No se pudo interpretar la respuesta: " + err.Error()
 			continue
 		}
 		models := make([]string, 0, len(parsed.Data))
@@ -2099,34 +2159,35 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 200, map[string]any{"ok": true, "models": models})
 			return
 		}
-		emptyOK = true // 200 but no model ids — keep trying other candidates
+		emptyOK = true // 200 pero sin ids de modelos: sigue probando los demás candidatos
 	}
 	if emptyOK {
 		writeJSON(w, 200, map[string]any{"ok": true, "models": []string{}})
 		return
 	}
 	if lastErr == "" {
-		lastErr = "未获取到模型列表"
+		lastErr = "No se obtuvo la lista de modelos"
 	}
 	writeJSON(w, 200, map[string]any{"ok": false, "error": lastErr})
 }
 
-// --- prompt template helpers (Go text/template + catalog 白名单) ---
+// --- funciones auxiliares de plantillas de prompt (Go text/template + lista blanca del catálogo) ---
 
-// globalPromptVars are runtime variables available to EVERY agent (built-in and
-// custom) regardless of its per-agent catalog. Each agent's render path fills them
-// (see agent.nowStr, rendered fresh each turn), so a prompt may always reference
-// {{.Now}} — e.g. subtract it from a fixed start stamp to reason about elapsed time.
+// globalPromptVars son las variables de ejecución disponibles para TODOS los agentes (integrados y
+// personalizados), sin importar el catálogo de cada uno. La ruta de renderizado de cada agente las
+// completa (ver agent.nowStr, que se genera de nuevo en cada turno), así que un prompt siempre puede
+// hacer referencia a {{.Now}}; por ejemplo, para restarle una marca de inicio fija y razonar sobre el
+// tiempo transcurrido.
 var globalPromptVars = []db.PromptVar{
-	{Name: "Now", Description: "服务端当前时间（每次运行实时刷新；可与固定起始时间相减判断已用时长）", Example: "2026-08-11 14:30:00 CST", Source: "runtime"},
-	{Name: "DataDir", Description: "服务端数据根目录（所有任务/会话产物的根；各 agent 实际写盘在其下的子目录，如 <DataDir>/<taskID>）", Example: "/app/data", Source: "runtime"},
+	{Name: "Now", Description: "Hora actual del servidor (se actualiza en cada ejecución; restándole una hora de inicio fija se sabe cuánto tiempo pasó)", Example: "2026-08-11 14:30:00 CST", Source: "runtime"},
+	{Name: "DataDir", Description: "Directorio raíz de datos del servidor (raíz de los productos de todas las tareas/conversaciones; cada agente escribe en un subdirectorio, p. ej., <DataDir>/<taskID>)", Example: "/app/data", Source: "runtime"},
 }
 
-// withGlobalVars appends the universal runtime vars onto an agent's own catalog,
-// so validation / the UI variable list / preview all recognize {{.Now}} etc.
-// A stored catalog entry that collides with a global name is dropped: the global
-// runtime var is authoritative (it's what the render path actually resolves), and
-// this keeps the returned list name-unique so the UI never sees duplicate keys.
+// withGlobalVars agrega las variables de ejecución universales al catálogo propio de un agente, para
+// que la validación, la lista de variables de la interfaz y la vista previa reconozcan {{.Now}}, etc.
+// Se descarta una entrada del catálogo guardado que choque con un nombre global: la variable global de
+// ejecución es la autoritativa (es la que de verdad resuelve la ruta de renderizado), y así la lista
+// devuelta no repite nombres y la interfaz nunca ve claves duplicadas.
 func withGlobalVars(vars []db.PromptVar) []db.PromptVar {
 	globalNames := make(map[string]bool, len(globalPromptVars))
 	for _, g := range globalPromptVars {
@@ -2135,19 +2196,19 @@ func withGlobalVars(vars []db.PromptVar) []db.PromptVar {
 	out := make([]db.PromptVar, 0, len(vars)+len(globalPromptVars))
 	for _, v := range vars {
 		if globalNames[v.Name] {
-			continue // shadowed by the authoritative global runtime var
+			continue // oculta por la variable global de ejecución, que es la autoritativa
 		}
 		out = append(out, v)
 	}
 	return append(out, globalPromptVars...)
 }
 
-// validateTemplate parses the template and rejects any {{.Var}} not in the catalog.
-// Returns "" if valid, otherwise an error message.
+// validateTemplate interpreta la plantilla y rechaza cualquier {{.Var}} que no esté en el catálogo.
+// Devuelve "" si es válida; de lo contrario, un mensaje de error.
 func validateTemplate(tmpl string, catalog []db.PromptVar) string {
 	t, err := template.New("p").Option("missingkey=error").Parse(tmpl)
 	if err != nil {
-		return "模板语法错误: " + err.Error()
+		return "Error de sintaxis en la plantilla: " + err.Error()
 	}
 	allowed := map[string]bool{}
 	for _, v := range catalog {
@@ -2155,13 +2216,13 @@ func validateTemplate(tmpl string, catalog []db.PromptVar) string {
 	}
 	for _, name := range templateFields(t) {
 		if !allowed[name] {
-			return "变量 {{." + name + "}} 不在该 agent 允许列表"
+			return "La variable {{." + name + "}} no está en la lista permitida de este agente"
 		}
 	}
 	return ""
 }
 
-// renderPrompt renders with example values (catalog example overridden by sample).
+// renderPrompt renderiza con valores de ejemplo (sample reemplaza al ejemplo del catálogo).
 func renderPrompt(tmpl string, catalog []db.PromptVar, sample map[string]string) (string, error) {
 	t, err := template.New("p").Option("missingkey=error").Parse(tmpl)
 	if err != nil {
@@ -2181,8 +2242,8 @@ func renderPrompt(tmpl string, catalog []db.PromptVar, sample map[string]string)
 	return buf.String(), nil
 }
 
-// templateFields returns the distinct top-level {{.X}} field names referenced by
-// the template (used to validate against the catalog whitelist).
+// templateFields devuelve los nombres distintos de campos {{.X}} de primer nivel a los que hace
+// referencia la plantilla (se usa para validar contra la lista blanca del catálogo).
 func templateFields(t *template.Template) []string {
 	seen := map[string]bool{}
 	var out []string

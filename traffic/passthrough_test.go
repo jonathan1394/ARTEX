@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"testing"
+	"time"
 
 	mproxy "github.com/lqqyt2423/go-mitmproxy/proxy"
 )
@@ -27,7 +28,7 @@ func TestProxyCausedErr(t *testing.T) {
 		"http2: server sent GOAWAY",
 		"malformed HTTP response",
 	}
-	target := []string{ // target-side failures must NOT trigger passthrough
+	target := []string{ // los fallos del lado del objetivo NO deben activar passthrough
 		"dial tcp 1.2.3.4:443: connect: connection refused",
 		"read: connection reset by peer",
 		"context deadline exceeded",
@@ -48,21 +49,21 @@ func TestMaybePassthroughFlagsHostOnce(t *testing.T) {
 	tr := &Traffic{}
 	f := &mproxy.Flow{Request: &mproxy.Request{URL: &url.URL{Host: "target.test:443"}}}
 
-	// Target-caused error → do NOT flag (keep MITM + recording).
+	// Error causado por el objetivo → NO marcar (se mantienen MITM + registro).
 	tr.maybePassthrough(f, errors.New("connection refused"))
-	if _, ok := tr.pass.Load("target.test"); ok {
+	if tr.tunneled("target.test", time.Now()) {
 		t.Fatal("target-caused error must not flag passthrough")
 	}
 
-	// Proxy-caused error → flag the host for transparent passthrough.
+	// Error causado por el proxy → marcar el host para paso transparente.
 	tr.maybePassthrough(f, errors.New("protocol error: received DATA on a HEAD request"))
-	if _, ok := tr.pass.Load("target.test"); !ok {
+	if !tr.tunneled("target.test", time.Now()) {
 		t.Fatal("proxy-caused error must flag passthrough")
 	}
 
-	// The shouldIntercept rule uses hostOnly(req.Host); the CONNECT host carries a
-	// port, so it must resolve to the same flagged key → intercept=false (tunnel).
-	if _, tunnel := tr.pass.Load(hostOnly("target.test:443")); !tunnel {
+	// La regla shouldIntercept usa hostOnly(req.Host); el host de CONNECT lleva un puerto, así que
+	// debe resolverse a la misma clave marcada → intercept=false (túnel).
+	if !tr.tunneled(hostOnly("target.test:443"), time.Now()) {
 		t.Fatal("flagged host must be recognized for the CONNECT form with port")
 	}
 }

@@ -9,15 +9,15 @@ import { ArrowUpCircleIcon } from "lucide-react";
 import { api } from "@/lib/api";
 
 /**
- * Top bar "new version" notice: checked once on full page load; when an update is
- * available it shows next to the version number, and clicking goes to the
- * "Version & Update" card on the system settings page.
+ * Aviso de «nueva versión» en la barra superior: se comprueba una vez en la carga completa de la página; cuando
+ * hay una actualización disponible se muestra junto al número de versión, y al pulsarlo se va a la tarjeta
+ * «Versión y actualización» de la página de configuración del sistema.
  *
- * The backend caches GitHub query results for 30 minutes, so checking on every mount
- * is safe: the unauthenticated GitHub API only allows 60 requests/hour/IP, and without
- * that cache, opening several tabs could exhaust the quota and hide future updates.
+ * El backend guarda en caché durante 30 minutos los resultados de las consultas a GitHub, así que comprobar en
+ * cada montaje es seguro: la API de GitHub sin autenticar solo permite 60 solicitudes/hora/IP y, sin esa caché,
+ * abrir varias pestañas podría agotar la cuota y ocultar futuras actualizaciones.
  *
- * Silent on query failure; errors show only when the user clicks "Check for Updates" in settings.
+ * Silencioso si falla la consulta; los errores solo se muestran cuando el usuario pulsa «Buscar actualizaciones» en la configuración.
  */
 export function UpdateBadge() {
   const [latest, setLatest] = React.useState("");
@@ -27,11 +27,13 @@ export function UpdateBadge() {
     api
       .checkUpdate()
       .then((r) => {
-        // has_update 已经包含了"版本号可比较"的判断，开发构建不会亮这个提示。
+        // has_update ya incluye la evaluación de «el número de versión es comparable»; las compilaciones de
+        // desarrollo no muestran este aviso.
         if (alive && r.has_update && r.latest) setLatest(r.latest.replace(/^v(?=\d)/, ""));
       })
       .catch(() => {
-        // 静默：没网 / GitHub 限流都不该在顶栏弹错误。
+        // Silencioso: ni la falta de red ni el límite de velocidad de GitHub deben mostrar un error en la barra
+        // superior.
       });
     return () => {
       alive = false;
@@ -43,17 +45,17 @@ export function UpdateBadge() {
   return (
     <Link
       href="/system/settings"
-      title={`New version found ${latest}; click to update`}
+      title={`Nueva versión ${latest} disponible; haz clic para actualizar`}
       className="inline-flex items-center gap-1.5 rounded-full bg-primary px-2.5 py-1 font-medium text-primary-foreground text-xs transition-opacity hover:opacity-90"
     >
-      {/* 呼吸点：顶栏元素很多，纯文字容易被忽略，动效让它一眼可见。 */}
+      {/* Punto pulsante: la barra superior tiene muchos elementos y el texto solo pasa inadvertido; la animación hace que se vea de un vistazo. */}
       <span className="relative flex size-1.5">
         <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary-foreground opacity-75" />
         <span className="relative inline-flex size-1.5 rounded-full bg-primary-foreground" />
       </span>
       <ArrowUpCircleIcon className="size-3.5" />
-      <span className="hidden sm:inline">New version {latest}</span>
-      <span className="sm:hidden">New version</span>
+      <span className="hidden sm:inline">Nueva versión {latest}</span>
+      <span className="sm:hidden">Nueva versión</span>
     </Link>
   );
 }

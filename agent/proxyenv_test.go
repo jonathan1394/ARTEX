@@ -12,8 +12,8 @@ func TestProxyEnvEmptyIsNil(t *testing.T) {
 }
 
 func TestProxyEnvSetsAllProxyForSocks5(t *testing.T) {
-	// Capture-off egress path: a socks5 proxy, no MITM CA. ALL_PROXY must be set
-	// (curl reads socks5 only from there), and no CA vars should appear.
+	// Vía de salida con la captura apagada: un proxy socks5, sin CA de MITM. ALL_PROXY debe estar definido
+	// (curl solo lee socks5 desde ahí) y no debe aparecer ninguna variable de CA.
 	env := proxyEnv("socks5://10.0.0.1:1080", "")
 	has := func(prefix string) bool {
 		for _, e := range env {

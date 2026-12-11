@@ -2,16 +2,16 @@
 """
 extract_route_map.py <JSDIR> <OUTDIR>
 
-Scan downloaded JS chunks for routeMap / routeLink style objects:
+Busca en los chunks JS descargados objetos del estilo routeMap / routeLink:
   KEY:{name:"...",link:"/path"}
 
-Writes route_map.json — used by build_perm_tree.py to resolve alias refs.
+Escribe route_map.json — build_perm_tree.py lo usa para resolver las referencias de alias.
 """
 import re, json, os, sys, glob
 
 def main():
     if len(sys.argv) < 3:
-        print("usage: extract_route_map.py <JSDIR> <OUTDIR>")
+        print("uso: extract_route_map.py <JSDIR> <OUTDIR>")
         sys.exit(1)
     jsdir, outdir = sys.argv[1], sys.argv[2]
     os.makedirs(outdir, exist_ok=True)
@@ -31,12 +31,12 @@ def main():
             best_file = fp
 
     if not best:
-        print('[!] no routeMap pattern found — widen regex or grep manually')
+        print('[!] no se encontró ningún patrón routeMap — amplía la expresión regular o busca manualmente con grep')
         sys.exit(1)
 
     out = os.path.join(outdir, 'route_map.json')
     json.dump(best, open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
-    print(f'[+] {len(best)} routes from {os.path.basename(best_file)} -> {out}')
+    print(f'[+] {len(best)} rutas de {os.path.basename(best_file)} -> {out}')
 
 if __name__ == '__main__':
     main()

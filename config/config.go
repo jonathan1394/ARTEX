@@ -1,5 +1,5 @@
-// Package config loads runtime configuration from a JSON file, with environment
-// variables taking precedence. Currently it carries the PostgreSQL connection.
+// Package config carga la configuración de ejecución desde un archivo JSON; las
+// variables de entorno tienen prioridad. Por ahora contiene la conexión a PostgreSQL.
 package config
 
 import (
@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// Database is the PostgreSQL connection config. Either set DSN directly, or set
-// the component fields and a DSN is assembled from them.
+// Database es la configuración de conexión a PostgreSQL. Define DSN directamente, o
+// define los campos por separado y con ellos se arma un DSN.
 type Database struct {
 	DSN      string `json:"dsn"`
 	Host     string `json:"host"`
@@ -24,22 +24,24 @@ type Database struct {
 	SSLMode  string `json:"sslmode"`
 }
 
-// Config is the on-disk config file shape.
+// Config es la estructura del archivo de configuración en disco.
 type Config struct {
 	Database Database `json:"database"`
 	SkillDir string   `json:"skill_dir"`
 }
 
-// BaseDir is the directory that anchors all runtime artifacts (config.json and
-// the data/ store). It is the directory the running binary lives in, so a
-// distributed executable keeps its files next to itself on any OS (Windows,
-// Linux, …) regardless of the working directory it is launched from.
+// BaseDir es el directorio que sirve de ancla para todos los artefactos de ejecución
+// (config.json y el almacén data/). Es el directorio donde está el binario en
+// ejecución, así que un ejecutable distribuido mantiene sus archivos junto a él en
+// cualquier sistema operativo (Windows, Linux, …), sin importar el directorio de
+// trabajo desde el que se inicie.
 //
-// When launched via `go run`, the binary is throwaway: it sits either in a temp
-// build dir (cache miss → fresh link) OR straight inside the Go build cache
-// (cache hit → run from $GOCACHE/.../...-d). We detect both and fall back to the
-// current working directory so dev artifacts (data/, transcripts) and config
-// resolve against the project dir, not the throwaway binary's location.
+// Al iniciar con `go run`, el binario es desechable: queda en un directorio temporal
+// de compilación (fallo de caché → enlace nuevo) O directamente dentro de la caché de
+// compilación de Go (acierto de caché → se ejecuta desde $GOCACHE/.../...-d).
+// Detectamos ambos casos y recurrimos al directorio de trabajo actual para que los
+// artefactos de desarrollo (data/, transcripciones) y la configuración se resuelvan
+// respecto al directorio del proyecto, no a la ubicación del binario desechable.
 func BaseDir() string {
 	exe, err := os.Executable()
 	if err != nil {
@@ -47,16 +49,17 @@ func BaseDir() string {
 	}
 	dir := filepath.Dir(exe)
 	if isGoRunDir(dir) {
-		return "." // throwaway `go run` binary → use CWD
+		return "." // binario desechable de `go run` → usar el CWD
 	}
 	return dir
 }
 
-// isGoRunDir reports whether dir is where `go run` parked its executable: under
-// the system temp dir (cache miss), or anywhere inside a Go build cache
-// (…/go-build/…, the cache-hit case — NOT under os.TempDir(), which is why the
-// old temp-only check failed intermittently). In both cases the binary is
-// throwaway, so config/data must resolve against the CWD.
+// isGoRunDir indica si dir es donde `go run` dejó su ejecutable: bajo el directorio
+// temporal del sistema (fallo de caché), o en cualquier lugar dentro de una caché de
+// compilación de Go (…/go-build/…, el caso de acierto de caché, que NO está bajo
+// os.TempDir(); por eso la comprobación anterior, que solo miraba el temporal, fallaba
+// de forma intermitente). En ambos casos el binario es desechable, así que config/data
+// deben resolverse respecto al CWD.
 func isGoRunDir(dir string) bool {
 	if tmp := os.TempDir(); tmp != "" {
 		if rel, err := filepath.Rel(tmp, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -71,14 +74,15 @@ func isGoRunDir(dir string) bool {
 	return false
 }
 
-// Path returns the config file path. Resolution order:
-//  1. env ARTEX_CONFIG (explicit override)
-//  2. ./config.json in the current working directory (running from the project
-//     dir — robust no matter where `go run` placed the temp/cached binary)
-//  3. config.json next to the executable (a distributed binary keeps it beside)
+// Path devuelve la ruta del archivo de configuración. Orden de resolución:
+//  1. variable de entorno ARTEX_CONFIG (reemplazo explícito)
+//  2. ./config.json en el directorio de trabajo actual (ejecución desde el directorio
+//     del proyecto: funciona sin importar dónde puso `go run` el binario temporal o en caché)
+//  3. config.json junto al ejecutable (un binario distribuido lo mantiene a su lado)
 //
-// The first existing file wins. If none exist, the CWD path is returned so the
-// "not found" message points at the project dir the user most likely expected.
+// Gana el primer archivo que exista. Si no existe ninguno, se devuelve la ruta del CWD
+// para que el mensaje "not found" señale el directorio del proyecto, que es lo que el
+// usuario probablemente esperaba.
 func Path() string {
 	if v := strings.TrimSpace(os.Getenv("ARTEX_CONFIG")); v != "" {
 		return v
@@ -96,8 +100,9 @@ func Path() string {
 	return candidates[0]
 }
 
-// Load reads and parses the config file. A missing/unreadable file yields a zero
-// Config (so callers fall back to defaults) rather than an error.
+// Load lee y analiza el archivo de configuración. Si el archivo falta o no se puede
+// leer, devuelve un Config vacío (para que quien llama use los valores por defecto) en
+// lugar de un error.
 func Load() Config {
 	var c Config
 	b, err := os.ReadFile(Path())
@@ -108,11 +113,11 @@ func Load() Config {
 	return c
 }
 
-// SkillDir returns the skill root directory with precedence:
+// SkillDir devuelve el directorio raíz de skills con esta prioridad:
 //
-//	env ARTEX_SKILL_DIR  >  config file (skill_dir)  >  BaseDir()/skills
+//	env ARTEX_SKILL_DIR  >  archivo de configuración (skill_dir)  >  BaseDir()/skills
 //
-// The directory is created if it does not exist.
+// El directorio se crea si no existe.
 func SkillDir() string {
 	var d string
 	if v := strings.TrimSpace(os.Getenv("ARTEX_SKILL_DIR")); v != "" {
@@ -126,26 +131,26 @@ func SkillDir() string {
 	return d
 }
 
-// PostgresDSN resolves the connection string with precedence:
+// PostgresDSN resuelve la cadena de conexión con esta prioridad:
 //
-//	env ARTEX_PG_DSN  >  config file (database.dsn, or assembled from fields)
+//	env ARTEX_PG_DSN  >  archivo de configuración (database.dsn, o armado con los campos)
 //
-// There is NO built-in fallback: when neither source supplies a database config,
-// it returns an error naming the config path it inspected, so startup fails loudly
-// instead of silently connecting to a wrong default. source describes where the
-// DSN came from (for startup logging).
+// NO hay un respaldo integrado: cuando ninguna de las fuentes aporta una configuración
+// de base de datos, devuelve un error que nombra la ruta de configuración revisada, para
+// que el arranque falle de forma visible en lugar de conectarse en silencio a un valor
+// por defecto equivocado. source describe de dónde salió el DSN (para el log de arranque).
 func PostgresDSN() (dsn, source string, err error) {
 	if v := strings.TrimSpace(os.Getenv("ARTEX_PG_DSN")); v != "" {
-		return v, "环境变量 ARTEX_PG_DSN", nil
+		return v, "variable de entorno ARTEX_PG_DSN", nil
 	}
 	db := Load().Database
 	if d := strings.TrimSpace(db.DSN); d != "" {
-		return d, "配置文件 " + Path() + " (database.dsn)", nil
+		return d, "archivo de configuración " + Path() + " (database.dsn)", nil
 	}
 	if db.Host != "" || db.DBName != "" || db.User != "" {
-		return db.buildDSN(), "配置文件 " + Path() + " (database 字段)", nil
+		return db.buildDSN(), "archivo de configuración " + Path() + " (campo database)", nil
 	}
-	return "", "", fmt.Errorf("未找到数据库配置：环境变量 ARTEX_PG_DSN 未设置，且配置文件 %s 未提供 database（dsn 或 host/user/dbname）。请创建该配置文件或设置环境变量后重试", Path())
+	return "", "", fmt.Errorf("No se encontró la configuración de la base de datos: la variable de entorno ARTEX_PG_DSN no está definida y el archivo de configuración %s no incluye database (dsn o host/user/dbname). Crea ese archivo o define la variable de entorno e inténtalo de nuevo", Path())
 }
 
 func (d Database) buildDSN() string {
@@ -177,7 +182,7 @@ func (d Database) buildDSN() string {
 	return u.String()
 }
 
-// String is a redacted view of the resolved DSN (password masked) for logging.
+// String es una vista del DSN resuelto con la contraseña enmascarada, para los logs.
 func Redact(dsn string) string {
 	u, err := url.Parse(dsn)
 	if err != nil {

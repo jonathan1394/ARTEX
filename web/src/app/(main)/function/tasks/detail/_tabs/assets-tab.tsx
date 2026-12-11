@@ -57,11 +57,11 @@ const METHOD_COLOR: Record<string, string> = {
 };
 
 const TABS: { key: NewAssetType; label: string; icon: LucideIcon }[] = [
-  { key: "root_domain", label: "Root domain", icon: GlobeIcon },
+  { key: "root_domain", label: "Dominio raíz", icon: GlobeIcon },
   { key: "ip", label: "IP", icon: NetworkIcon },
-  { key: "subdomain", label: "Subdomain", icon: GlobeIcon },
-  { key: "app", label: "Application", icon: SmartphoneIcon },
-  { key: "service", label: "Service", icon: LayoutTemplateIcon },
+  { key: "subdomain", label: "Subdominio", icon: GlobeIcon },
+  { key: "app", label: "Aplicación", icon: SmartphoneIcon },
+  { key: "service", label: "Servicio", icon: LayoutTemplateIcon },
   { key: "endpoint", label: "API", icon: LinkIcon },
 ];
 
@@ -133,7 +133,10 @@ function Chips({ items, mono }: { items: string[]; mono?: boolean }) {
 
 function SourceCell({ asset }: { asset: Asset }) {
   const source = firstText([asset.task_source], "legacy");
-  const summary = firstText([asset.task_source_summary], "Migrated from historical task assets; no detailed source info");
+  const summary = firstText(
+    [asset.task_source_summary],
+    "Migrado de activos de tareas históricas; sin detalle del origen",
+  );
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -146,7 +149,7 @@ function SourceCell({ asset }: { asset: Asset }) {
           <span className="font-medium">{taskAssetSourceLabel(source)}</span>
           <span className="[overflow-wrap:anywhere]">{summary}</span>
           {asset.task_source_node_id ? (
-            <span className="font-mono opacity-80">Source node #{asset.task_source_node_id}</span>
+            <span className="font-mono opacity-80">Nodo de origen #{asset.task_source_node_id}</span>
           ) : null}
         </div>
       </TooltipContent>
@@ -192,7 +195,7 @@ function AssetCard({
     tableRows = (
       <TableRow>
         <TableCell colSpan={cols.length} className="py-10 text-center text-muted-foreground text-sm">
-          No test assets in current category
+          No hay activos de prueba en esta categoría
         </TableCell>
       </TableRow>
     );
@@ -227,7 +230,7 @@ function AssetCard({
               <SelectGroup>
                 {PAGE_SIZES.map((value) => (
                   <SelectItem key={value} value={String(value)}>
-                    {value} / Page
+                    {value} / página
                   </SelectItem>
                 ))}
               </SelectGroup>
@@ -243,7 +246,7 @@ function AssetCard({
                 size="icon-sm"
                 disabled={page <= 0}
                 onClick={() => onPage(Math.max(0, page - 1))}
-                aria-label="Previous page"
+                aria-label="Página anterior"
               >
                 <ChevronLeftIcon />
               </Button>
@@ -255,7 +258,7 @@ function AssetCard({
                 size="icon-sm"
                 disabled={page + 1 >= pageCount}
                 onClick={() => onPage(Math.min(pageCount - 1, page + 1))}
-                aria-label="Next page"
+                aria-label="Página siguiente"
               >
                 <ChevronRightIcon />
               </Button>
@@ -293,11 +296,11 @@ function AddTaskAssetsSheet({
     try {
       const result = await api.registerTaskAssetScopes(taskId, parsedScope.rules);
       const assetSummary = result.assets_linked + result.assets_existing;
-      toast.success(`Registered ${result.requested} Range, linked ${assetSummary} Domain/IP asset item`);
+      toast.success(`${result.requested} rangos registrados, ${assetSummary} activos de dominio/IP asociados`);
       onAttached();
       onOpenChange(false);
     } catch (reason) {
-      toast.error(`Add failed: ${String((reason as Error)?.message ?? reason)}`);
+      toast.error(`No se pudo agregar: ${String((reason as Error)?.message ?? reason)}`);
     } finally {
       setSaving(false);
     }
@@ -307,9 +310,10 @@ function AddTaskAssetsSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full sm:max-w-xl">
         <SheetHeader>
-          <SheetTitle>Add test asset</SheetTitle>
+          <SheetTitle>Agregar activos de prueba</SheetTitle>
           <SheetDescription>
-            Enter test scope directly. Domains and IPs will create or reuse global assets; CIDR, ICP, and keywords serve as Agent scope context.
+            Ingresa directamente el alcance de la prueba. Los dominios e IP crean o reutilizan activos globales; CIDR,
+            ICP y palabras clave sirven al agente como contexto del alcance.
           </SheetDescription>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
@@ -318,20 +322,20 @@ function AddTaskAssetsSheet({
             value={scopeText}
             onValueChange={setScopeText}
             parsed={parsedScope}
-            label="Test assets and scope"
-            description="One per line, auto-detect domains, IPs, CIDR, ICP registration, and keywords."
+            label="Activos y alcance de la prueba"
+            description="Uno por línea; se detectan automáticamente dominios, IP, CIDR, registros ICP y palabras clave."
           />
         </div>
         <SheetFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            Cancel
+            Cancelar
           </Button>
           <Button
             onClick={() => void attach()}
             disabled={saving || parsedScope.rules.length === 0 || parsedScope.errors.length > 0}
           >
-            {saving ? <Spinner data-icon="inline-start" /> : <PlusIcon data-icon="inline-start" />}
-            Register {parsedScope.rules.length > 0 ? parsedScope.rules.length : ""} items
+            {saving ? <Spinner data-icon="inline-start" /> : <PlusIcon data-icon="inline-start" />}Registrar{" "}
+            {parsedScope.rules.length > 0 ? parsedScope.rules.length : ""} elementos
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -363,15 +367,15 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     setLoaded(false);
   }, []);
 
-  // Switching type tabs resets the search (DSL fields differ per type; matches
-  // the global asset view).
+  // Cambiar de pestaña de tipo restablece la búsqueda (los campos del DSL difieren según el tipo;
+  // coincide con la vista global de activos).
   // biome-ignore lint/correctness/useExhaustiveDependencies: tab changes intentionally reset tab-local controls.
   React.useEffect(() => {
     setQuery("");
     setDslError("");
   }, [tab]);
 
-  // Query / tab / page-size changes restart server pagination.
+  // Los cambios de consulta / pestaña / tamaño de página reinician la paginación del servidor.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these controls intentionally reset server pagination.
   React.useEffect(() => setPage(0), [tab, size, query]);
 
@@ -383,8 +387,8 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     const load = async () => {
       setLoading(true);
       try {
-        // The search always stays within this task's assets: taskAssets and
-        // searchTaskAssets both pin task_id server-side.
+        // La búsqueda siempre se mantiene dentro de los activos de esta tarea: taskAssets y
+        // searchTaskAssets fijan task_id del lado del servidor.
         const [current, nextCounts] = await Promise.all([
           dsl
             ? api.searchTaskAssets(taskId, dsl, tab, size, page * size)
@@ -404,7 +408,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
           setRows([]);
           setTotal(0);
         } else {
-          toast.error(`Failed to load task assets: ${message}`);
+          toast.error(`No se pudieron cargar los activos de la tarea: ${message}`);
         }
       } finally {
         if (active && assetsRequestRef.current === request) {
@@ -413,7 +417,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         }
       }
     };
-    // Debounce DSL keystrokes; plain (re)loads and polling run immediately.
+    // Antirrebote para lo que se escribe en el DSL; las (re)cargas simples y el sondeo se ejecutan de inmediato.
     const debounce = setTimeout(() => void load(), dsl ? 400 : 0);
     const timer = setInterval(() => void load(), 10_000);
     return () => {
@@ -438,11 +442,11 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     setRemoving(true);
     try {
       await api.detachTaskAsset(taskId, removeTarget.id);
-      toast.success(`Already ${assetLabel(removeTarget)} Remove from current task`);
+      toast.success(`${assetLabel(removeTarget)} se quitó de la tarea actual`);
       setRemoveTarget(null);
       refresh();
     } catch (reason) {
-      toast.error(`Removal failed: ${String((reason as Error)?.message ?? reason)}`);
+      toast.error(`No se pudo quitar: ${String((reason as Error)?.message ?? reason)}`);
     } finally {
       setRemoving(false);
     }
@@ -453,8 +457,8 @@ export function AssetsTab({ taskId }: { taskId: string }) {
       variant="ghost"
       size="icon-sm"
       onClick={() => setRemoveTarget(asset)}
-      aria-label={`Asset ${assetLabel(asset)} Remove task`}
-      title="Remove task"
+      aria-label={`Quitar el activo ${assetLabel(asset)} de la tarea`}
+      title="Quitar de la tarea"
     >
       <Trash2Icon />
     </Button>
@@ -477,12 +481,12 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-medium text-sm">Test assets</h2>
-          <p className="text-muted-foreground text-xs">Current task total associations {totalAll} Asset item</p>
+          <h2 className="font-medium text-sm">Activos de prueba</h2>
+          <p className="text-muted-foreground text-xs">La tarea actual tiene {totalAll} activos asociados</p>
         </div>
         <Button size="sm" onClick={() => setAddOpen(true)}>
           <PlusIcon data-icon="inline-start" />
-          Add test asset
+          Agregar activos de prueba
         </Button>
       </div>
 
@@ -506,7 +510,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         {searchBox}
 
         <TabsContent value="root_domain" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["Domain", "ICP Registration", "Source", "Actions"]} {...commonCardProps}>
+          <AssetCard cols={["Dominio", "Registro ICP", "Origen", "Acciones"]} {...commonCardProps}>
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="font-medium font-mono text-xs">{asset.domain}</TableCell>
@@ -521,7 +525,10 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         </TabsContent>
 
         <TabsContent value="ip" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["IP", "CSegment", "Domain binding", "Open port", "Source", "Actions"]} {...commonCardProps}>
+          <AssetCard
+            cols={["IP", "Segmento C", "Dominio vinculado", "Puertos abiertos", "Origen", "Acciones"]}
+            {...commonCardProps}
+          >
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="font-medium font-mono text-xs">{asset.ip}</TableCell>
@@ -547,7 +554,10 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         </TabsContent>
 
         <TabsContent value="subdomain" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["Domain", "Root domain", "Record type", "Record value", "Source", "Actions"]} {...commonCardProps}>
+          <AssetCard
+            cols={["Dominio", "Dominio raíz", "Tipo de registro", "Valor del registro", "Origen", "Acciones"]}
+            {...commonCardProps}
+          >
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="font-medium font-mono text-xs">{asset.domain}</TableCell>
@@ -566,7 +576,10 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         </TabsContent>
 
         <TabsContent value="app" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["Application", "Address", "Category", "Title", "Fingerprint", "Source", "Actions"]} {...commonCardProps}>
+          <AssetCard
+            cols={["Aplicación", "Dirección", "Categoría", "Título", "Huella", "Origen", "Acciones"]}
+            {...commonCardProps}
+          >
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="max-w-48 truncate font-medium text-xs">{asset.app_name || "—"}</TableCell>
@@ -589,7 +602,16 @@ export function AssetsTab({ taskId }: { taskId: string }) {
 
         <TabsContent value="service" className="mt-0 flex min-h-0 flex-1 flex-col">
           <AssetCard
-            cols={["Address / Service", "Status Code", "Title", "Response Length", "Fingerprint", "Authentication", "Source", "Actions"]}
+            cols={[
+              "Dirección / Servicio",
+              "Código de estado",
+              "Título",
+              "Tamaño de respuesta",
+              "Huella",
+              "Autenticación",
+              "Origen",
+              "Acciones",
+            ]}
             {...commonCardProps}
           >
             {rows.map((asset) => {
@@ -630,7 +652,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                             className="inline-flex items-center gap-1 text-[11px]"
                           >
                             <KeyRoundIcon className="size-3 text-muted-foreground" />
-                            <span className="font-mono">{item.type || item.username || "Authentication"}</span>
+                            <span className="font-mono">{item.type || item.username || "Autenticación"}</span>
                           </span>
                         );
                       })
@@ -647,7 +669,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         </TabsContent>
 
         <TabsContent value="endpoint" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={["Method", "Full address", "Parameter", "Source", "Actions"]} {...commonCardProps}>
+          <AssetCard cols={["Método", "Dirección completa", "Parámetro", "Origen", "Acciones"]} {...commonCardProps}>
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="w-16">
@@ -680,14 +702,16 @@ export function AssetsTab({ taskId }: { taskId: string }) {
       <AlertDialog open={Boolean(removeTarget)} onOpenChange={(open) => !open && !removing && setRemoveTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove from current task?</AlertDialogTitle>
+            <AlertDialogTitle>¿Quitar de la tarea actual?</AlertDialogTitle>
             <AlertDialogDescription className="[overflow-wrap:anywhere]">
-              {removeTarget ? `Apply “${assetLabel(removeTarget)}” to remove it from the current task's test assets.` : ""}
-              Global assets, associated traffic, and historical board anchors will remain.
+              {removeTarget
+                ? `“${assetLabel(removeTarget)}” se quitará de los activos de prueba de la tarea actual.`
+                : ""}
+              Se conservan los activos globales, el tráfico asociado y las anclas históricas de la pizarra.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={removing}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={removing}>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={removing}
@@ -697,7 +721,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
               }}
             >
               {removing ? <Spinner data-icon="inline-start" /> : <Trash2Icon data-icon="inline-start" />}
-              {removing ? "Removing" : "Confirm removal"}
+              {removing ? "Quitando" : "Confirmar"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

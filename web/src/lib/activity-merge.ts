@@ -1,7 +1,7 @@
 import type { Activity } from "./types";
 
-// History and live responses can overlap or arrive out of order. A persisted
-// activity's seq is its identity; replay must not duplicate rows or token totals.
+// El historial y las respuestas en vivo pueden solaparse o llegar desordenados. El seq de una
+// actividad persistida es su identidad; la reproducción no debe duplicar filas ni totales de tokens.
 export function mergeActivities(current: Activity[], incoming: Activity[]): Activity[] {
   const bySeq = new Map<number, Activity>();
   for (const activity of current) bySeq.set(activity.seq, activity);

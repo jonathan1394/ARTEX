@@ -9,24 +9,30 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Finding asset tree — the「按资产」view of the global findings list.
+// Árbol de activos de hallazgos: la vista «Por activo» de la lista global de hallazgos.
 //
-// 层级与 BuildCoverageGraph 同源(company → root_domain/ip/app → subdomain →
-// service → endpoint),但那份是「某个任务的范围内资产」的力导向图,这份是
-// 「全库有发现的资产」的树:只收有发现的资产及其祖先链,节点带子树聚合计数。
-// 两者的父子优先级规则必须保持一致,改一处请对照 task_scope.go 改另一处。
+// Los niveles tienen el mismo origen que BuildCoverageGraph (company → root_domain/ip/app →
+// subdomain → service → endpoint), pero aquel es un grafo de fuerzas de «los activos dentro del
+// alcance de una tarea» y este es un árbol de «los activos de toda la base que tienen hallazgos»:
+// solo incluye activos con hallazgos y su cadena de ancestros, y los nodos llevan conteos agregados
+// del subárbol.
+// Las reglas de prioridad padre-hijo de ambos deben mantenerse iguales; si cambias una, revisa
+// task_scope.go y cambia la otra.
 // ---------------------------------------------------------------------------
 
-// FindingUnassignedAsset 是「未关联资产」的节点 key,也是列表接口的筛选哨兵:
-// 命中 asset_ids 为空、或所指资产已被删除的发现。
+// FindingUnassignedAsset es la key del nodo «Sin activo asociado» y también el centinela de filtro
+// de la API de listado: coincide con hallazgos cuyo asset_ids está vacío o cuyos activos referidos
+// ya se eliminaron.
 const FindingUnassignedAsset = "__none__"
 
-// findingAssetTreeMaxNodes 是返回给前端的节点上限。超出时自底向上丢弃整层
-// (endpoint 优先,其次 service):它们的计数已经累加进父节点,丢节点不丢数字。
+// findingAssetTreeMaxNodes es el máximo de nodos que se devuelve al frontend. Al superarlo se
+// descartan niveles completos de abajo hacia arriba (primero endpoint, luego service): sus conteos
+// ya se acumularon en el nodo padre, así que se pierden nodos pero no números.
 const findingAssetTreeMaxNodes = 3000
 
-// FindingAssetNode 是资产树的一个节点。Key 与覆盖图同构:资产行是 "a:<id>"、
-// 企业是 "c:<id>"、没有资产行的根域名是合成的 "r:<domain>"、未关联桶是 "__none__"。
+// FindingAssetNode es un nodo del árbol de activos. Key tiene la misma estructura que en el grafo
+// de cobertura: las filas de activos son "a:<id>", las empresas "c:<id>", los dominios raíz sin
+// fila de activo son los sintéticos "r:<domain>" y el grupo sin asociar es "__none__".
 type FindingAssetNode struct {
 	Key       string `json:"key"`
 	Parent    string `json:"parent,omitempty"`
@@ -34,8 +40,9 @@ type FindingAssetNode struct {
 	Label     string `json:"label"`
 	AssetID   int64  `json:"asset_id,omitempty"`
 	CompanyID int64  `json:"company_id,omitempty"`
-	// Self 是直接挂在该资产上的发现数;Total 含全部子孙且按 finding 去重
-	// (一个发现挂多个资产时,只在共同祖先上计一次)。
+	// Self es la cantidad de hallazgos colgados directamente de ese activo; Total incluye a todos los
+	// descendientes y elimina duplicados por finding (cuando un hallazgo tiene varios activos, se
+	// cuenta una sola vez en el ancestro común).
 	Self        int       `json:"self"`
 	Total       int       `json:"total"`
 	Critical    int       `json:"critical"`
@@ -45,17 +52,18 @@ type FindingAssetNode struct {
 	LastFoundAt time.Time `json:"last_found_at"`
 }
 
-// FindingAssetTree 是整棵树的一次性快照。Nodes 已排好序:同一父节点下按发现数
-// 降序、标签升序,「未关联资产」恒在最后。
+// FindingAssetTree es una instantánea única del árbol completo. Nodes ya viene ordenado: bajo un
+// mismo padre, por cantidad de hallazgos descendente y etiqueta ascendente, con «Sin activo
+// asociado» siempre al final.
 type FindingAssetTree struct {
 	Nodes        []FindingAssetNode `json:"nodes"`
 	FindingTotal int                `json:"finding_total"`
-	// Truncated=true 表示为控制体积丢弃了 DroppedKinds 里的层级。
+	// Truncated=true indica que, para controlar el tamaño, se descartaron los niveles de DroppedKinds.
 	Truncated    bool     `json:"truncated"`
 	DroppedKinds []string `json:"dropped_kinds,omitempty"`
 }
 
-// assetRow 是构树需要的资产字段子集。
+// assetRow es el subconjunto de campos del activo que se necesita para construir el árbol.
 type assetRow struct {
 	id          int64
 	kind        string
@@ -76,9 +84,10 @@ func (a *assetRow) coverageNode() CoverageGraphNode {
 	}
 }
 
-// label 复用覆盖图的标签规则(URL > domain > ip > app_name > root_domain),但没有
-// URL 的服务(SMB、非 HTTP 端口等)要补上端口:否则它的标签会和宿主 IP/域名那行
-// 一模一样,树上父子两行看起来完全重复。
+// label reutiliza las reglas de etiquetado del grafo de cobertura (URL > domain > ip > app_name >
+// root_domain), pero a los servicios sin URL (SMB, puertos que no son HTTP, etc.) hay que
+// agregarles el puerto: si no, su etiqueta sería idéntica a la de la fila de la IP/dominio del
+// host, y en el árbol las filas padre e hija parecerían completamente duplicadas.
 func (a *assetRow) label() string {
 	if a.kind == "service" && a.url == "" {
 		if host, port := a.hostPort(); host != "" && port > 0 {
@@ -90,7 +99,8 @@ func (a *assetRow) label() string {
 	return coverageNodeLabel(&n)
 }
 
-// hostPort 与覆盖图一致:优先 domain,其次 URL 里的 host,最后 ip。
+// hostPort sigue el mismo criterio que el grafo de cobertura: primero domain, luego el host de la
+// URL y por último ip.
 func (a *assetRow) hostPort() (string, int) {
 	n := a.coverageNode()
 	return hostPortOf(&n)
@@ -120,21 +130,22 @@ func scanAssetRows(rows interface {
 	return out, rows.Err()
 }
 
-// findingAssetHit 是一条发现在构树阶段需要的最小信息。
+// findingAssetHit es la información mínima de un hallazgo que se necesita al construir el árbol.
 type findingAssetHit struct {
 	severity string
 	ts       time.Time
 	assetIDs []int64
 }
 
-// BuildFindingAssetTree 按当前筛选构建资产树。AssetScope 自身不参与(否则树会随
-// 选中节点塌缩成一条链)。
+// BuildFindingAssetTree construye el árbol de activos según el filtro actual. AssetScope no
+// participa (si no, el árbol se colapsaría en una sola cadena siguiendo al nodo seleccionado).
 func (d *DB) BuildFindingAssetTree(f FindingFilter) (*FindingAssetTree, error) {
 	return d.buildFindingAssetTree(f, findingAssetTreeMaxNodes)
 }
 
-// buildFindingAssetTree 是带节点上限的内部实现。maxNodes<=0 表示不截断——解析
-// AssetScope 时必须用这个模式,否则被丢掉的 endpoint 会让子树 id 集合不全。
+// buildFindingAssetTree es la implementación interna con límite de nodos. maxNodes<=0 significa sin
+// truncar: al resolver AssetScope es obligatorio usar este modo; de lo contrario, los endpoint
+// descartados dejarían incompleto el conjunto de id del subárbol.
 func (d *DB) buildFindingAssetTree(f FindingFilter, maxNodes int) (*FindingAssetTree, error) {
 	f.AssetScope = ""
 	f.assetIDs, f.assetNone, f.assetMiss = nil, false, false
@@ -180,9 +191,10 @@ FROM findings f LEFT JOIN tasks t ON f.task_id = t.id`+where, args...)
 		return nil, err
 	}
 
-	// 计数:一条发现沿它每个资产的祖先链向上,收集去重后的 key 集合再逐个 +1,
-	// 所以父节点不会因为一条发现挂了多个子资产而重复计数。
-	unassigned := &FindingAssetNode{Key: FindingUnassignedAsset, Kind: "none", Label: "未关联资产"}
+	// Conteo: un hallazgo sube por la cadena de ancestros de cada uno de sus activos, se reúne el
+	// conjunto de key sin duplicados y se suma 1 a cada una, de modo que un nodo padre no cuenta dos
+	// veces un hallazgo que tiene varios activos hijos.
+	unassigned := &FindingAssetNode{Key: FindingUnassignedAsset, Kind: "none", Label: "Sin activo asociado"}
 	touched := map[string]bool{}
 	for _, h := range hits {
 		clear(touched)
@@ -223,7 +235,8 @@ FROM findings f LEFT JOIN tasks t ON f.task_id = t.id`+where, args...)
 	return tree, nil
 }
 
-// countFinding 把一条发现累加到节点上(总数 / 严重度分桶 / 最近发现时间)。
+// countFinding acumula un hallazgo en el nodo (total / grupos por severidad / fecha del hallazgo
+// más reciente).
 func countFinding(n *FindingAssetNode, h findingAssetHit) {
 	if n == nil {
 		return
@@ -244,8 +257,9 @@ func countFinding(n *FindingAssetNode, h findingAssetHit) {
 	}
 }
 
-// loadFindingAssetRows 读取命中的资产行,并逐轮补齐祖先(service 的宿主域名/IP、
-// 子域名的根域名)。祖先自身可能没有任何发现,但树需要它们才能成形。
+// loadFindingAssetRows lee las filas de los activos coincidentes y completa los ancestros ronda a
+// ronda (el dominio/IP host de un service, el dominio raíz de un subdominio). Es posible que los
+// ancestros no tengan ningún hallazgo propio, pero el árbol los necesita para tomar forma.
 func (d *DB) loadFindingAssetRows(ids map[int64]bool) (map[int64]*assetRow, error) {
 	byID := map[int64]*assetRow{}
 	if len(ids) == 0 {
@@ -267,8 +281,9 @@ func (d *DB) loadFindingAssetRows(ids map[int64]bool) (map[int64]*assetRow, erro
 		byID[a.id] = a
 	}
 
-	// 每轮找出还缺父节点的宿主标识,批量补一层;层数固定(endpoint→service→
-	// subdomain/ip→root_domain),4 轮足够收敛。
+	// En cada ronda se buscan los identificadores de host a los que aún les falta el nodo padre y se
+	// completa un nivel por lote; la cantidad de niveles es fija
+	// (endpoint→service→subdomain/ip→root_domain), así que 4 rondas bastan para converger.
 	for range 4 {
 		want := missingParents(byID)
 		if want.empty() {
@@ -285,20 +300,22 @@ func (d *DB) loadFindingAssetRows(ids map[int64]bool) (map[int64]*assetRow, erro
 	return byID, nil
 }
 
-// missingHosts 是一轮补齐里要去库里找的宿主标识,按目标资产类型分开。
+// missingHosts son los identificadores de host que hay que buscar en la base durante una ronda de
+// completado, separados por el tipo de activo de destino.
 type missingHosts struct {
-	services []string // endpoint 的宿主(找 service 行)
-	domains  []string // service/endpoint 的宿主域名(找 subdomain 行)
-	ips      []string // service/endpoint 的宿主 IP(找 ip 行)
-	roots    []string // 子域名的根域名(找 root_domain 行)
+	services []string // host del endpoint (busca filas service)
+	domains  []string // dominio host del service/endpoint (busca filas subdomain)
+	ips      []string // IP host del service/endpoint (busca filas ip)
+	roots    []string // dominio raíz del subdominio (busca filas root_domain)
 }
 
 func (m missingHosts) empty() bool {
 	return len(m.services) == 0 && len(m.domains) == 0 && len(m.ips) == 0 && len(m.roots) == 0
 }
 
-// missingParents 汇总还没被加载的宿主:service(供 endpoint 挂靠)、子域名/IP(供
-// service 与 endpoint 挂靠)与根域名(供子域名挂靠)。
+// missingParents reúne los hosts que aún no se cargaron: service (del que cuelgan los endpoint),
+// subdominio/IP (de los que cuelgan service y endpoint) y dominio raíz (del que cuelgan los
+// subdominios).
 func missingParents(byID map[int64]*assetRow) missingHosts {
 	haveService := map[string]bool{}
 	haveDomain := map[string]bool{}
@@ -326,8 +343,8 @@ func missingParents(byID map[int64]*assetRow) missingHosts {
 		switch a.kind {
 		case "service", "endpoint":
 			host, _ := a.hostPort()
-			// endpoint 先找同宿主的 service;端口对不上的 service 会以 Total=0
-			// 被最终过滤掉,不会污染树。
+			// Para un endpoint primero se busca el service del mismo host; los service cuyo puerto no coincide
+			// se filtran al final por tener Total=0 y no contaminan el árbol.
 			if a.kind == "endpoint" && host != "" && !haveService[host] {
 				wantService[host] = true
 			}
@@ -366,7 +383,8 @@ func keysOf(m map[string]bool) []string {
 	return out
 }
 
-// isIPLiteral 粗判一个 host 是不是 IP 字面量(用于决定去 ip 还是 subdomain 表找宿主)。
+// isIPLiteral determina de forma aproximada si un host es un literal de IP (sirve para decidir si
+// el host se busca en la tabla ip o en la subdomain).
 func isIPLiteral(host string) bool {
 	if strings.Contains(host, ":") {
 		return true // IPv6
@@ -385,7 +403,8 @@ func isIPLiteral(host string) bool {
 	return strings.Count(host, ".") == 3
 }
 
-// loadAssetsByHost 按宿主标识批量补齐资产行,返回本轮新增的行数。
+// loadAssetsByHost completa por lote las filas de activos según el identificador de host y devuelve
+// la cantidad de filas agregadas en esta ronda.
 func (d *DB) loadAssetsByHost(want missingHosts, byID map[int64]*assetRow) (int, error) {
 	added := 0
 	load := func(q string, arg []string) error {
@@ -428,8 +447,9 @@ WHERE a.type='root_domain' AND a.domain = ANY($1::text[])`, want.roots); err != 
 	return added, nil
 }
 
-// assembleFindingAssetNodes 把资产行变成节点并连上父子关系。父节点缺位时(库里
-// 根本没有那条根域名资产)合成 "r:<domain>" 占位节点,与覆盖图的处理一致。
+// assembleFindingAssetNodes convierte las filas de activos en nodos y conecta las relaciones
+// padre-hijo. Cuando falta el nodo padre (en la base simplemente no existe ese activo de dominio
+// raíz), sintetiza un nodo provisional "r:<domain>", igual que el grafo de cobertura.
 func (d *DB) assembleFindingAssetNodes(byID map[int64]*assetRow) (map[string]*FindingAssetNode, map[string]string) {
 	nodes := map[string]*FindingAssetNode{}
 	parentOf := map[string]string{}
@@ -466,7 +486,8 @@ func (d *DB) assembleFindingAssetNodes(byID map[int64]*assetRow) (map[string]*Fi
 		}
 	}
 
-	// 子域名的根域名在库里没有资产行时,合成一个占位根,免得子域名散成顶层。
+	// Cuando el dominio raíz de un subdominio no tiene fila de activo en la base, se sintetiza una raíz
+	// provisional para que los subdominios no queden dispersos en el nivel superior.
 	for _, a := range byID {
 		if a.kind != "subdomain" || a.rootDomain == "" {
 			continue
@@ -513,8 +534,9 @@ func (d *DB) assembleFindingAssetNodes(byID map[int64]*assetRow) (map[string]*Fi
 	return nodes, parentOf
 }
 
-// attachCompanyNodes 给顶层资产(根域名 / IP / 应用)补企业父节点——只有资产确实
-// 归属了企业才会出现企业层,没归属的资产仍然自己就是顶层。
+// attachCompanyNodes agrega la empresa como nodo padre a los activos de nivel superior (dominio
+// raíz / IP / aplicación). El nivel de empresa solo aparece cuando el activo realmente pertenece a
+// una; los activos sin pertenencia siguen siendo ellos mismos el nivel superior.
 func (d *DB) attachCompanyNodes(nodes map[string]*FindingAssetNode, parentOf map[string]string) error {
 	want := map[int64]bool{}
 	for _, n := range nodes {
@@ -556,7 +578,7 @@ func (d *DB) attachCompanyNodes(nodes map[string]*FindingAssetNode, parentOf map
 			continue
 		}
 		if name == "" {
-			name = "企业 #" + strconv.FormatInt(id, 10)
+			name = "Empresa #" + strconv.FormatInt(id, 10)
 		}
 		nodes[key] = &FindingAssetNode{Key: key, Kind: "company", Label: name, CompanyID: id}
 	}
@@ -577,8 +599,10 @@ func (d *DB) attachCompanyNodes(nodes map[string]*FindingAssetNode, parentOf map
 	return nil
 }
 
-// sortFindingAssetNodes 排序:发现多的在前,同数按标签;「未关联资产」恒在最后。
-// 前端按数组顺序挂子节点,所以只要同一父节点下的相对顺序正确即可。
+// sortFindingAssetNodes ordena: primero los que tienen más hallazgos y, en caso de empate, por
+// etiqueta; «Sin activo asociado» va siempre al final.
+// El frontend cuelga los nodos hijos en el orden del arreglo, así que basta con que el orden
+// relativo bajo un mismo padre sea correcto.
 func sortFindingAssetNodes(nodes []FindingAssetNode) {
 	sort.SliceStable(nodes, func(i, j int) bool {
 		a, b := nodes[i], nodes[j]
@@ -592,8 +616,9 @@ func sortFindingAssetNodes(nodes []FindingAssetNode) {
 	})
 }
 
-// truncateFindingAssetTree 在节点过多时整层丢弃(先 endpoint 再 service)。计数已
-// 累加到父节点,丢的只是可展开的细节层级。
+// truncateFindingAssetTree descarta niveles completos cuando hay demasiados nodos (primero
+// endpoint, luego service). Los conteos ya se acumularon en el nodo padre; lo único que se pierde
+// es el nivel de detalle desplegable.
 func truncateFindingAssetTree(tree *FindingAssetTree, maxNodes int) {
 	if maxNodes <= 0 || len(tree.Nodes) <= maxNodes {
 		return
@@ -615,8 +640,9 @@ func truncateFindingAssetTree(tree *FindingAssetTree, maxNodes int) {
 	}
 }
 
-// applyAssetScope 把 AssetScope(节点 key)解析成可用于 SQL 的资产 id 集合。选中
-// 一个节点等于选中它的整棵子树,所以要先把树建出来再收集子孙。
+// applyAssetScope convierte AssetScope (la key de un nodo) en un conjunto de id de activos
+// utilizable en SQL. Seleccionar un nodo equivale a seleccionar todo su subárbol, por lo que
+// primero hay que construir el árbol y luego reunir los descendientes.
 func (d *DB) applyAssetScope(f FindingFilter) (FindingFilter, error) {
 	scope := strings.TrimSpace(f.AssetScope)
 	f.assetIDs, f.assetNone, f.assetMiss = nil, false, false
@@ -627,7 +653,8 @@ func (d *DB) applyAssetScope(f FindingFilter) (FindingFilter, error) {
 		f.assetNone = true
 		return f, nil
 	}
-	// 不截断:被丢掉的 endpoint 同样要参与 id 收集,否则列表会少数据。
+	// Sin truncar: los endpoint descartados también deben participar en la recolección de id; si no, a
+	// la lista le faltarían datos.
 	tree, err := d.buildFindingAssetTree(f, 0)
 	if err != nil {
 		return f, err
@@ -639,7 +666,8 @@ func (d *DB) applyAssetScope(f FindingFilter) (FindingFilter, error) {
 		children[n.Parent] = append(children[n.Parent], n)
 	}
 	if _, ok := byKey[scope]; !ok {
-		// 选中的节点在当前筛选下已经不存在,结果应当为空而不是退化成不过滤。
+		// El nodo seleccionado ya no existe con el filtro actual: el resultado debe ser vacío, no
+		// degradarse a una consulta sin filtro.
 		f.assetMiss = true
 		return f, nil
 	}
@@ -665,8 +693,9 @@ func (d *DB) applyAssetScope(f FindingFilter) (FindingFilter, error) {
 	return f, nil
 }
 
-// assetIDContainments 把资产 id 变成 jsonb 包含判断的右操作数集合,配合
-// idx_findings_asset_ids(GIN jsonb_path_ops)使用。
+// assetIDContainments convierte los id de activos en el conjunto de operandos derechos para la
+// comprobación de contención jsonb, que se usa junto con idx_findings_asset_ids (GIN
+// jsonb_path_ops).
 func assetIDContainments(ids []int64) []string {
 	out := make([]string, 0, len(ids))
 	for _, id := range ids {

@@ -16,40 +16,40 @@ func TestMatchAssetInterceptRules(t *testing.T) {
 		want    bool
 		wantVal string
 	}{
-		{"内置模糊政府域名命中", []AssetInterceptRule{rule("fuzzy_domain", ".gov.cn", true)},
+		{"dominio gubernamental parcial integrado coincide", []AssetInterceptRule{rule("fuzzy_domain", ".gov.cn", true)},
 			[]string{"www.beijing.gov.cn"}, nil, nil, true, "www.beijing.gov.cn"},
-		{"模糊教育域名命中", []AssetInterceptRule{rule("fuzzy_domain", ".edu", true)},
+		{"dominio educativo parcial coincide", []AssetInterceptRule{rule("fuzzy_domain", ".edu", true)},
 			[]string{"mit.edu"}, nil, nil, true, "mit.edu"},
-		{"全等域名命中大小写不敏感", []AssetInterceptRule{rule("exact_domain", "Example.com", true)},
+		{"dominio exacto coincide sin distinguir mayúsculas", []AssetInterceptRule{rule("exact_domain", "Example.com", true)},
 			[]string{"example.com"}, nil, nil, true, "example.com"},
-		{"全等域名不命中子域", []AssetInterceptRule{rule("exact_domain", "example.com", true)},
+		{"dominio exacto no coincide con subdominio", []AssetInterceptRule{rule("exact_domain", "example.com", true)},
 			[]string{"a.example.com"}, nil, nil, false, ""},
-		{"全等IP命中", []AssetInterceptRule{rule("exact_ip", "203.0.113.5", true)},
+		{"IP exacta coincide", []AssetInterceptRule{rule("exact_ip", "203.0.113.5", true)},
 			nil, []string{"203.0.113.5"}, nil, true, "203.0.113.5"},
-		{"模糊IP前缀命中", []AssetInterceptRule{rule("fuzzy_ip", "203.0.113.", true)},
+		{"prefijo de IP parcial coincide", []AssetInterceptRule{rule("fuzzy_ip", "203.0.113.", true)},
 			nil, []string{"203.0.113.99"}, nil, true, "203.0.113.99"},
-		{"CIDR 命中", []AssetInterceptRule{rule("cidr", "192.168.0.0/16", true)},
+		{"CIDR coincide", []AssetInterceptRule{rule("cidr", "192.168.0.0/16", true)},
 			nil, []string{"192.168.5.20"}, nil, true, "192.168.5.20"},
-		{"CIDR 不命中", []AssetInterceptRule{rule("cidr", "192.168.0.0/16", true)},
+		{"CIDR no coincide", []AssetInterceptRule{rule("cidr", "192.168.0.0/16", true)},
 			nil, []string{"10.0.0.1"}, nil, false, ""},
-		{"全等URL命中", []AssetInterceptRule{rule("exact_url", "https://a.gov.cn/login", true)},
+		{"URL exacta coincide", []AssetInterceptRule{rule("exact_url", "https://a.gov.cn/login", true)},
 			nil, nil, []string{"https://a.gov.cn/login"}, true, "https://a.gov.cn/login"},
-		{"模糊URL命中路径", []AssetInterceptRule{rule("fuzzy_url", "/admin", true)},
+		{"URL parcial coincide con la ruta", []AssetInterceptRule{rule("fuzzy_url", "/admin", true)},
 			nil, nil, []string{"https://x.com/admin/panel"}, true, "https://x.com/admin/panel"},
-		{"禁用规则不命中", []AssetInterceptRule{rule("fuzzy_domain", ".gov.cn", false)},
+		{"regla deshabilitada no coincide", []AssetInterceptRule{rule("fuzzy_domain", ".gov.cn", false)},
 			[]string{"www.gov.cn"}, nil, nil, false, ""},
-		{"无规则不命中", nil, []string{"www.gov.cn"}, nil, nil, false, ""},
-		{"空pattern不命中", []AssetInterceptRule{rule("fuzzy_domain", "  ", true)},
+		{"sin reglas no coincide", nil, []string{"www.gov.cn"}, nil, nil, false, ""},
+		{"patrón vacío no coincide", []AssetInterceptRule{rule("fuzzy_domain", "  ", true)},
 			[]string{"www.gov.cn"}, nil, nil, false, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r, val, ok := MatchAssetInterceptRules(c.rules, c.domains, c.ips, c.urls)
 			if ok != c.want {
-				t.Fatalf("命中 = %v, 期望 %v (rule=%+v)", ok, c.want, r)
+				t.Fatalf("coincidencia = %v, se esperaba %v (rule=%+v)", ok, c.want, r)
 			}
 			if ok && val != c.wantVal {
-				t.Fatalf("命中值 = %q, 期望 %q", val, c.wantVal)
+				t.Fatalf("valor coincidente = %q, se esperaba %q", val, c.wantVal)
 			}
 		})
 	}
@@ -59,48 +59,48 @@ func TestEvaluateAssetGate(t *testing.T) {
 	block := []AssetInterceptRule{rule("fuzzy_domain", ".gov.cn", true)}
 	allow := []AssetInterceptRule{rule("fuzzy_domain", "example.com", true)}
 
-	// 1. 命中拦截规则 → 拒绝（拦截原因优先）。
+	// 1. Coincide con una regla de bloqueo → se rechaza (el motivo del bloqueo tiene prioridad).
 	if d := EvaluateAssetGate(block, allow, []string{"www.gov.cn"}, nil, nil); d.Allowed {
-		t.Fatal("命中拦截规则应被拒绝")
+		t.Fatal("si coincide con una regla de bloqueo, debe rechazarse")
 	}
 
-	// 2. 未命中拦截、有允许规则但不命中 → 拒绝（不允许）。
+	// 2. No coincide con el bloqueo, hay reglas de permiso pero ninguna coincide → se rechaza (no permitido).
 	d := EvaluateAssetGate(block, allow, []string{"foo.other.com"}, nil, nil)
 	if d.Allowed {
-		t.Fatal("有白名单且不命中应被拒绝")
+		t.Fatal("si hay lista blanca y no coincide, debe rechazarse")
 	}
 	if d.Reason == "" {
-		t.Fatal("拒绝应带原因")
+		t.Fatal("el rechazo debe incluir un motivo")
 	}
 
-	// 3. 未命中拦截、命中允许规则 → 放行。
+	// 3. No coincide con el bloqueo y coincide con una regla de permiso → se permite.
 	if d := EvaluateAssetGate(block, allow, []string{"api.example.com"}, nil, nil); !d.Allowed {
-		t.Fatal("命中白名单应放行")
+		t.Fatal("si coincide con la lista blanca, debe permitirse")
 	}
 
-	// 4. 无允许规则（白名单未启用）→ 未命中拦截即放行。
+	// 4. Sin reglas de permiso (lista blanca inactiva) → se permite si no coincide con el bloqueo.
 	if d := EvaluateAssetGate(block, nil, []string{"foo.other.com"}, nil, nil); !d.Allowed {
-		t.Fatal("无白名单时未命中拦截应放行")
+		t.Fatal("sin lista blanca, debe permitirse si no coincide con el bloqueo")
 	}
 
-	// 5. 允许规则全部禁用 → 视为白名单未启用，放行。
+	// 5. Todas las reglas de permiso deshabilitadas → la lista blanca se considera inactiva y se permite.
 	disabledAllow := []AssetInterceptRule{rule("fuzzy_domain", "example.com", false)}
 	if d := EvaluateAssetGate(nil, disabledAllow, []string{"foo.other.com"}, nil, nil); !d.Allowed {
-		t.Fatal("白名单全禁用时应放行")
+		t.Fatal("con toda la lista blanca deshabilitada, debe permitirse")
 	}
 
-	// 6. 拦截优先于允许：同一目标既命中拦截又命中允许 → 拒绝。
+	// 6. El bloqueo tiene prioridad sobre el permiso: si un objetivo coincide con ambos → se rechaza.
 	if d := EvaluateAssetGate(
 		[]AssetInterceptRule{rule("fuzzy_domain", ".gov.cn", true)},
 		[]AssetInterceptRule{rule("fuzzy_domain", ".gov.cn", true)},
 		[]string{"www.gov.cn"}, nil, nil,
 	); d.Allowed {
-		t.Fatal("拦截应优先于允许")
+		t.Fatal("el bloqueo debe tener prioridad sobre el permiso")
 	}
 }
 
 func TestAssetInterceptCandidates(t *testing.T) {
-	// 只带 URL 的服务资产：host 应被拆出并归入域名候选，从而被 fuzzy_domain 命中。
+	// Activo de servicio que solo tiene URL: el host debe extraerse e incluirse entre los dominios candidatos para que fuzzy_domain coincida.
 	a := &Asset{Type: "service", URL: "https://portal.beijing.gov.cn:8443/app"}
 	domains, _, urls := a.interceptCandidates()
 	if len(urls) != 1 || urls[0] != a.URL {
@@ -113,17 +113,17 @@ func TestAssetInterceptCandidates(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("URL host 未拆入域名候选: %v", domains)
+		t.Fatalf("el host de la URL no se incluyó entre los dominios candidatos: %v", domains)
 	}
 	r, _, ok := MatchAssetInterceptRules([]AssetInterceptRule{rule("fuzzy_domain", ".gov.cn", true)}, domains, nil, urls)
 	if !ok {
-		t.Fatalf("仅带 URL 的政府服务资产应被 fuzzy_domain 命中, rule=%+v", r)
+		t.Fatalf("fuzzy_domain debe coincidir con el activo de servicio gubernamental que solo tiene URL, rule=%+v", r)
 	}
 
-	// URL host 是 IP 时应归入 IP 候选，可被 CIDR 命中。
+	// Si el host de la URL es una IP, debe incluirse entre las IP candidatas para que CIDR coincida.
 	b := &Asset{Type: "service", URL: "http://10.1.2.3/x"}
 	_, ips, _ := b.interceptCandidates()
 	if r, _, ok := MatchAssetInterceptRules([]AssetInterceptRule{rule("cidr", "10.0.0.0/8", true)}, nil, ips, nil); !ok {
-		t.Fatalf("URL 中的 IP 应被 CIDR 命中, ips=%v rule=%+v", ips, r)
+		t.Fatalf("CIDR debe coincidir con la IP de la URL, ips=%v rule=%+v", ips, r)
 	}
 }

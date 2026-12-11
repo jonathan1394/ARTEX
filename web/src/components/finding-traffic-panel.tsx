@@ -28,10 +28,10 @@ import { api } from "@/lib/api";
 import type { FindingTraffic, FindingTrafficBinding, TrafficEvidenceRole } from "@/lib/types";
 
 const ROLES: Record<TrafficEvidenceRole, string> = {
-  baseline: "Normal reference",
-  proof: "Vulnerability proof",
-  verification: "Supplemental verification",
-  supporting: "Supporting evidence",
+  baseline: "Referencia normal",
+  proof: "Prueba de la vulnerabilidad",
+  verification: "Verificación adicional",
+  supporting: "Evidencia de apoyo",
 };
 
 export function FindingTrafficPanel({
@@ -78,7 +78,7 @@ export function FindingTrafficPanel({
       setData(await action());
       setEditing(null);
       onChanged();
-      toast.success("Traffic evidence updated");
+      toast.success("Evidencia de tráfico actualizada");
     } catch (e) {
       toast.error((e as Error).message);
       setReload((n) => n + 1);
@@ -99,17 +99,20 @@ export function FindingTrafficPanel({
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>Associated traffic {data ? `(${data.bindings.length})` : ""}</CardTitle>
+            <CardTitle>Tráfico asociado {data ? `(${data.bindings.length})` : ""}</CardTitle>
             {!readOnly ? (
               <Button variant="outline" size="sm" disabled={!data || busy} onClick={() => setAdding(true)}>
                 <PlusIcon data-icon="inline-start" />
-                Bind traffic
+                Vincular tráfico
               </Button>
             ) : (
-              <Badge variant="outline">Inherit evidence · Read-only</Badge>
+              <Badge variant="outline">Evidencia heredada · Solo lectura</Badge>
             )}
           </div>
-          <CardDescription>Organize requests/responses by reproduction order; bound evidence remains after clearing raw traffic.</CardDescription>
+          <CardDescription>
+            Ordena las solicitudes/respuestas según los pasos para reproducirla; la evidencia vinculada se conserva
+            aunque borres el tráfico original.
+          </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {error ? (
@@ -117,7 +120,7 @@ export function FindingTrafficPanel({
               <AlertDescription>
                 {error}
                 <Button variant="link" onClick={() => setReload((n) => n + 1)}>
-                  Retry
+                  Reintentar
                 </Button>
               </AlertDescription>
             </Alert>
@@ -127,8 +130,11 @@ export function FindingTrafficPanel({
           ) : data.bindings.length === 0 ? (
             <Empty>
               <EmptyHeader>
-                <EmptyTitle>No associated traffic</EmptyTitle>
-                <EmptyDescription>Can bind normal reference, vulnerability proof, and supplemental verification requests.</EmptyDescription>
+                <EmptyTitle>Sin tráfico asociado</EmptyTitle>
+                <EmptyDescription>
+                  Puedes vincular solicitudes de referencia normal, de prueba de la vulnerabilidad y de verificación
+                  adicional.
+                </EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
@@ -141,7 +147,7 @@ export function FindingTrafficPanel({
                   <Badge variant="secondary">
                     {b.snapshot.method} · {b.snapshot.status}
                   </Badge>
-                  <span className="text-xs text-muted-foreground">Evidence #{b.id}</span>
+                  <span className="text-xs text-muted-foreground">Evidencia #{b.id}</span>
                 </div>
                 <Button
                   variant="link"
@@ -153,11 +159,11 @@ export function FindingTrafficPanel({
                 {b.note ? <p className="text-sm whitespace-pre-wrap">{b.note}</p> : null}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs text-muted-foreground">
-                    {new Date(b.snapshot.captured_at * 1000).toLocaleString("zh-CN")}
+                    {new Date(b.snapshot.captured_at * 1000).toLocaleString("es-419")}
                   </span>
                   <div className="flex flex-wrap gap-1">
                     <Button variant="outline" size="sm" onClick={() => setPreview(b.id)}>
-                      View Packet
+                      Ver paquete
                     </Button>
                     {!readOnly ? (
                       <>
@@ -171,12 +177,12 @@ export function FindingTrafficPanel({
                             setNote(b.note);
                           }}
                         >
-                          Edit Description
+                          Editar descripción
                         </Button>
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={`Move Evidence Up ${b.id}`}
+                          aria-label={`Subir evidencia ${b.id}`}
                           disabled={busy || index === 0}
                           onClick={() => move(index, -1)}
                         >
@@ -185,7 +191,7 @@ export function FindingTrafficPanel({
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          aria-label={`Move Evidence Down ${b.id}`}
+                          aria-label={`Bajar evidencia ${b.id}`}
                           disabled={busy || index === data.bindings.length - 1}
                           onClick={() => move(index, 1)}
                         >
@@ -199,7 +205,7 @@ export function FindingTrafficPanel({
                             void mutate(() => api.removeFindingTraffic(findingId, b.id, data.version, contextTask))
                           }
                         >
-                          Unbind
+                          Desvincular
                         </Button>
                       </>
                     ) : null}
@@ -236,12 +242,12 @@ export function FindingTrafficPanel({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Edit Traffic Evidence</DialogTitle>
-            <DialogDescription>Explain how this request/response supports the vulnerability conclusion.</DialogDescription>
+            <DialogTitle>Editar evidencia de tráfico</DialogTitle>
+            <DialogDescription>Explica cómo esta solicitud/respuesta respalda la conclusión.</DialogDescription>
           </DialogHeader>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="evidence-role">Purpose</FieldLabel>
+              <FieldLabel htmlFor="evidence-role">Uso</FieldLabel>
               <Select value={role} onValueChange={(v) => setRole(v as TrafficEvidenceRole)}>
                 <SelectTrigger id="evidence-role">
                   <SelectValue />
@@ -258,13 +264,13 @@ export function FindingTrafficPanel({
               </Select>
             </Field>
             <Field>
-              <FieldLabel htmlFor="evidence-note">Evidence Note</FieldLabel>
+              <FieldLabel htmlFor="evidence-note">Nota de la evidencia</FieldLabel>
               <Textarea id="evidence-note" value={note} onChange={(e) => setNote(e.target.value)} />
             </Field>
           </FieldGroup>
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setEditing(null)}>
-              Cancel
+              Cancelar
             </Button>
             <Button
               disabled={busy || !editing || !data}
@@ -275,7 +281,7 @@ export function FindingTrafficPanel({
                   );
               }}
             >
-              Save Note
+              Guardar nota
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// TestParseScopeLine covers classification + guardrails without a DB.
+// TestParseScopeLine cubre la clasificación + las protecciones sin una BD.
 func TestParseScopeLine(t *testing.T) {
 	cases := []struct {
 		in      string
@@ -16,11 +16,11 @@ func TestParseScopeLine(t *testing.T) {
 		{"example.com", "domain", false},
 		{"https://sub.example.com/path", "domain", false},
 		{"1.2.3.4", "ip", false},
-		{"10.0.0.0/8", "", true}, // over-broad IPv4 (< /16)
+		{"10.0.0.0/8", "", true}, // IPv4 demasiado amplio (< /16)
 		{"198.51.100.0/24", "cidr", false},
-		{"co.uk", "", true}, // bare public suffix
+		{"co.uk", "", true}, // sufijo público solo
 		{"not a host", "", true},
-		{"1.2.3.1-1.2.3.9", "", true}, // ranges must be CIDR
+		{"1.2.3.1-1.2.3.9", "", true}, // los rangos deben ser CIDR
 	}
 	for _, c := range cases {
 		r, err := ParseScopeLine(c.in)
@@ -60,8 +60,9 @@ func TestParseAutoScopeLine(t *testing.T) {
 		{name: "icp chinese", input: "沪网备案 9988", kind: "icp", normalized: "沪网备案9988"},
 		{name: "icp domain", input: "icp.example.com", kind: "domain", normalized: "icp.example.com"},
 		{name: "icp url query", input: "https://example.com/path?icp=1", kind: "domain", normalized: "example.com"},
-		// 备案号不含点号：掺了域名/版本号的描述性文字归关键词，否则会存成一条
-		// 永远匹配不上的死 ICP 规则。
+		// Un número de registro ICP no contiene puntos: un texto descriptivo mezclado con un dominio/número de
+		// versión se clasifica como palabra clave; de lo contrario se guardaría una regla ICP muerta que nunca
+		// coincidiría.
 		{name: "icp with domain text", input: "备案 www.example.com", kind: "keyword", normalized: "备案 www.example.com"},
 		{name: "icp with version text", input: "某公司 ICP v1.0", kind: "keyword", normalized: "某公司 icp v1.0"},
 		{name: "icp fullwidth dot", input: "备案 例．com", kind: "keyword", normalized: "备案 例．com"},
@@ -125,8 +126,8 @@ func TestExplicitCompanyAttributionSurvivesScopeRebuild(t *testing.T) {
 	network := fmt.Sprintf("2001:db8:%x::/64", uint64(stamp)&0xffff)
 	ip := fmt.Sprintf("2001:db8:%x::10", uint64(stamp)&0xffff)
 
-	// A pre-existing row with company_id and no provenance value represents old
-	// installations. The schema default conservatively treats it as explicit.
+	// Una fila preexistente con company_id y sin valor de procedencia representa instalaciones
+	// antiguas. El valor predeterminado del esquema la trata, de forma conservadora, como explícita.
 	var assetID int64
 	if err := d.QueryRow(`INSERT INTO assets(type,domain,root_domain,company_id)
 		VALUES ('root_domain',$1,$1,$2) RETURNING id`, domain, explicitCompany).Scan(&assetID); err != nil {
@@ -170,7 +171,7 @@ func TestExplicitCompanyAttributionSurvivesScopeRebuild(t *testing.T) {
 	assertCompany(appID, explicitCompany, "explicit")
 	assertCompany(autoAssetID, autoCompany, "scope")
 
-	// Replacing every matching rule detaches only the automatically-owned row.
+	// Reemplazar todas las reglas coincidentes desvincula solo la fila atribuida automáticamente.
 	if _, invalid, errs := cs.UpdateScopeInputs(autoCompany, []ScopeInput{
 		{Kind: "domain", Value: fmt.Sprintf("replacement-%d.invalid", stamp)},
 	}, "test"); invalid != 0 || len(errs) != 0 {
@@ -193,8 +194,8 @@ func TestExplicitCompanyAttributionSurvivesScopeRebuild(t *testing.T) {
 	assertCompany(assetID, explicitCompany, "explicit")
 	assertCompany(appID, explicitCompany, "explicit")
 
-	// Deleting the explicitly selected company detaches through the FK, then the
-	// transactional rebuild may adopt the assets into a still-valid scope.
+	// Eliminar la empresa seleccionada explícitamente desvincula mediante la FK; luego, la
+	// reconstrucción transaccional puede adoptar los activos en un alcance que siga siendo válido.
 	if _, invalid, errs := cs.UpdateScopeInputs(autoCompany, []ScopeInput{
 		{Kind: "domain", Value: domain},
 		{Kind: "icp", Value: icp},
@@ -233,14 +234,15 @@ func TestCompanyICPAttribution(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
-	// 关连接必须走 t.Cleanup 且**注册在清理之前**：t.Cleanup 是后进先出，
-	// 先注册关闭 → 关闭最后执行，下面的数据清理才连得上库。
-	// 原先这里是 `defer d.Close()`：defer 在函数返回时先跑，t.Cleanup 在那之后
-	// 才执行，于是清理语句全落在**已关闭的连接**上、错误又被 `_, _ =` 丢弃，
-	// 资产与公司就永久残留在库里。残留本身不会立刻报错，但本用例用
-	// `MAX(companies.id)+1` 当假 TaskID 给资产打标（见下方 suffix），
-	// 一旦这个数字与别的用例的任务 id 撞上，那个用例按「恰好 N 个资产」的断言
-	// 就会莫名失败——排查成本极高。
+	// El cierre de la conexión debe hacerse con t.Cleanup y **registrarse antes que la limpieza**: t.Cleanup es
+	// LIFO, así que registrar primero el cierre → el cierre se ejecuta al final, y la limpieza de datos de abajo
+	// todavía puede conectarse a la base.
+	// Antes aquí había un `defer d.Close()`: defer se ejecuta primero al retornar la función y t.Cleanup
+	// después, de modo que todas las sentencias de limpieza caían sobre una **conexión ya cerrada**, el error se
+	// descartaba con `_, _ =` y los activos y empresas quedaban para siempre en la base. Los residuos en sí no
+	// dan error de inmediato, pero este caso usa `MAX(companies.id)+1` como TaskID falso para marcar los activos
+	// (ver suffix más abajo); en cuanto ese número coincide con el id de tarea de otro caso, la aserción de
+	// «exactamente N activos» de ese caso falla sin motivo aparente, y diagnosticarlo cuesta muchísimo.
 	t.Cleanup(func() { d.Close() })
 
 	var suffix int64
@@ -254,16 +256,17 @@ func TestCompanyICPAttribution(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		// 不吞错误：清理失败会污染后续用例，必须让它在本次运行里显形。
+		// No ocultar errores: una limpieza fallida contamina los casos posteriores y debe hacerse visible en esta
+		// misma ejecución.
 		if _, err := d.Exec(`DELETE FROM assets WHERE task_ids @> ARRAY[$1]::bigint[]`, suffix); err != nil {
-			t.Errorf("清理测试资产失败: %v", err)
+			t.Errorf("falló la limpieza de los activos de prueba: %v", err)
 		}
 		if _, err := d.Exec(`DELETE FROM companies WHERE id=$1`, companyID); err != nil {
-			t.Errorf("清理测试公司失败: %v", err)
+			t.Errorf("falló la limpieza de la empresa de prueba: %v", err)
 		}
 	})
 
-	// A keyword can guide an Agent, but must never claim an asset by its name.
+	// Una palabra clave puede orientar a un agente, pero nunca debe reclamar un activo por su nombre.
 	added, _, invalid, errs := cs.AddScopeInputs(companyID, []ScopeInput{
 		{Kind: "icp", Value: "京 ICP备 998877号"},
 		{Kind: "keyword", Value: "ICP Scope"},
@@ -309,10 +312,10 @@ func TestCompanyICPAttribution(t *testing.T) {
 	assertCompany(icpAppID, &companyID)
 }
 
-// TestCompanyScopeAttribution exercises the full loop against dev PG: create
-// company (unique name), add scope, and verify auto-attribution at insert time,
-// backfill of a pre-existing asset, CIDR + domain-suffix matching, and that
-// out-of-scope assets stay unattributed.
+// TestCompanyScopeAttribution ejercita el ciclo completo contra el PG de desarrollo: crear una
+// empresa (nombre único), agregar el alcance y verificar la atribución automática al insertar,
+// la atribución retroactiva de un activo preexistente, la coincidencia por CIDR + sufijo de dominio y que
+// los activos fuera del alcance sigan sin atribuirse.
 func TestCompanyScopeAttribution(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -343,7 +346,7 @@ func TestCompanyScopeAttribution(t *testing.T) {
 		t.Fatalf("UpsertCompany: %v", err)
 	}
 
-	// a pre-existing asset (inserted BEFORE any scope) — must be back-filled.
+	// un activo preexistente (insertado ANTES de cualquier alcance): debe atribuirse retroactivamente.
 	preID, err := as.UpsertSubdomain(UpsertSubdomainReq{Domain: sub})
 	if err != nil {
 		t.Fatalf("pre upsert: %v", err)
@@ -374,10 +377,10 @@ func TestCompanyScopeAttribution(t *testing.T) {
 		}
 	}
 
-	// backfill attributed the pre-existing subdomain (domain suffix match).
+	// la atribución retroactiva alcanzó al subdominio preexistente (coincidencia por sufijo de dominio).
 	mustCid(preID, cid, "pre-existing subdomain (backfill)")
 
-	// insert-time attribution: ip in CIDR, another subdomain.
+	// atribución al insertar: ip dentro del CIDR, otro subdominio.
 	ipInID, err := as.UpsertIP(UpsertIPReq{IP: ipIn})
 	if err != nil {
 		t.Fatalf("UpsertIP in: %v", err)
@@ -390,7 +393,7 @@ func TestCompanyScopeAttribution(t *testing.T) {
 	}
 	mustCid(sub2ID, cid, "new subdomain (insert-time)")
 
-	// out of scope stays unattributed.
+	// lo que está fuera del alcance sigue sin atribuirse.
 	outID, err := as.UpsertRootDomain(UpsertRootDomainReq{Domain: outDomain})
 	if err != nil {
 		t.Fatalf("UpsertRootDomain out: %v", err)

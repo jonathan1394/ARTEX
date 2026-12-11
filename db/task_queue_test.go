@@ -26,8 +26,9 @@ func TestTaskQueuePreservesBootstrapAndFIFOPosition(t *testing.T) {
 		t.Fatalf("first enqueue: task=%+v err=%v", first, err)
 	}
 
-	// A follow-up/rerun can try to admit an already queued task as resume. The
-	// original bootstrap mode and FIFO timestamp must remain authoritative.
+	// Un mensaje de seguimiento o una reejecución pueden intentar admitir como resume una tarea
+	// que ya está en cola. El modo bootstrap original y la marca de tiempo FIFO deben seguir
+	// siendo los que mandan.
 	time.Sleep(time.Millisecond)
 	if err := d.Enqueue(task.ID, "resume"); err != nil {
 		t.Fatal(err)
@@ -43,8 +44,8 @@ func TestTaskQueuePreservesBootstrapAndFIFOPosition(t *testing.T) {
 		t.Fatalf("repeated enqueue moved FIFO position: first=%v second=%v", first.QueuedAt, second.QueuedAt)
 	}
 
-	// Pausing a queued task removes it from the queue but keeps its required
-	// startup mode. A later requeue receives a new tail position.
+	// Pausar una tarea en cola la saca de la cola, pero conserva el modo de arranque que necesita.
+	// Si después se vuelve a encolar, recibe una nueva posición al final.
 	if err := d.Dequeue(task.ID, false); err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-# Used to produce the ARTEX English UI build.
+# Se usó para generar la versión en inglés de la interfaz de ARTEX.
 import os, re, json, hashlib
 
 BASE = os.environ.get("ARTEX_I18N_BASE", "/Users/sungminnetworks/prj/ARTEX-web-en")
@@ -40,4 +40,4 @@ for root, dirs, fns in os.walk(SRC):
 with open(OUT, "w", encoding="utf-8") as f:
     for it in items.values():
         f.write(json.dumps(it, ensure_ascii=False) + "\n")
-print("strict runs:", len(items))
+print("secuencias estrictas:", len(items))

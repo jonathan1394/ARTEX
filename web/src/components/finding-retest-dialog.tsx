@@ -27,7 +27,8 @@ interface FindingRetestDialogProps {
   onStarted?: (retest: FindingRetest) => void;
 }
 
-// 仅在打开时挂载，关闭后清空说明；列表与详情共用提交锁及错误处理，启动后留在当前页。
+// Se monta solo al abrirse y las notas se vacían al cerrarse; la lista y el detalle comparten el
+// bloqueo de envío y el manejo de errores; tras iniciar, se permanece en la página actual.
 export function FindingRetestDialog({ findingId, findingName, onClose, onStarted }: FindingRetestDialogProps) {
   const notesId = React.useId();
   const [notes, setNotes] = React.useState("");
@@ -42,9 +43,13 @@ export function FindingRetestDialog({ findingId, findingName, onClose, onStarted
       const result = await api.startFindingRetest(findingId, notes.trim());
       onStarted?.(result.retest);
       onClose();
-      toast.success(result.created ? "Retest Started: Click ‘Retesting’ to View Session" : "This Vulnerability Is Being Retested: View Existing Sessions");
+      toast.success(
+        result.created
+          ? "Revalidación iniciada: haz clic en “Revalidando” para ver la sesión"
+          : "Esta vulnerabilidad ya se está revalidando: mira la sesión existente",
+      );
     } catch (e) {
-      toast.error(`Retest Initiation failed: ${(e as Error).message}`);
+      toast.error(`No se pudo iniciar la revalidación: ${(e as Error).message}`);
     } finally {
       submitLock.current = false;
       setSubmitting(false);
@@ -55,16 +60,17 @@ export function FindingRetestDialog({ findingId, findingName, onClose, onStarted
     <Dialog open onOpenChange={(open) => !open && !submitLock.current && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Retest Vulnerability #{findingId}</DialogTitle>
+          <DialogTitle>Revalidar vulnerabilidad #{findingId}</DialogTitle>
           <DialogDescription className="break-words">
-            {findingName ? <span className="mb-2 block">{findingName}</span> : null}
-            Retest Agent
-            reads the original evidence and test constraints, then performs targeted validation in an isolated session. Once the retest completes and the fix is confirmed, the vulnerability status is set to “Fixed”; other conclusions keep their current state.
+            {findingName ? <span className="mb-2 block">{findingName}</span> : null}El agente de revalidación lee la
+            evidencia original y las restricciones de la prueba, y hace una verificación puntual en una sesión aparte.
+            Si al terminar confirma que está corregida, la vulnerabilidad pasa a “Corregida”; con cualquier otra
+            conclusión conserva su estado.
           </DialogDescription>
         </DialogHeader>
         <FieldGroup>
           <Field data-disabled={submitting}>
-            <FieldLabel htmlFor={notesId}>Additional Notes (Optional)</FieldLabel>
+            <FieldLabel htmlFor={notesId}>Nota adicional (opcional)</FieldLabel>
             <Textarea
               id={notesId}
               value={notes}
@@ -72,18 +78,20 @@ export function FindingRetestDialog({ findingId, findingName, onClose, onStarted
               rows={4}
               disabled={submitting}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g., verify the original interface with the original test account; fixed version is v2."
+              placeholder="p. ej., verifica la interfaz original con la cuenta de prueba original; la versión corregida es la v2."
             />
-            <FieldDescription>You can add the fixed version, test conditions, or current limitations.</FieldDescription>
+            <FieldDescription>
+              Puedes indicar la versión corregida, las condiciones de la prueba o las limitaciones actuales.
+            </FieldDescription>
           </Field>
         </FieldGroup>
         <DialogFooter>
           <Button variant="outline" disabled={submitting} onClick={onClose}>
-            Cancel
+            Cancelar
           </Button>
           <Button disabled={submitting} onClick={() => void start()}>
             {submitting ? <Spinner data-icon="inline-start" /> : <RotateCcwIcon data-icon="inline-start" />}
-            {submitting ? "Creating…" : "Start Retest"}
+            {submitting ? "Creando…" : "Iniciar revalidación"}
           </Button>
         </DialogFooter>
       </DialogContent>

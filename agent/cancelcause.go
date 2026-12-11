@@ -6,8 +6,8 @@ import (
 	"fmt"
 )
 
-// AbortCause names why an agent run's context was cancelled. Every cancellation
-// site should attach one so the activity trace can report the real initiator.
+// AbortCause indica por qué se canceló el contexto de la ejecución de un agente. Todo punto de
+// cancelación debe adjuntar una para que la traza de actividad pueda informar el iniciador real.
 type AbortCause struct {
 	Code  string
 	Short string
@@ -20,54 +20,54 @@ func cause(code, short, text string) *AbortCause {
 	return &AbortCause{Code: code, Short: short, Text: text}
 }
 
-// Causef builds a cause that includes runtime-specific detail.
+// Causef construye una causa que incluye detalles propios del momento de ejecución.
 func Causef(code, short, format string, args ...any) *AbortCause {
 	return &AbortCause{Code: code, Short: short, Text: fmt.Sprintf(format, args...)}
 }
 
 var (
-	// Task-level execution context.
-	AbortPausedByUser = cause("paused_by_user", "用户暂停了任务",
-		"用户通过任务控制接口（POST /api/tasks/{id}/control，action=pause）暂停了任务。本次 Planner/Worker 运行被主动取消；运行中的意图会退回 frontier(open)，恢复任务后重新领取并从头执行")
-	AbortPausedByOrchestrator = cause("paused_by_orchestrator", "编排 Agent 暂停了任务",
-		"编排 Agent 调用了 pause_task 工具暂停本任务。本次 Planner/Worker 运行被主动取消；运行中的意图会退回 frontier(open)，恢复后重新执行")
-	AbortTaskDeleted = cause("task_deleted", "任务被删除",
-		"任务正在删除（DELETE /api/tasks/{id}），删除屏障已取消该任务正在运行的 Planner、Worker 和主 Agent；本次运行结果不会再被使用")
-	AbortPausedOnReload = cause("paused_on_reload", "后端恢复了任务的暂停状态",
-		"后端启动时根据数据库中持久化的状态恢复了任务暂停。本次运行被取消；正常情况下恢复阶段没有正在运行的 Agent")
-	AbortGoalMet = cause("goal_met", "规划者判定任务目标已达成",
-		"规划者判定任务目标已达成并将任务置为 done，随后取消仍在运行的 Worker；这些意图会标记为 stopped，而不是失败")
-	AbortSettleDrainTimeout = cause("settle_drain_timeout", "任务超时收尾的等待时间已用尽",
-		"任务到达 timeout 后等待正在运行的 Worker 优雅收尾，但 90 秒 drain 宽限仍不足，因此执行硬取消；意图会标记为 exhausted，收尾阶段已经写入的事实和资产会保留")
+	// Contexto de ejecución a nivel de tarea.
+	AbortPausedByUser = cause("paused_by_user", "El usuario pausó la tarea",
+		"El usuario pausó la tarea mediante la interfaz de control de tareas (POST /api/tasks/{id}/control, action=pause). Esta ejecución del Planner/Worker se canceló de forma deliberada; las intenciones en ejecución vuelven al frontier (open) y, al reanudar la tarea, se toman de nuevo y se ejecutan desde el principio")
+	AbortPausedByOrchestrator = cause("paused_by_orchestrator", "El agente de orquestación pausó la tarea",
+		"El agente de orquestación llamó a la herramienta pause_task para pausar esta tarea. Esta ejecución del Planner/Worker se canceló de forma deliberada; las intenciones en ejecución vuelven al frontier (open) y se ejecutan de nuevo al reanudar")
+	AbortTaskDeleted = cause("task_deleted", "La tarea fue eliminada",
+		"La tarea se está eliminando (DELETE /api/tasks/{id}); la barrera de eliminación canceló el Planner, los Workers y el agente principal que estaban en ejecución en esta tarea; los resultados de esta ejecución ya no se usarán")
+	AbortPausedOnReload = cause("paused_on_reload", "El servidor restauró el estado de pausa de la tarea",
+		"Al iniciar, el servidor restauró la pausa de la tarea según el estado guardado en la base de datos. Esta ejecución se canceló; normalmente no hay agentes en ejecución durante la restauración")
+	AbortGoalMet = cause("goal_met", "El planificador determinó que el objetivo de la tarea se cumplió",
+		"El planificador determinó que el objetivo de la tarea se cumplió, marcó la tarea como done y canceló los Workers que seguían en ejecución; esas intenciones se marcan como stopped, no como fallidas")
+	AbortSettleDrainTimeout = cause("settle_drain_timeout", "Se agotó el tiempo de espera para el cierre por límite de tiempo de la tarea",
+		"Al llegar la tarea a timeout se esperó a que los Workers en ejecución cerraran de forma ordenada, pero el margen de drenaje de 90 segundos no alcanzó, así que se canceló de forma forzada; las intenciones se marcan como exhausted y se conservan los hechos y activos ya escritos durante el cierre")
 
-	// Per-work context.
-	AbortKilledByPlanner = cause("killed_by_planner", "规划者终止了这条意图",
-		"规划者调用 kill_work 主动终止了这条意图，通常表示方向跑偏或已无继续价值；意图会标记为 stopped，不会自动重新领取")
-	AbortWorkPausedByUser = cause("work_paused_by_user", "用户暂停了这条 Worker 意图",
-		"用户暂停了正在运行的 Worker。本次调用被取消，意图转为 paused；已经登记的意图、事实、漏洞和活动记录全部保留，恢复后从头重新执行")
-	AbortWorkCancelledByUser = cause("work_cancelled_by_user", "用户删除了这条 Worker 意图",
-		"用户删除了正在运行的 Worker。本次调用被取消；Worker 退出写入区后，服务端按用户选择的删除模式处理该意图——假删除仅标记为已删除并保留全部产出，真删除会级联移除该意图及仅由它支撑的下游节点")
-	AbortWorkFinished = cause("work_finished", "Worker 已正常结束并释放 context",
-		"Worker 已正常结束，引擎在 detachWork 中释放其 context 资源。这不是运行中断；若它出现在中断消息中，说明取消与收场事件发生了竞态")
-	AbortPausedRaceGuard = cause("paused_race_guard", "任务暂停期间拒绝启动新运行",
-		"任务处于暂停状态时，引擎拒绝发出新的执行 context，用于防止 claim 与暂停之间的竞态导致 Worker 继续启动；已领取的意图会退回 frontier")
+	// Contexto por trabajo.
+	AbortKilledByPlanner = cause("killed_by_planner", "El planificador terminó esta intención",
+		"El planificador llamó a kill_work para terminar esta intención, lo que suele indicar que el rumbo se desvió o que ya no tenía valor continuar; la intención se marca como stopped y no se vuelve a tomar automáticamente")
+	AbortWorkPausedByUser = cause("work_paused_by_user", "El usuario pausó esta intención del Worker",
+		"El usuario pausó el Worker en ejecución. Esta llamada se canceló y la intención pasó a paused; las intenciones, los hechos, las vulnerabilidades y los registros de actividad ya guardados se conservan, y al reanudar se ejecuta de nuevo desde el principio")
+	AbortWorkCancelledByUser = cause("work_cancelled_by_user", "El usuario eliminó esta intención del Worker",
+		"El usuario eliminó el Worker en ejecución. Esta llamada se canceló; cuando el Worker sale de la zona de escritura, el servidor procesa la intención según el modo de eliminación elegido: la eliminación lógica solo la marca como eliminada y conserva toda su producción; la eliminación real borra en cascada la intención y los nodos posteriores que dependían únicamente de ella")
+	AbortWorkFinished = cause("work_finished", "El Worker terminó normalmente y liberó su context",
+		"El Worker terminó normalmente y el motor liberó su context en detachWork. No es una interrupción de la ejecución; si aparece en un mensaje de interrupción, hubo una condición de carrera entre la cancelación y el evento de cierre")
+	AbortPausedRaceGuard = cause("paused_race_guard", "Se rechazó iniciar una nueva ejecución porque la tarea está en pausa",
+		"Con la tarea en pausa, el motor rechaza emitir nuevos context de ejecución para evitar que una condición de carrera entre la toma y la pausa siga iniciando Workers; las intenciones ya tomadas vuelven al frontier")
 
-	// Main Agent and standalone conversation contexts.
-	AbortChatStoppedByUser = cause("chat_stopped_by_user", "用户停止了本轮对话",
-		"用户点击了停止，主动中止本轮主 Agent 或会话 Agent 运行。已经产生的活动记录会保留，可以继续发送下一条消息")
-	AbortChatPausedWithTask = cause("chat_paused_with_task", "任务暂停并中止了主 Agent 对话",
-		"用户暂停任务时，正在运行的主 Agent 对话也被同步取消。已经产生的活动记录会保留；恢复任务后不会自动重放本轮消息")
-	AbortChatTurnFinished = cause("chat_turn_finished", "本轮对话已正常结束并释放 context",
-		"本轮对话已正常结束，服务端正在释放该轮 context 资源。这不是运行中断；若它出现在中断消息中，说明取消与收场事件发生了竞态")
+	// Contextos del agente principal y de las conversaciones independientes.
+	AbortChatStoppedByUser = cause("chat_stopped_by_user", "El usuario detuvo este turno de la conversación",
+		"El usuario hizo clic en detener e interrumpió esta ejecución del agente principal o del agente de la conversación. Los registros de actividad ya generados se conservan y puedes enviar el siguiente mensaje")
+	AbortChatPausedWithTask = cause("chat_paused_with_task", "La tarea se pausó y se interrumpió la conversación con el agente principal",
+		"Cuando el usuario pausó la tarea también se canceló la conversación en curso con el agente principal. Los registros de actividad ya generados se conservan; al reanudar la tarea no se repite automáticamente el mensaje de este turno")
+	AbortChatTurnFinished = cause("chat_turn_finished", "El turno de conversación terminó normalmente y liberó su context",
+		"El turno de conversación terminó normalmente y el servidor está liberando su context. No es una interrupción de la ejecución; si aparece en un mensaje de interrupción, hubo una condición de carrera entre la cancelación y el evento de cierre")
 
-	// Process-level and per-run hard backstop.
-	AbortShutdown = cause("shutdown", "后端进程正在关闭",
-		"后端进程收到 SIGINT 或 SIGTERM，正在重启、更新或关闭。所有运行中的 Agent 会被取消；重启后残留的 running 意图会重置为 open 并重新执行")
-	AbortRunHardTimeout = cause("run_hard_timeout", "单次运行的硬超时兜底已触发",
-		"单次运行超过软墙钟预算及额外宽限，说明模型请求或某个工具长时间没有返回，导致正常的回合边界收尾无法执行。请重点检查中断前最后一个未返回的工具调用")
+	// Tope de seguridad estricto a nivel de proceso y por ejecución.
+	AbortShutdown = cause("shutdown", "El proceso del servidor se está cerrando",
+		"El proceso del servidor recibió SIGINT o SIGTERM y se está reiniciando, actualizando o cerrando. Se cancelan todos los agentes en ejecución; tras el reinicio, las intenciones que quedaron en running vuelven a open y se ejecutan de nuevo")
+	AbortRunHardTimeout = cause("run_hard_timeout", "Se activó el límite de tiempo máximo de una ejecución",
+		"La ejecución superó el presupuesto de tiempo y el margen adicional: la solicitud al modelo o alguna herramienta no respondió durante mucho tiempo y no se pudo hacer el cierre normal al final del turno. Revisa sobre todo la última llamada a herramienta que no había respondido antes de la interrupción")
 )
 
-// AbortReason resolves the named cause attached to a cancelled run context.
+// AbortReason obtiene la causa con nombre adjunta al contexto de una ejecución cancelada.
 func AbortReason(ctx context.Context) (code, short, text string, ok bool) {
 	c := context.Cause(ctx)
 	if c == nil {
@@ -79,11 +79,11 @@ func AbortReason(ctx context.Context) (code, short, text string, ok bool) {
 	}
 	switch {
 	case errors.Is(c, context.DeadlineExceeded):
-		return "deadline_exceeded", "上游 context 到达 deadline",
-			"上游 context 到达 deadline，但设置方没有通过 WithTimeoutCause 附加具名原因: " + c.Error(), true
+		return "deadline_exceeded", "El context de origen llegó a su deadline",
+			"El context de origen llegó a su deadline, pero quien lo configuró no adjuntó un motivo con nombre mediante WithTimeoutCause: " + c.Error(), true
 	case errors.Is(c, context.Canceled):
-		return "canceled_no_cause", "取消方未附加具名原因",
-			"上游 context 被取消，但取消方没有通过 context.WithCancelCause 附加具名原因；请在 agent/cancelcause.go 登记原因并接入该取消点", true
+		return "canceled_no_cause", "Quien canceló no adjuntó un motivo con nombre",
+			"El context de origen se canceló, pero quien lo hizo no adjuntó un motivo con nombre mediante context.WithCancelCause; registra el motivo en agent/cancelcause.go y conéctalo en ese punto de cancelación", true
 	default:
 		return "other", firstLine(c.Error(), 80), c.Error(), true
 	}

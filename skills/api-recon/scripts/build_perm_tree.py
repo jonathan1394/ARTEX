@@ -2,23 +2,23 @@
 """
 build_perm_tree.py <JSDIR> <OUTDIR> [--config recon/config.json]
 
-Rebuild a permissive permission/menu stub from frontend auth modules.
+Reconstruye un stub permisivo de permisos/menús a partir de los módulos de autenticación del frontend.
 
-Typical consumer chain (TDP / enterprise admin SPAs):
+Cadena de consumo típica (TDP / SPA de administración empresarial):
   POST /api/web/user/role_permissions  -> { permissions: [...], role_type }
   POST /api/web/permissions/all        -> tree[{ code, position, children }]
-  getResultTree(tree, permissions)     -> menu include lists
-  userRouteAuth[code].url              -> frontend route path
+  getResultTree(tree, permissions)     -> listas de inclusión del menú
+  userRouteAuth[code].url              -> ruta del frontend
 
-This script:
-  1. Locates userRouteAuth={MONITOR:{url:...},...} in js/
-  2. Resolves webpack alias refs (He=o.DASHBOARD) via route_map.json
-  3. Infers hierarchy from code prefixes (MONITOR_ -> MONITOR)
-  4. Writes permissions_tree.json, permissions_all_stub.json,
+Este script:
+  1. Localiza userRouteAuth={MONITOR:{url:...},...} en js/
+  2. Resuelve las referencias de alias de webpack (He=o.DASHBOARD) mediante route_map.json
+  3. Infiere la jerarquía a partir de los prefijos de los códigos (MONITOR_ -> MONITOR)
+  4. Escribe permissions_tree.json, permissions_all_stub.json,
      role_permissions_stub.json, userRouteAuth.json
-  5. Optionally patches config.json stubs (permissions/all + role_permissions)
+  5. Opcionalmente modifica los stubs de config.json (permissions/all + role_permissions)
 
-Adjust ROOTS / PREFIX_PARENT / EXTRA_PARENT per target if heuristics miss nodes.
+Ajusta ROOTS / PREFIX_PARENT / EXTRA_PARENT según el objetivo si la heurística omite nodos.
 """
 import re, json, os, sys, glob, argparse
 
@@ -78,7 +78,7 @@ def parse_user_route_auth(txt, route_map):
         m = re.search(r'userRouteAuth=(\{[A-Z_0-9]+:\{url:', txt)
         if not m:
             return None, {}
-        # greedy fallback — trim at next webpack module
+        # respaldo voraz — recorta en el siguiente módulo de webpack
         body = m.group(1)
         end = body.rfind('}')
         obj_src = body[: end + 1] if end > 0 else body
@@ -149,30 +149,30 @@ def flat_codes(nodes):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Build permission tree stubs from JS auth modules')
+    ap = argparse.ArgumentParser(description='Genera stubs del árbol de permisos a partir de los módulos de autenticación en JS')
     ap.add_argument('jsdir')
     ap.add_argument('outdir')
-    ap.add_argument('--config', help='patch stubs into config.json')
-    ap.add_argument('--role', default='SUPER_ADMIN', help='role_type in role_permissions stub')
+    ap.add_argument('--config', help='inserta los stubs en config.json')
+    ap.add_argument('--role', default='SUPER_ADMIN', help='role_type del stub role_permissions')
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
 
     route_map_path = os.path.join(args.outdir, 'route_map.json')
     if not os.path.exists(route_map_path):
-        print('[*] route_map.json missing — run extract_route_map.py first')
+        print('[*] falta route_map.json — ejecuta primero extract_route_map.py')
         route_map = {}
     else:
         route_map = json.load(open(route_map_path, encoding='utf-8'))
 
     auth_fp = find_auth_file(args.jsdir)
     if not auth_fp:
-        print('[!] userRouteAuth module not found in js/')
+        print('[!] no se encontró el módulo userRouteAuth en js/')
         sys.exit(1)
-    print(f'[*] auth module: {os.path.basename(auth_fp)}')
+    print(f'[*] módulo de autenticación: {os.path.basename(auth_fp)}')
     txt = open(auth_fp, encoding='utf-8', errors='ignore').read()
     _, entries = parse_user_route_auth(txt, route_map)
     if not entries:
-        print('[!] failed to parse userRouteAuth object — adjust regex in script')
+        print('[!] no se pudo interpretar el objeto userRouteAuth — ajusta la expresión regular del script')
         sys.exit(1)
 
     tree = build_tree(entries, DEFAULT_ROOTS, DEFAULT_PREFIX_PARENT, DEFAULT_EXTRA_PARENT)
@@ -191,7 +191,7 @@ def main():
     json.dump(perm_all, open(os.path.join(args.outdir, 'permissions_all_stub.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
     json.dump(role_perm, open(os.path.join(args.outdir, 'role_permissions_stub.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
 
-    print(f'[+] entries={len(entries)} codes={len(all_codes)} tree_roots={len(tree)}')
+    print(f'[+] entradas={len(entries)} códigos={len(all_codes)} raíces_del_árbol={len(tree)}')
 
     cfg_path = args.config or os.path.join(args.outdir, 'config.json')
     if os.path.exists(cfg_path):
@@ -203,7 +203,7 @@ def main():
         ] + stubs
         cfg['stubs'] = stubs
         json.dump(cfg, open(cfg_path, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
-        print(f'[+] patched stubs -> {cfg_path}')
+        print(f'[+] stubs actualizados -> {cfg_path}')
 
 
 if __name__ == '__main__':

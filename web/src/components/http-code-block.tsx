@@ -114,7 +114,7 @@ function HighlightedBody({ body, format }: { body: string; format: BodyFormat })
 export function HttpCodeBlock({ raw }: { raw: string }) {
   const [wrapLines, setWrapLines] = React.useState(true);
   const [copied, setCopied] = React.useState(false);
-  const value = raw || "(Empty)";
+  const value = raw || "(Vacío)";
   const lines = value.replaceAll("\r\n", "\n").split("\n");
   const separator = lines.indexOf("");
   const body = separator >= 0 ? lines.slice(separator + 1).join("\n") : "";
@@ -132,7 +132,7 @@ export function HttpCodeBlock({ raw }: { raw: string }) {
       setCopied(true);
       return;
     }
-    toast.error("Copy failed, please press Ctrl/Cmd+A before copying");
+    toast.error("No se pudo copiar; presiona Ctrl/Cmd+A y luego copia");
   };
 
   const renderLine = (line: string, index: number) => {
@@ -151,14 +151,16 @@ export function HttpCodeBlock({ raw }: { raw: string }) {
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label={wrapLines ? "Disable Auto Wrap" : "Enable Auto Wrap"}
+              aria-label={wrapLines ? "Desactivar ajuste de línea" : "Activar ajuste de línea"}
               aria-pressed={wrapLines}
               onClick={() => setWrapLines((current) => !current)}
             >
               <WrapTextIcon />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="bottom">{wrapLines ? "Disable Auto Wrap" : "Enable Auto Wrap"}</TooltipContent>
+          <TooltipContent side="bottom">
+            {wrapLines ? "Desactivar ajuste de línea" : "Activar ajuste de línea"}
+          </TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -166,19 +168,19 @@ export function HttpCodeBlock({ raw }: { raw: string }) {
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label={copied ? "Packet Copied" : "Copy Packet"}
+              aria-label={copied ? "Paquete copiado" : "Copiar paquete"}
               onClick={() => void copyPacket()}
             >
               {copied ? <CheckIcon /> : <CopyIcon />}
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="bottom">{copied ? "Copied" : "Copy Packet"}</TooltipContent>
+          <TooltipContent side="bottom">{copied ? "Copiado" : "Copiar paquete"}</TooltipContent>
         </Tooltip>
       </div>
       {/* biome-ignore lint/a11y/useSemanticElements: textarea cannot preserve line numbers and syntax-highlighting markup. */}
       <div
         role="textbox"
-        aria-label="HTTP Packet Code"
+        aria-label="Código del paquete HTTP"
         aria-multiline="true"
         aria-readonly="true"
         tabIndex={0}

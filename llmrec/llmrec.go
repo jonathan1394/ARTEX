@@ -1,6 +1,6 @@
-// Package llmrec implements a recording decorator for llm.Provider. It intercepts
-// every Stream call, captures the full request and accumulated response, and
-// persists them to PostgreSQL for later inspection.
+// Package llmrec implementa un decorador de grabación para llm.Provider. Intercepta cada
+// llamada a Stream, captura la petición completa y la respuesta acumulada, y las persiste en
+// PostgreSQL para inspeccionarlas después.
 package llmrec
 
 import (
@@ -19,8 +19,8 @@ import (
 type taskIDContextKey struct{}
 type workerContextKey struct{}
 
-// WithTaskID attaches the owning task registry id to an LLM call. Session ids
-// are based on exploration ids, which are not interchangeable with task ids.
+// WithTaskID asocia a una llamada al LLM el id de registro de la tarea dueña. Los ids de
+// sesión se basan en ids de exploración, que no son intercambiables con los ids de tarea.
 func WithTaskID(ctx context.Context, taskID string) context.Context {
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
@@ -29,7 +29,7 @@ func WithTaskID(ctx context.Context, taskID string) context.Context {
 	return context.WithValue(ctx, taskIDContextKey{}, taskID)
 }
 
-// TaskIDFrom returns the explicit task registry id attached by the task runtime.
+// TaskIDFrom devuelve el id de registro de tarea explícito que asoció el runtime de tareas.
 func TaskIDFrom(ctx context.Context) string {
 	if ctx == nil {
 		return ""
@@ -38,11 +38,12 @@ func TaskIDFrom(ctx context.Context) string {
 	return strings.TrimSpace(taskID)
 }
 
-// WithWorker overrides the agent-lane ("worker") label for an LLM call. The lane
-// is normally parsed from the transcript session id (exp<N>-<role>); calls made
-// outside the engine's worker/planner sessions — e.g. the intercept fallback judge
-// — carry no such session, so they attach their lane explicitly here. This lets the
-// usage ledger single out that spend (worker='judge') for the config page.
+// WithWorker reemplaza la etiqueta de carril del agente ("worker") de una llamada al LLM. El
+// carril normalmente se obtiene del id de sesión de la transcripción (exp<N>-<role>); las
+// llamadas hechas fuera de las sesiones de worker/planner del motor (p. ej. el juez de
+// respaldo de intercepción) no llevan esa sesión, así que aquí asocian su carril de forma
+// explícita. Esto permite que el registro de uso aísle ese gasto (worker='judge') para la
+// página de configuración.
 func WithWorker(ctx context.Context, worker string) context.Context {
 	worker = strings.TrimSpace(worker)
 	if worker == "" {
@@ -51,7 +52,7 @@ func WithWorker(ctx context.Context, worker string) context.Context {
 	return context.WithValue(ctx, workerContextKey{}, worker)
 }
 
-// workerFrom returns the explicit lane override, or "" when none is set.
+// workerFrom devuelve el carril definido explícitamente, o "" cuando no hay ninguno.
 func workerFrom(ctx context.Context) string {
 	if ctx == nil {
 		return ""
@@ -60,24 +61,26 @@ func workerFrom(ctx context.Context) string {
 	return strings.TrimSpace(worker)
 }
 
-// Recorder wraps an llm.Provider and records every completion call.
+// Recorder envuelve un llm.Provider y graba cada llamada de completion.
 type Recorder struct {
 	inner llm.Provider
 	pg    *db.DB
-	model string // model name (from config, not in CompletionRequest)
-	prof  string // LLM profile name (from llm_profiles)
-	// thinkingType / reasoningEffort 是配置级思考参数(思考开关 / 思考强度)。它们在
-	// norma 的 buildBody() 里从 provider 配置注入真正的 HTTP body,不出现在
-	// CompletionRequest 上,故 Recorder 需在此单独带一份,序列化时写进录制。
+	model string // nombre del modelo (de la configuración, no está en CompletionRequest)
+	prof  string // nombre del perfil LLM (de llm_profiles)
+	// thinkingType / reasoningEffort son los parámetros de pensamiento a nivel de configuración
+	// (interruptor de pensamiento / intensidad de pensamiento). buildBody() de norma los inyecta
+	// desde la configuración del proveedor en el HTTP body real y no aparecen en
+	// CompletionRequest, por lo que Recorder debe llevar aquí su propia copia y escribirla en la
+	// grabación al serializar.
 	thinkingType    string
 	reasoningEffort string
-	enabled         func() bool // reports whether recording is currently on; nil = always record
+	enabled         func() bool // indica si la grabación está activada en este momento; nil = grabar siempre
 }
 
-// Wrap returns a Provider that records calls to pg when enabled() reports true.
-// profName is the LLM profile name (e.g. "default"); may be empty. thinkingType /
-// reasoningEffort are the config-level thinking params actually sent to the API
-// (empty = not sent). A nil enabled predicate records unconditionally.
+// Wrap devuelve un Provider que graba las llamadas en pg cuando enabled() devuelve true.
+// profName es el nombre del perfil LLM (p. ej. "default"); puede estar vacío. thinkingType /
+// reasoningEffort son los parámetros de pensamiento a nivel de configuración que realmente se
+// envían a la API (vacío = no se envía). Un predicado enabled nil graba sin condiciones.
 func Wrap(inner llm.Provider, pg *db.DB, model, profName, thinkingType, reasoningEffort string, enabled func() bool) *Recorder {
 	return &Recorder{
 		inner: inner, pg: pg, model: model, prof: profName,
@@ -85,22 +88,22 @@ func Wrap(inner llm.Provider, pg *db.DB, model, profName, thinkingType, reasonin
 	}
 }
 
-// parseSession extracts task id and worker role from session strings like
-// "exp1-worker-i3" → ("1", "worker") or "exp2-planner" → ("2", "planner").
+// parseSession extrae el id de tarea y el rol del worker de cadenas de sesión como
+// "exp1-worker-i3" → ("1", "worker") o "exp2-planner" → ("2", "planner").
 func parseSession(s string) (taskID, worker string) {
-	// format: exp<N>-<role>[-suffix]
+	// formato: exp<N>-<role>[-suffix]
 	if !strings.HasPrefix(s, "exp") {
 		return "", ""
 	}
-	rest := s[3:] // after "exp"
-	// split task number
+	rest := s[3:] // después de "exp"
+	// separar el número de tarea
 	i := strings.IndexByte(rest, '-')
 	if i < 0 {
 		return rest, ""
 	}
 	taskID = rest[:i]
 	rest = rest[i+1:]
-	// worker role is up to the next '-' (e.g. "worker" from "worker-i3")
+	// el rol del worker llega hasta el siguiente '-' (p. ej. "worker" de "worker-i3")
 	if j := strings.IndexByte(rest, '-'); j >= 0 {
 		worker = rest[:j]
 	} else {
@@ -109,17 +112,18 @@ func parseSession(s string) (taskID, worker string) {
 	return taskID, worker
 }
 
-// Stream implements llm.Provider. It delegates to the inner provider, accumulates
-// the streamed events to reconstruct the response, and records the full exchange.
+// Stream implementa llm.Provider. Delega en el proveedor interno, acumula los eventos
+// transmitidos para reconstruir la respuesta y graba el intercambio completo.
 //
-// The session identifier (e.g. "exp1-worker-i3") is carried on ctx by the norma
-// harness via transcript.WithSessionID; reading it per-call is race-free even when
-// planner and multiple workers share one Recorder instance.
+// El identificador de sesión (p. ej. "exp1-worker-i3") lo lleva ctx, puesto por el harness de
+// norma mediante transcript.WithSessionID; leerlo en cada llamada no genera condiciones de
+// carrera aunque el planner y varios workers compartan una misma instancia de Recorder.
 func (r *Recorder) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
-	// Body recording (the heavy debug trace: full request/response) is gated by the
-	// llm_record setting. Lightweight usage metering always runs — it powers token
-	// stats and must be complete even for interrupted/failed runs, so it is NOT
-	// gated. Only body serialization + response accumulation are skipped when off.
+	// La grabación de cuerpos (la traza de depuración pesada: petición/respuesta completas)
+	// depende del ajuste llm_record. La medición ligera de uso siempre se ejecuta: alimenta las
+	// estadísticas de tokens y debe estar completa incluso en ejecuciones interrumpidas o
+	// fallidas, así que NO depende de ese ajuste. Cuando está desactivado solo se omiten la
+	// serialización de cuerpos y la acumulación de la respuesta.
 	recordBodies := r.enabled == nil || r.enabled()
 	start := time.Now()
 	session := transcript.SessionIDFrom(ctx)
@@ -130,16 +134,16 @@ func (r *Recorder) Stream(ctx context.Context, req llm.CompletionRequest) iter.S
 	expID := db.ParseExpID(parsedID)
 	taskID := TaskIDFrom(ctx)
 	if taskID == "" {
-		// Backward compatibility for non-task callers. For task calls, the task
-		// runtime always supplies the registry id explicitly.
+		// Compatibilidad hacia atrás para quienes llaman sin tarea. En las llamadas de tareas, el
+		// runtime de tareas siempre aporta el id de registro de forma explícita.
 		taskID = parsedID
 	}
 
-	// Serialize the request only when storing bodies (this is the expensive part).
-	// Alongside it, attach a Capture so the HTTP transport can hand back the
-	// untouched wire bodies — the normalized view below cannot reconstruct them
-	// (tool schemas are dropped, tool_use blocks never reach this layer, and the
-	// SSE framing is already decoded). See capture.go.
+	// Serializar la petición solo cuando se guardan los cuerpos (es la parte costosa).
+	// Junto con eso, se asocia un Capture para que el transporte HTTP pueda devolver los cuerpos
+	// intactos de la red: la vista normalizada de abajo no puede reconstruirlos (se descartan los
+	// esquemas de herramientas, los bloques tool_use nunca llegan a esta capa y el encuadre SSE
+	// ya está decodificado). Ver capture.go.
 	reqBody := ""
 	var capt *Capture
 	if recordBodies {
@@ -166,9 +170,9 @@ func (r *Recorder) Stream(ctx context.Context, req llm.CompletionRequest) iter.S
 			if err != nil {
 				status = "error"
 			}
-			// Lightweight metering row — always written.
+			// Fila de medición ligera: se escribe siempre.
 			r.recordUsage(taskID, expID, worker, usage, int(time.Since(start).Milliseconds()), status)
-			// Heavy trace row — only when body recording is on.
+			// Fila de traza pesada: solo cuando está activada la grabación de cuerpos.
 			if recordBodies {
 				r.record(req, session, taskID, worker, reqBody, capt, start, textBuf.String(), thinkingBuf.String(), usage, stopReason, err)
 			}
@@ -184,12 +188,12 @@ func (r *Recorder) Stream(ctx context.Context, req llm.CompletionRequest) iter.S
 				}
 				return
 			}
-			// Always track usage (cheap); accumulate text/thinking only for bodies.
-			// Anthropic (and the other providers) split token usage across events:
-			// message_start carries ONLY the input side (input + cache), message_delta
-			// ONLY the output. They must be FOLDED with Add — overwriting on delta
-			// would zero out the input already counted at start (mirrors the SDK's own
-			// llm.Accumulator; see norma/llm/accumulate.go).
+			// Registrar siempre el uso (es barato); acumular text/thinking solo para los cuerpos.
+			// Anthropic (y los demás proveedores) reparten el uso de tokens entre eventos:
+			// message_start lleva SOLO el lado de entrada (entrada + caché) y message_delta SOLO la
+			// salida. Se deben COMBINAR con Add: sobrescribir en delta pondría en cero la entrada que ya
+			// se contó en start (replica el llm.Accumulator del propio SDK; ver
+			// norma/llm/accumulate.go).
 			switch ev.Type {
 			case llm.SETextDelta:
 				if recordBodies {
@@ -212,13 +216,13 @@ func (r *Recorder) Stream(ctx context.Context, req llm.CompletionRequest) iter.S
 			}
 		}
 
-		// Stream completed normally.
+		// El stream terminó con normalidad.
 		finish(streamErr)
 	}
 }
 
-// Complete implements the atomic completion path while preserving the same
-// usage metering, normalized body recording and raw wire capture as Stream.
+// Complete implementa la vía de completion atómica y conserva la misma medición de uso,
+// grabación de cuerpos normalizados y captura en crudo de la red que Stream.
 func (r *Recorder) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
 	recordBodies := r.enabled == nil || r.enabled()
 	start := time.Now()
@@ -262,8 +266,8 @@ func thinkingText(msg llm.Message) string {
 	return b.String()
 }
 
-// recordUsage appends one lightweight metering row to llm_usage (no bodies). Skips
-// zero-token calls with no model, which carry nothing worth metering.
+// recordUsage agrega una fila de medición ligera a llm_usage (sin cuerpos). Omite las
+// llamadas con cero tokens y sin modelo, que no aportan nada que valga la pena medir.
 func (r *Recorder) recordUsage(taskID string, expID int64, worker string, usage llm.Usage, latencyMs int, status string) {
 	if r.pg == nil {
 		return
@@ -290,9 +294,10 @@ func (r *Recorder) recordUsage(taskID string, expID int64, worker string, usage 
 	}
 }
 
-// record persists one LLM call to PostgreSQL before the provider stream returns.
-// Keeping the write inside the owning task operation means task deletion can
-// drain calls and then remove records without a late async insert recreating one.
+// record persiste una llamada al LLM en PostgreSQL antes de que retorne el stream del
+// proveedor. Mantener la escritura dentro de la operación de la tarea dueña permite que el
+// borrado de la tarea espere a que terminen las llamadas y luego elimine los registros, sin
+// que una inserción asíncrona tardía vuelva a crear uno.
 func (r *Recorder) record(req llm.CompletionRequest, session, taskID, worker, reqBody string, capt *Capture, start time.Time, text, thinking string, usage llm.Usage, stopReason string, streamErr error) {
 	latency := int(time.Since(start).Milliseconds())
 	status := "ok"
@@ -302,7 +307,7 @@ func (r *Recorder) record(req llm.CompletionRequest, session, taskID, worker, re
 		errMsg = streamErr.Error()
 	}
 
-	// Build response body JSON.
+	// Construir el JSON del cuerpo de la respuesta.
 	resp := map[string]any{
 		"text":        text,
 		"stop_reason": stopReason,
@@ -320,7 +325,7 @@ func (r *Recorder) record(req llm.CompletionRequest, session, taskID, worker, re
 
 	model := ""
 	if len(req.System) > 0 {
-		// model is not in CompletionRequest; use the configured model name
+		// model no está en CompletionRequest; usar el nombre de modelo configurado
 	}
 	model = r.model
 
@@ -339,9 +344,9 @@ func (r *Recorder) record(req llm.CompletionRequest, session, taskID, worker, re
 		Error:        errMsg,
 		RequestBody:  reqBody,
 		ResponseBody: string(respBody),
-		// Raw wire bodies; empty when the transport did not fill the Capture
-		// (e.g. a provider dialing through a client without the capture hook, or
-		// a call that failed before any HTTP request went out).
+		// Cuerpos en crudo de la red; vacíos cuando el transporte no llenó el Capture (p. ej. un
+		// proveedor que se conecta con un cliente sin el hook de captura, o una llamada que falló
+		// antes de que saliera alguna petición HTTP).
 		RawRequest:  capt.RawRequest(),
 		RawResponse: capt.RawResponse(),
 	}
@@ -351,16 +356,18 @@ func (r *Recorder) record(req llm.CompletionRequest, session, taskID, worker, re
 	}
 }
 
-// serializeRequest builds a JSON representation of the completion request.
+// serializeRequest construye una representación JSON de la petición de completion.
 func (r *Recorder) serializeRequest(req llm.CompletionRequest) string {
 	m := map[string]any{
 		"system":     req.System,
 		"messages":   req.Messages,
 		"max_tokens": req.MaxTokens,
 	}
-	// 记录本次调用实际发出的思考参数。type 采用「有效值」：每请求覆盖 req.Thinking
-	// 优先于配置级 thinkingType(与 norma buildBody 的判定一致，如 compaction 摘要会
-	// 强制 disabled)；effort 无每请求覆盖，直接取配置值。两者皆空则不写 thinking 字段。
+	// Registrar los parámetros de pensamiento que esta llamada envió realmente. type usa el
+	// «valor efectivo»: el reemplazo por petición req.Thinking tiene prioridad sobre el
+	// thinkingType de la configuración (igual que el criterio de buildBody de norma; p. ej., el
+	// resumen de compaction fuerza disabled). effort no tiene reemplazo por petición y se toma
+	// directamente de la configuración. Si ambos están vacíos, no se escribe el campo thinking.
 	effType := r.thinkingType
 	if req.Thinking != "" {
 		effType = req.Thinking
@@ -369,7 +376,7 @@ func (r *Recorder) serializeRequest(req llm.CompletionRequest) string {
 		m["thinking"] = map[string]string{"type": effType, "effort": r.reasoningEffort}
 	}
 	if len(req.Tools) > 0 {
-		// Store tool names only (full schemas are huge).
+		// Guardar solo los nombres de las herramientas (los esquemas completos son enormes).
 		names := make([]string, len(req.Tools))
 		for i, t := range req.Tools {
 			names[i] = t.Name

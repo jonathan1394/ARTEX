@@ -8,14 +8,50 @@ import { MOCK } from "@/lib/mock/enabled";
 import type { LogLine } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-// Mock demo：无后端 SSE，塞几行示例日志。
+// Demo Mock: sin SSE del backend, se insertan unas líneas de log de ejemplo.
 const MOCK_LOGS: LogLine[] = [
-  { seq: 1, ts: "2026-07-26T03:55:00Z", level: "info", tag: "engine", text: "ARTEX v0.1.0 backend listening on :8787 (workers=3)" },
-  { seq: 2, ts: "2026-07-26T03:55:01Z", level: "info", tag: "config", text: "LLM configured from DB: anthropic / claude-opus-4-8" },
-  { seq: 3, ts: "2026-07-26T03:56:10Z", level: "info", tag: "planner", text: "task t-acme-web: Round 3 planning, generate intent i-4" },
-  { seq: 4, ts: "2026-07-26T03:57:00Z", level: "warn", tag: "guard", text: "block bash: Target out of scope: out.evil.example not within scope" },
-  { seq: 5, ts: "2026-07-26T03:57:30Z", level: "info", tag: "work#1", text: "report_finding: Default Credentials (high) Stored in database" },
-  { seq: 6, ts: "2026-07-26T03:58:20Z", level: "error", tag: "work#3", text: "intercept: mysqldump Matched destructive rule, awaiting manual approval" },
+  {
+    seq: 1,
+    ts: "2026-07-26T03:55:00Z",
+    level: "info",
+    tag: "engine",
+    text: "ARTEX v0.1.0 backend listening on :8787 (workers=3)",
+  },
+  {
+    seq: 2,
+    ts: "2026-07-26T03:55:01Z",
+    level: "info",
+    tag: "config",
+    text: "LLM configured from DB: anthropic / claude-opus-4-8",
+  },
+  {
+    seq: 3,
+    ts: "2026-07-26T03:56:10Z",
+    level: "info",
+    tag: "planner",
+    text: "task t-acme-web: Round 3 planning, generate intent i-4",
+  },
+  {
+    seq: 4,
+    ts: "2026-07-26T03:57:00Z",
+    level: "warn",
+    tag: "guard",
+    text: "block bash: Target out of scope: out.evil.example not within scope",
+  },
+  {
+    seq: 5,
+    ts: "2026-07-26T03:57:30Z",
+    level: "info",
+    tag: "work#1",
+    text: "report_finding: Default Credentials (high) Stored in database",
+  },
+  {
+    seq: 6,
+    ts: "2026-07-26T03:58:20Z",
+    level: "error",
+    tag: "work#3",
+    text: "intercept: mysqldump Matched destructive rule, awaiting manual approval",
+  },
 ];
 
 const levelTone: Record<LogLine["level"], string> = {
@@ -48,7 +84,7 @@ export default function LogsPage() {
   const pausedRef = React.useRef(false);
   pausedRef.current = paused;
 
-  // Minimum db_id seen — used as the cursor for loading older history.
+  // db_id mínimo visto: se usa como cursor para cargar historial más antiguo.
   const minDbId = React.useMemo(() => {
     let min = 0;
     for (const l of lines) {
@@ -57,8 +93,8 @@ export default function LogsPage() {
     return min;
   }, [lines]);
 
-  // Live tail via SSE. on connect, replays whatever is in the ring (includes
-  // DB-restored history from the last 100 rows written before restart).
+  // Seguimiento en vivo por SSE. Al conectar, reproduce lo que haya en el ring (incluido el
+  // historial restaurado de la base de datos: las últimas 100 filas escritas antes del reinicio).
   React.useEffect(() => {
     if (MOCK) {
       setLines(MOCK_LOGS);
@@ -71,13 +107,13 @@ export default function LogsPage() {
         const l = JSON.parse(e.data) as LogLine;
         setLines((prev) => (prev.some((x) => x.seq === l.seq) ? prev : [...prev, l].slice(-3000)));
       } catch {
-        /* ignore malformed frame */
+        /* ignora la trama mal formada */
       }
     };
     return () => es.close();
   }, []);
 
-  // Mark "has more" once we have any db_id in view.
+  // Marca «hay más» en cuanto haya algún db_id a la vista.
   React.useEffect(() => {
     if (minDbId > 1) setHasMore(true);
   }, [minDbId]);
@@ -89,16 +125,16 @@ export default function LogsPage() {
       const params = minDbId > 0 ? `?before=${minDbId}&limit=200` : `?limit=200`;
       const res = await fetch(`/api/logs/history${params}`);
       if (!res.ok) return;
-      const data = await res.json() as { items: LogLine[]; has_more: boolean };
+      const data = (await res.json()) as { items: LogLine[]; has_more: boolean };
       if (data.items?.length) {
-        // Assign synthetic seq numbers below current minimum to keep dedup working.
+        // Asigna números seq sintéticos por debajo del mínimo actual para que la eliminación de duplicados siga funcionando.
         setLines((prev) => {
           const minSeq = prev.reduce((m, l) => Math.min(m, l.seq ?? 0), 0);
           const older = data.items.map((l, i) => ({
             ...l,
             seq: minSeq - data.items.length + i,
           }));
-          // Prepend, dedup by db_id, cap at 5000.
+          // Agrega al inicio, elimina duplicados por db_id y limita a 5000.
           const merged = [...older, ...prev];
           const seen = new Set<number>();
           const deduped = merged.filter((l) => {
@@ -142,13 +178,15 @@ export default function LogsPage() {
   return (
     <div className="flex flex-1 flex-col gap-3">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">System Log</h1>
-        <p className="text-muted-foreground text-sm">Backend live log stream (planner / worker / database / traffic …)</p>
+        <h1 className="text-xl font-semibold tracking-tight">Registro del sistema</h1>
+        <p className="text-muted-foreground text-sm">
+          Registros del servidor en vivo (planner / worker / base de datos / tráfico …)
+        </p>
       </div>
       <div className="flex flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <Input
-            placeholder="Filter (text / tag)…"
+            placeholder="Filtrar (texto / etiqueta)…"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             className="h-8 max-w-xs"
@@ -162,7 +200,7 @@ export default function LogsPage() {
                 className="h-8"
                 onClick={() => setLevel(lv)}
               >
-                {lv === "all" ? "All" : lv}
+                {lv === "all" ? "Todo" : lv}
               </Button>
             ))}
           </div>
@@ -172,15 +210,15 @@ export default function LogsPage() {
             className="h-8"
             onClick={() => setPaused((p) => !p)}
           >
-            {paused ? "Paused" : "Pause"}
+            {paused ? "En pausa" : "Pausar"}
           </Button>
           <Button size="sm" variant="outline" className="h-8" onClick={() => setLines([])}>
-            Clear
+            Limpiar
           </Button>
           <span className="ml-auto text-xs text-muted-foreground">
-            {counts.total} Line ·{" "}
-            <span className="text-amber-600 dark:text-amber-400">{counts.warn} Warning</span> ·{" "}
-            <span className="text-red-600 dark:text-red-400">{counts.error} Error</span>
+            {counts.total} líneas ·{" "}
+            <span className="text-amber-600 dark:text-amber-400">{counts.warn} Advertencias</span> ·{" "}
+            <span className="text-red-600 dark:text-red-400">{counts.error} Errores</span>
           </span>
         </div>
 
@@ -200,18 +238,16 @@ export default function LogsPage() {
                 disabled={loadingHistory}
                 onClick={loadOlderHistory}
               >
-                {loadingHistory ? "Loading...…" : "Load earlier logs"}
+                {loadingHistory ? "Cargando…" : "Cargar registros anteriores"}
               </Button>
             </div>
           )}
           {filtered.length === 0 ? (
-            <p className="py-10 text-center text-muted-foreground">No logs.</p>
+            <p className="py-10 text-center text-muted-foreground">Sin registros.</p>
           ) : (
             filtered.map((l) => {
               const body =
-                l.tag && l.text.startsWith("[" + l.tag + "]")
-                  ? l.text.slice(l.tag.length + 2).trimStart()
-                  : l.text;
+                l.tag && l.text.startsWith("[" + l.tag + "]") ? l.text.slice(l.tag.length + 2).trimStart() : l.text;
               return (
                 <div key={l.seq} className="flex items-start gap-2 px-1 py-0.5 hover:bg-muted/40">
                   <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", levelDot[l.level])} />

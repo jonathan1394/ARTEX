@@ -27,16 +27,16 @@ type intentControlResult struct {
 	Deleted *db.IntentCleanup `json:"deleted,omitempty"`
 }
 
-// parsedTaskID carries one requested batch id together with whether it parsed.
-// Invalid ids are kept rather than dropped so the response can name them.
+// parsedTaskID lleva un id solicitado del lote junto con la indicación de si se pudo interpretar.
+// Los id no válidos se conservan en vez de descartarse, para que la respuesta pueda nombrarlos.
 type parsedTaskID struct {
 	id    string
 	valid bool
 }
 
-// normalizeBatchTaskIDs trims, canonicalizes and de-duplicates the ids of one
-// batch request while preserving the caller's order. Shared by every batch
-// endpoint so they agree on what counts as a duplicate.
+// normalizeBatchTaskIDs recorta, normaliza y elimina duplicados de los id de una
+// solicitud por lotes, conservando el orden de quien llama. Lo comparten todos los endpoints
+// por lotes para que coincidan en qué cuenta como duplicado.
 func normalizeBatchTaskIDs(raw []string) []parsedTaskID {
 	seen := map[string]bool{}
 	seenInvalid := map[string]bool{}
@@ -86,16 +86,16 @@ func (s *Server) resumeAdmissionMode(t *Task) string {
 	return "resume"
 }
 
-// applyTaskControl is shared by the single and batch endpoints. Task resume is
-// deliberately limited to paused tasks; reruns and finding follow-ups use
-// admitTask directly when they need to revive a terminal task.
+// applyTaskControl lo comparten los endpoints individual y por lotes. Reanudar una tarea se
+// limita a propósito a las tareas pausadas; las repeticiones y el seguimiento de hallazgos usan
+// admitTask directamente cuando necesitan revivir una tarea terminada.
 func (s *Server) applyTaskControl(t *Task, action string) (taskControlResult, error) {
 	return s.applyTaskControlWithCause(t, action, agent.AbortPausedByUser)
 }
 
 func (s *Server) applyTaskControlWithCause(t *Task, action string, pauseCause error) (taskControlResult, error) {
 	if t == nil {
-		return taskControlResult{}, fmt.Errorf("task not found")
+		return taskControlResult{}, fmt.Errorf("La tarea no existe")
 	}
 	out := taskControlResult{ID: t.ID}
 	switch action {
@@ -104,18 +104,18 @@ func (s *Server) applyTaskControlWithCause(t *Task, action string, pauseCause er
 		defer s.concMu.Unlock()
 		current, exists := s.m.Task(t.ID)
 		if !exists || current != t || s.engine.IsDeleting(t.ID) {
-			return out, fmt.Errorf("任务正在删除，无法控制")
+			return out, fmt.Errorf("La tarea se está eliminando; no se puede controlar")
 		}
 		if !s.engine.beginTaskOperation(t.ID) {
-			return out, fmt.Errorf("任务正在删除，无法控制")
+			return out, fmt.Errorf("La tarea se está eliminando; no se puede controlar")
 		}
 		defer s.engine.decInflight(t.ID)
 		lifecycle := t.lifecycleSnapshot()
 		if isTerminalStatus(lifecycle.Status) {
-			return out, fmt.Errorf("终态任务不能执行暂停")
+			return out, fmt.Errorf("Una tarea en estado final no se puede pausar")
 		}
 		if lifecycle.Paused {
-			return out, fmt.Errorf("任务已经暂停")
+			return out, fmt.Errorf("La tarea ya está en pausa")
 		}
 		wasQueued := lifecycle.Queued
 		wasEnginePaused := s.engine.IsPaused(t.ID)
@@ -129,9 +129,9 @@ func (s *Server) applyTaskControlWithCause(t *Task, action string, pauseCause er
 			}
 			return out, err
 		}
-		// Main Agent is independently cancellable. Only cancel its current turn
-		// after the persistent pause commits, so a failed control request is fully
-		// compensated and does not lose an otherwise valid conversation turn.
+		// El agente principal se puede cancelar de forma independiente. Su turno actual se cancela solo
+		// después de confirmar la pausa persistente, para que una solicitud de control fallida quede
+		// totalmente compensada y no pierda un turno de conversación que era válido.
 		s.cancelTaskChat(t.ID, agent.AbortChatPausedWithTask)
 		out.Paused, out.Status = true, "paused"
 		go s.reconcileConcurrency()
@@ -145,11 +145,11 @@ func (s *Server) applyTaskControlWithCause(t *Task, action string, pauseCause er
 	default:
 		return out, fmt.Errorf("action must be pause|resume")
 	}
-	log.Printf("[task] #%s %s", t.ID, map[string]string{"pause": "已暂停", "resume": "已继续"}[action])
+	log.Printf("[task] #%s %s", t.ID, map[string]string{"pause": "en pausa", "resume": "reanudada"}[action])
 	return out, nil
 }
 
-// intentSummaryOf 取意图 payload 里的 summary,供删除通知在意图节点消失(真删除)前留档。
+// intentSummaryOf obtiene el summary del payload de la intención, para que la notificación de borrado lo conserve antes de que el nodo desaparezca (borrado físico).
 func intentSummaryOf(n *db.Node) string {
 	if n == nil {
 		return ""
@@ -171,7 +171,7 @@ func (s *Server) applyIntentControl(ctx context.Context, t *Task, iid int64, act
 	}
 	if node == nil {
 		if inherited, sourceErr := t.Store.GetNodeWithSources(iid); sourceErr == nil && inherited != nil && inherited.Inherited {
-			return out, fmt.Errorf("继承意图为只读，不能控制")
+			return out, fmt.Errorf("La intención heredada es de solo lectura; no se puede controlar")
 		}
 		return out, fmt.Errorf("intent not found")
 	}
@@ -181,7 +181,7 @@ func (s *Server) applyIntentControl(ctx context.Context, t *Task, iid int64, act
 	switch action {
 	case "pause":
 		if node.State != "running" {
-			return out, fmt.Errorf("仅运行中的意图可以暂停")
+			return out, fmt.Errorf("Solo se pueden pausar las intenciones en ejecución")
 		}
 		if err := s.engine.ControlWork(ctx, iid, "pause"); err != nil {
 			return out, err
@@ -189,30 +189,32 @@ func (s *Server) applyIntentControl(ctx context.Context, t *Task, iid int64, act
 		out.State = "paused"
 	case "resume":
 		if node.State != "paused" {
-			return out, fmt.Errorf("仅已暂停的意图可以恢复")
+			return out, fmt.Errorf("Solo se pueden reanudar las intenciones en pausa")
 		}
 		changed, err := t.Store.CompareAndSetIntentState(iid, "paused", "open")
 		if err != nil {
 			return out, err
 		}
 		if !changed {
-			return out, fmt.Errorf("%w: 意图不再是 paused 状态", db.ErrIntentStateConflict)
+			return out, fmt.Errorf("%w: la intención ya no está en estado paused", db.ErrIntentStateConflict)
 		}
 		t.Notify()
 		out.State = "open"
 	case "cancel":
-		// 删除支持两种模式:
-		//   soft(默认,假删除):意图停到 state='deleted'、删除原因记入 delete_reason 字段,
-		//     保留意图节点与全部产出/血缘,不再在图上另挂 fact。
-		//   hard(真删除):物理删除该意图及"仅由它支撑"的独占子孙节点(级联到叶子),避免留下
-		//     孤立数据;共享节点、goal、任务根事实保留。
-		// 两种模式都用 cancelled 触发告知 planner(意图内容 + 删除原因),让它据此重规划。
+		// El borrado admite dos modos:
+		//   soft (predeterminado, borrado lógico): la intención queda en state='deleted' y el motivo del borrado se
+		//     guarda en el campo delete_reason; se conservan el nodo de la intención y todos sus resultados/linaje,
+		//     y ya no se cuelga un fact aparte en el grafo.
+		//   hard (borrado físico): elimina físicamente la intención y los nodos descendientes exclusivos «sostenidos
+		//     solo por ella» (en cascada hasta las hojas), para no dejar datos huérfanos; se conservan los nodos
+		//     compartidos, los goal y los hechos raíz de la tarea.
+		// En ambos modos se avisa al planner con el disparador cancelled (contenido de la intención + motivo del borrado) para que replanifique con esa información.
 		if node.State != "running" && node.State != "paused" && node.State != "open" {
-			return out, fmt.Errorf("仅待领/运行中/已暂停的意图可以删除")
+			return out, fmt.Errorf("Solo se pueden eliminar las intenciones por tomar, en ejecución o en pausa")
 		}
 		reason = strings.TrimSpace(reason)
 		if reason == "" {
-			return out, fmt.Errorf("请填写删除原因")
+			return out, fmt.Errorf("Indica el motivo de la eliminación")
 		}
 		if node.State == "running" {
 			if err := s.engine.ControlWork(ctx, iid, "cancel"); err != nil {
@@ -228,7 +230,7 @@ func (s *Server) applyIntentControl(ctx context.Context, t *Task, iid int64, act
 			s.cancelWorkerSide(t.ID, t.ExpID, iid)
 			t.NotifyCancelled(iid, summary, reason)
 			out.Deleted = &cleanup
-			out.State = "" // 节点已删除,前端据 Deleted 从列表移除
+			out.State = "" // el nodo ya se eliminó; la interfaz lo quita de la lista según Deleted
 		} else {
 			if _, err := t.Store.SoftDeleteIntent(iid, reason); err != nil {
 				return out, err
@@ -250,29 +252,29 @@ func (s *Server) controlTasksBatch(w http.ResponseWriter, r *http.Request) {
 		Action  string   `json:"action"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, 400, "bad json: "+err.Error())
+		writeErr(w, 400, "JSON no válido: "+err.Error())
 		return
 	}
 	if req.Action != "pause" && req.Action != "resume" {
-		writeErr(w, 400, "action must be pause|resume")
+		writeErr(w, 400, "action debe ser pause o resume")
 		return
 	}
 	taskIDs := normalizeBatchTaskIDs(req.TaskIDs)
 	if len(taskIDs) == 0 || len(taskIDs) > maxBatchControlIDs {
-		writeErr(w, 400, fmt.Sprintf("task_ids 数量必须为 1-%d", maxBatchControlIDs))
+		writeErr(w, 400, fmt.Sprintf("task_ids debe tener entre 1 y %d elementos", maxBatchControlIDs))
 		return
 	}
 	items := make([]batchControlItem, 0, len(taskIDs))
 	for _, parsed := range taskIDs {
 		item := batchControlItem{ID: parsed.id}
 		if !parsed.valid {
-			item.Error = "bad task id"
+			item.Error = "El id de la tarea no es válido"
 			items = append(items, item)
 			continue
 		}
 		t, ok := s.m.Task(parsed.id)
 		if !ok {
-			item.Error = "task not found"
+			item.Error = "La tarea no existe"
 			items = append(items, item)
 			continue
 		}

@@ -33,9 +33,10 @@ type tracedCall struct {
 	complete  completion
 }
 
-// Trace belongs to ONE Prompt invocation. SDK v0.3.6 hooks omit the tool ID;
-// correlate only when exactly one outstanding event has matching input. Never
-// guess between simultaneous identical requests, even when results arrive FIFO.
+// Trace pertenece a UNA sola invocación de Prompt. Los hooks del SDK v0.3.6 omiten el ID de la
+// herramienta; correlacionar solo cuando exactamente un evento pendiente tiene una entrada que
+// coincide. Nunca adivinar entre solicitudes idénticas simultáneas, aunque los resultados
+// lleguen en orden FIFO.
 type Trace struct {
 	mu      sync.Mutex
 	runID   string
@@ -84,8 +85,9 @@ func (t *Trace) Start(id, tool string, input []byte) {
 	t.append(db.InterceptContextEntry{Kind: "tool_use", Tool: tool, ToolUseID: id, Text: string(input)})
 }
 
-// WithCall claims the event before model review starts, so subsequent tools
-// cannot change this approval's context while the judge is running.
+// WithCall reclama el evento antes de que empiece la revisión del modelo, para que las
+// herramientas posteriores no puedan cambiar el contexto de esta aprobación mientras el juez
+// se ejecuta.
 func WithCall(ctx context.Context, tool string, input []byte) context.Context {
 	t, _ := ctx.Value(traceKey{}).(*Trace)
 	a := db.InterceptAudit{Correlation: "unavailable", InputDigest: digestInput(input), CapturedAt: time.Now().UTC()}
@@ -138,8 +140,9 @@ func (t *Trace) Complete(id, output string, isError bool) {
 	c.complete(status, out, cut)
 }
 
-// Finish marks missing results unknown, never successful. The tool may have
-// been interrupted or its final event lost; this is distinct from a tool error.
+// Finish marca los resultados faltantes como unknown, nunca como exitosos. La herramienta pudo
+// haberse interrumpido o su evento final pudo perderse; esto es distinto de un error de la
+// herramienta.
 func (t *Trace) Finish() {
 	t.mu.Lock()
 	calls := t.calls
@@ -147,7 +150,7 @@ func (t *Trace) Finish() {
 	t.mu.Unlock()
 	for _, c := range calls {
 		if c.complete != nil {
-			c.complete("unknown", "执行结束但未收到工具结果", false)
+			c.complete("unknown", "La ejecución terminó sin recibir el resultado de la herramienta", false)
 		}
 	}
 }
@@ -167,9 +170,9 @@ func auditFor(ctx context.Context, dec Decision, input []byte, status string) *d
 		if a.Correlation != "exact" {
 			a.ExecutionStatus = "unknown"
 		}
-		// Keep the exact model input for EVERY model verdict, including automatic
-		// allows. Raw audit history is not model input. Preserve the existing
-		// lightweight allow-retention policy; render the saved input directly.
+		// Conservar la entrada exacta del modelo para CADA veredicto del modelo, incluidos los allow
+		// automáticos. El historial de auditoría en crudo no es entrada del modelo. Mantener la
+		// política ligera existente de retención de allow; mostrar directamente la entrada guardada.
 		a.UserMessage, a.UserTruncated = "", false
 		a.Context, a.ContextTruncated = nil, false
 	}

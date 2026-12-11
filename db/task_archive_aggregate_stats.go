@@ -5,9 +5,9 @@ import (
 	"sort"
 )
 
-// taskArchiveAggregate is the compact, non-sensitive statistics section of a
-// cold archive manifest. Fields are additive so older archive formats remain
-// readable when new dashboard dimensions are introduced.
+// taskArchiveAggregate es la sección compacta de estadísticas no sensibles del manifiesto de un
+// archivo frío. Los campos son aditivos para que los formatos de archivo anteriores sigan siendo
+// legibles cuando se incorporen nuevas dimensiones al panel.
 type taskArchiveAggregate struct {
 	TokenProfiles     []ProfileUsage    `json:"token_profiles"`
 	TokenDaily        []ProfileDayUsage `json:"token_daily"`
@@ -59,8 +59,8 @@ func mergeArchivedSkillStats(live []SkillStat, archived []taskArchiveAggregate, 
 		if missing {
 			coldStats = aggregate.MissingSkillStats
 		} else if len(coldStats) == 0 {
-			// Format v1 initially retained only the call-count map. Preserve those
-			// summaries even though agent and timestamp dimensions are unavailable.
+			// El formato v1 conservaba al principio solo el mapa de conteo de llamadas. Mantén esos resúmenes
+			// aunque no estén disponibles las dimensiones de agente y marca de tiempo.
 			for skill, calls := range aggregate.Skills {
 				coldStats = append(coldStats, SkillStat{Skill: skill, Calls: calls, Tasks: 1})
 			}

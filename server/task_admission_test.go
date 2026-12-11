@@ -72,8 +72,8 @@ func TestAdmitAlreadyRunningTaskDoesNotQueueAfterLimitDecrease(t *testing.T) {
 	}()
 
 	s := newAdmissionTestServer(m, nil)
-	// Simulate a task whose long-lived loops were admitted before the limit was
-	// lowered. The other live task makes the current count exceed the new limit.
+	// Simula una tarea cuyos bucles de larga duración se admitieron antes de reducir el
+	// límite. La otra tarea activa hace que el conteo actual supere el nuevo límite.
 	s.engine.started.Store(running.ID, true)
 	queued, err := s.admitTask(running, "resume")
 	if err != nil {
@@ -101,9 +101,9 @@ func TestAdmissionDoesNotOverwriteConcurrentTerminalStatus(t *testing.T) {
 	}
 	defer func() { _, _ = m.DeleteTask(task.ID, DeleteTaskOptions{}) }()
 
-	// Model an Engine terminal commit after admission captured its in-memory
-	// snapshot but before the scheduler UPDATE. Direct DB use intentionally leaves
-	// the live handle stale at its old status for this deterministic interleaving.
+	// Modela una confirmación final de Engine posterior a que la admisión tomara su copia en
+	// memoria, pero anterior al UPDATE del planificador. El uso directo de la base de datos deja a propósito
+	// el manejador activo con su estado antiguo para esta intercalación determinista.
 	taskID, _ := strconv.ParseInt(task.ID, 10, 64)
 	if err := m.pg.SetStatus(taskID, "done"); err != nil {
 		t.Fatal(err)
@@ -278,8 +278,8 @@ func TestTimedOutTaskRevivalResetsClockAndSettlingAcrossFIFO(t *testing.T) {
 		t.Fatalf("persisted timeout revival clock/config mismatch: %+v", stored)
 	}
 
-	// Release the only slot and promote the revived task. The test server uses a
-	// cancelled root context so no real Agent call races these state assertions.
+	// Libera el único lugar y promueve la tarea revivida. El servidor de prueba usa un
+	// contexto raíz cancelado para que ninguna llamada real de un agente compita con estas aserciones de estado.
 	s.engine.Pause(holder.ID, agent.AbortPausedByUser)
 	if err := m.ApplyTaskPause(holder.ID); err != nil {
 		t.Fatal(err)
@@ -466,8 +466,8 @@ func TestUnavailableTaskWaitsForActiveLLMCallBeforeParking(t *testing.T) {
 	}
 	s.engine.Pause(waiting.ID, agent.AbortPausedByOrchestrator)
 
-	// Model a manual chain edit that makes the task's next-call resolution
-	// unavailable while its old provider is still serving the current call.
+	// Modela una edición manual de la cadena que hace que la resolución de la siguiente llamada de la
+	// tarea no esté disponible mientras su proveedor anterior sigue atendiendo la llamada actual.
 	s.engine.BeginLLMCall(active.ID)
 	available[active.ID] = false
 	s.reconcileConcurrency()
@@ -571,8 +571,8 @@ func TestTaskLLMResolutionRejectsInvalidExplicitProfile(t *testing.T) {
 	}
 }
 
-// An Agent binding outranks the task's LLM chain; roles left unbound keep using
-// the chain, so binding one role does not move the others off it.
+// Un vínculo de agente tiene prioridad sobre la cadena de LLM de la tarea; los roles sin vínculo siguen
+// usando la cadena, así que vincular un rol no saca a los demás de ella.
 func TestTaskLLMResolutionPrefersAgentBindingOverTaskChain(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
@@ -720,7 +720,7 @@ func TestBatchControlLimitCountsDeduplicatedIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(normalizedPayload.Items) != 2 || normalizedPayload.Items[0].ID != "9223372036854775807" ||
-		normalizedPayload.Items[1].ID != "bad-id" || normalizedPayload.Items[1].Error != "bad task id" {
+		normalizedPayload.Items[1].ID != "bad-id" || normalizedPayload.Items[1].Error != "El id de la tarea no es válido" {
 		t.Fatalf("normalized task response=%+v", normalizedPayload.Items)
 	}
 

@@ -23,8 +23,8 @@ var (
 	ErrTaskTemplateNotFound     = errors.New("task template not found")
 )
 
-// TaskTemplate is a reusable task preset (description/goal + optional category
-// and task-level intercept/allow rules).
+// TaskTemplate es una configuración predefinida de tarea reutilizable (descripción/objetivo + categoría
+// y reglas de intercepción/permiso a nivel de tarea opcionales).
 type TaskTemplate struct {
 	ID             int64                    `json:"id"`
 	Name           string                   `json:"name"`
@@ -37,7 +37,7 @@ type TaskTemplate struct {
 	UpdatedAt      time.Time                `json:"updated_at"`
 }
 
-// TaskTemplateInput is the create/update payload after normalization.
+// TaskTemplateInput es el contenido de creación/actualización después de normalizarlo.
 type TaskTemplateInput struct {
 	Name           string
 	Description    string
@@ -46,9 +46,9 @@ type TaskTemplateInput struct {
 	InterceptRules []TaskInterceptRuleInput
 }
 
-// TaskTemplatePatch changes only fields flagged as set. Name/Description/Goal use
-// non-nil pointers; CategoryID/InterceptRules use explicit Set flags (so a nil
-// CategoryID can mean "clear" when SetCategoryID is true).
+// TaskTemplatePatch cambia solo los campos marcados como definidos. Name/Description/Goal usan
+// punteros no nil; CategoryID/InterceptRules usan indicadores Set explícitos (así un
+// CategoryID nil puede significar "borrar" cuando SetCategoryID es true).
 type TaskTemplatePatch struct {
 	Name              *string
 	Description       *string
@@ -79,8 +79,8 @@ func scanTaskTemplate(row interface{ Scan(...any) error }) (TaskTemplate, error)
 	return t, nil
 }
 
-// marshalTemplateRules serializes a template's rule snapshot to JSONB text,
-// always producing a JSON array (never null).
+// marshalTemplateRules serializa la instantánea de reglas de una plantilla a texto JSONB
+// y siempre produce un arreglo JSON (nunca null).
 func marshalTemplateRules(rules []TaskInterceptRuleInput) ([]byte, error) {
 	if rules == nil {
 		rules = []TaskInterceptRuleInput{}
@@ -88,10 +88,11 @@ func marshalTemplateRules(rules []TaskInterceptRuleInput) ([]byte, error) {
 	return json.Marshal(rules)
 }
 
-// taskTemplateName normalizes display whitespace while preserving the user's case.
+// taskTemplateName normaliza los espacios en blanco para mostrar y conserva las
+// mayúsculas/minúsculas del usuario.
 func taskTemplateName(name string) string { return strings.Join(strings.Fields(name), " ") }
 
-// taskTemplateNKey is the case-insensitive identity used by the unique index.
+// taskTemplateNKey es la identidad sin distinción de mayúsculas que usa el índice único.
 func taskTemplateNKey(name string) string { return strings.ToLower(taskTemplateName(name)) }
 
 func normalizeTaskTemplateInput(in TaskTemplateInput) (TaskTemplateInput, string, error) {
@@ -160,7 +161,7 @@ func taskTemplateUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// CreateTaskTemplate inserts one globally reusable preset.
+// CreateTaskTemplate inserta una plantilla reutilizable globalmente.
 func (d *DB) CreateTaskTemplate(in TaskTemplateInput) (*TaskTemplate, error) {
 	in, nkey, err := normalizeTaskTemplateInput(in)
 	if err != nil {
@@ -184,7 +185,7 @@ RETURNING `+taskTemplateCols, in.Name, nkey, in.Description, in.Goal, in.Categor
 	return &t, nil
 }
 
-// ListTaskTemplates returns the most recently maintained templates first.
+// ListTaskTemplates devuelve primero las plantillas modificadas más recientemente.
 func (d *DB) ListTaskTemplates() ([]*TaskTemplate, error) {
 	rows, err := d.Query(`SELECT ` + taskTemplateCols + ` FROM task_templates ORDER BY updated_at DESC, id DESC`)
 	if err != nil {
@@ -202,7 +203,7 @@ func (d *DB) ListTaskTemplates() ([]*TaskTemplate, error) {
 	return out, rows.Err()
 }
 
-// GetTaskTemplate returns nil when id does not exist.
+// GetTaskTemplate devuelve nil cuando el id no existe.
 func (d *DB) GetTaskTemplate(id int64) (*TaskTemplate, error) {
 	t, err := scanTaskTemplate(d.QueryRow(`SELECT `+taskTemplateCols+` FROM task_templates WHERE id=$1`, id))
 	if err == sql.ErrNoRows {
@@ -214,7 +215,7 @@ func (d *DB) GetTaskTemplate(id int64) (*TaskTemplate, error) {
 	return &t, nil
 }
 
-// UpdateTaskTemplate replaces the editable fields of one preset.
+// UpdateTaskTemplate reemplaza los campos editables de una plantilla.
 func (d *DB) UpdateTaskTemplate(id int64, in TaskTemplateInput) (*TaskTemplate, error) {
 	in, _, err := normalizeTaskTemplateInput(in)
 	if err != nil {
@@ -225,9 +226,9 @@ func (d *DB) UpdateTaskTemplate(id int64, in TaskTemplateInput) (*TaskTemplate, 
 	})
 }
 
-// PatchTaskTemplate atomically changes only the supplied fields. Keeping the
-// merge in one UPDATE prevents concurrent disjoint PATCH requests from losing
-// each other's changes.
+// PatchTaskTemplate cambia de forma atómica solo los campos suministrados. Mantener la
+// combinación en un único UPDATE evita que solicitudes PATCH concurrentes sobre campos distintos
+// pierdan los cambios unas de otras.
 func (d *DB) PatchTaskTemplate(id int64, patch TaskTemplatePatch) (*TaskTemplate, error) {
 	patch, nkey, err := normalizeTaskTemplatePatch(patch)
 	if err != nil {
@@ -265,7 +266,7 @@ RETURNING `+taskTemplateCols,
 	return &t, nil
 }
 
-// DeleteTaskTemplate deletes one preset and reports whether it existed.
+// DeleteTaskTemplate elimina una plantilla e indica si existía.
 func (d *DB) DeleteTaskTemplate(id int64) (bool, error) {
 	result, err := d.Exec(`DELETE FROM task_templates WHERE id=$1`, id)
 	if err != nil {

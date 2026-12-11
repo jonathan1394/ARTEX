@@ -29,7 +29,7 @@ export function ChangePasswordDialog({
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
-  // reset fields whenever the dialog closes
+  // reinicia los campos cada vez que se cierra el diálogo
   React.useEffect(() => {
     if (!open) {
       setOldPassword("");
@@ -41,21 +41,21 @@ export function ChangePasswordDialog({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!oldPassword || !newPassword) {
-      toast.error("Enter current password and new password");
+      toast.error("Ingresa la contraseña actual y la nueva");
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error("New passwords do not match");
+      toast.error("Las contraseñas nuevas no coinciden");
       return;
     }
     setSaving(true);
     api
       .changePassword(oldPassword, newPassword)
       .then(() => {
-        toast.success("Password has been changed");
+        toast.success("Contraseña actualizada");
         onOpenChange(false);
       })
-      .catch((err) => toast.error(`Change failed: ${(err as Error).message}`))
+      .catch((err) => toast.error(`No se pudo cambiar: ${(err as Error).message}`))
       .finally(() => setSaving(false));
   }
 
@@ -64,14 +64,15 @@ export function ChangePasswordDialog({
       <DialogContent className="sm:max-w-md">
         <form onSubmit={submit}>
           <DialogHeader>
-            <DialogTitle>Change Password</DialogTitle>
+            <DialogTitle>Cambiar contraseña</DialogTitle>
             <DialogDescription>
-              Username is fixed as <b>ARTEX</b>. Enter current password for verification first; after change, issued login tokens remain valid until they expire.
+              El usuario es siempre <b>ARTEX</b>. Primero ingresa la contraseña actual para verificarla; tras el cambio,
+              las sesiones ya iniciadas siguen siendo válidas hasta que expiren.
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3 py-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="cp-old">Current password</Label>
+              <Label htmlFor="cp-old">Contraseña actual</Label>
               <Input
                 id="cp-old"
                 type="password"
@@ -82,7 +83,7 @@ export function ChangePasswordDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="cp-new">New password</Label>
+              <Label htmlFor="cp-new">Nueva contraseña</Label>
               <Input
                 id="cp-new"
                 type="password"
@@ -93,7 +94,7 @@ export function ChangePasswordDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="cp-confirm">Confirm new password</Label>
+              <Label htmlFor="cp-confirm">Confirmar contraseña nueva</Label>
               <Input
                 id="cp-confirm"
                 type="password"
@@ -106,10 +107,10 @@ export function ChangePasswordDialog({
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-              Cancel
+              Cancelar
             </Button>
             <Button type="submit" disabled={saving}>
-              {saving ? "Updating...…" : "Confirm Change"}
+              {saving ? "Actualizando…" : "Confirmar cambio"}
             </Button>
           </DialogFooter>
         </form>

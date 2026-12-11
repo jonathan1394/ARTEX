@@ -13,7 +13,7 @@ const (
 	MaxTaskAssetMutationCount = 100
 	MaxTaskAssetSummaryRunes  = 500
 	defaultTaskAssetSource    = "system"
-	manualTaskScopeSummary    = "用户在测试资产页手工新增"
+	manualTaskScopeSummary    = "Agregado manualmente por el usuario en la página de activos de prueba"
 )
 
 var (
@@ -22,17 +22,17 @@ var (
 	ErrTaskAssetAssetNotFound = errors.New("asset not found")
 )
 
-// TaskAssetMutation summarizes one attach request. Attached counts newly added
-// associations; Existing counts requested assets that were already on the task.
+// TaskAssetMutation resume una solicitud de asociación. Attached cuenta las asociaciones recién
+// agregadas; Existing cuenta los activos solicitados que ya estaban en la tarea.
 type TaskAssetMutation struct {
 	Requested int `json:"requested"`
 	Attached  int `json:"attached"`
 	Existing  int `json:"existing"`
 }
 
-// TaskAssetScopeMutation summarizes one free-form scope registration. Domain
-// and IP entries create or reuse global assets; every entry also becomes an
-// idempotent task_scope row.
+// TaskAssetScopeMutation resume un registro de alcance de formato libre. Las entradas de dominio e
+// IP crean o reutilizan activos globales; además, cada entrada se convierte en una fila task_scope
+// idempotente.
 type TaskAssetScopeMutation struct {
 	Requested      int `json:"requested"`
 	AssetsLinked   int `json:"assets_linked"`
@@ -41,7 +41,7 @@ type TaskAssetScopeMutation struct {
 	ScopesExisting int `json:"scopes_existing"`
 }
 
-// IntentAsset describes an asset explicitly anchored to a worker intent.
+// IntentAsset describe un activo anclado explícitamente a una intención de worker.
 type IntentAsset struct {
 	IntentID      int64  `json:"intent_id"`
 	AssetID       int64  `json:"asset_id"`
@@ -88,8 +88,8 @@ func normalizeTaskAssetSource(source, summary string) (string, string, error) {
 	return source, summary, nil
 }
 
-// SetTaskAssetSource improves the generic trigger-created provenance for one
-// existing task association. It never creates or deletes an asset.
+// SetTaskAssetSource mejora la procedencia genérica creada por el disparador para una asociación de
+// tarea existente. Nunca crea ni elimina un activo.
 func (s *AssetStore) SetTaskAssetSource(taskID, assetID int64, source, summary string, sourceNodeID *int64) error {
 	if taskID <= 0 || assetID <= 0 {
 		return fmt.Errorf("%w: task and asset ids must be positive", ErrTaskAssetInvalid)
@@ -127,9 +127,9 @@ SET source=EXCLUDED.source,
 	return nil
 }
 
-// RegisterTaskAssetScopes accepts the same structured scope rules as enterprise
-// assets. The entire request is atomic: invalid input or any storage failure
-// leaves both global assets and task scope unchanged.
+// RegisterTaskAssetScopes acepta las mismas reglas de alcance estructuradas que los activos de
+// empresa. La solicitud completa es atómica: una entrada inválida o cualquier fallo de
+// almacenamiento deja sin cambios tanto los activos globales como el alcance de la tarea.
 func (s *AssetStore) RegisterTaskAssetScopes(taskID int64, inputs []ScopeInput) (TaskAssetScopeMutation, error) {
 	mutation := TaskAssetScopeMutation{Requested: len(inputs)}
 	if taskID <= 0 {
@@ -145,7 +145,7 @@ func (s *AssetStore) RegisterTaskAssetScopes(taskID int64, inputs []ScopeInput) 
 	for index, input := range inputs {
 		rule, err := ParseScopeInput(input)
 		if err != nil {
-			return mutation, fmt.Errorf("%w: 第 %d 条范围无效: %v", ErrTaskAssetInvalid, index+1, err)
+			return mutation, fmt.Errorf("%w: el elemento %d del alcance no es válido: %v", ErrTaskAssetInvalid, index+1, err)
 		}
 		parsed = append(parsed, rule)
 	}
@@ -201,7 +201,7 @@ func (s *AssetStore) RegisterTaskAssetScopes(taskID int64, inputs []ScopeInput) 
 			taskScope.Net = rule.Net
 			ip, _, parseErr := net.ParseCIDR(rule.Net)
 			if parseErr != nil {
-				return mutation, fmt.Errorf("%w: 无效 IP: %s", ErrTaskAssetInvalid, rule.Raw)
+				return mutation, fmt.Errorf("%w: IP no válida: %s", ErrTaskAssetInvalid, rule.Raw)
 			}
 			ipValue := ip.String()
 			var alreadyLinked bool
@@ -250,8 +250,8 @@ func (s *AssetStore) RegisterTaskAssetScopes(taskID int64, inputs []ScopeInput) 
 	return mutation, nil
 }
 
-// AttachAssetsToTask associates existing global assets with one live task and
-// records an operator-authored source summary. Global asset rows are retained.
+// AttachAssetsToTask asocia activos globales existentes con una tarea viva y registra un resumen de
+// origen redactado por el operador. Las filas de activos globales se conservan.
 func (s *AssetStore) AttachAssetsToTask(taskID int64, assetIDs []int64, sourceSummary string) (TaskAssetMutation, error) {
 	var mutation TaskAssetMutation
 	assetIDs, err := normalizeTaskAssetIDs(assetIDs)
@@ -288,10 +288,10 @@ FROM assets WHERE id=ANY($2::bigint[])`, taskID, assetIDs).Scan(&found, &existin
 	if found != len(assetIDs) {
 		return mutation, ErrTaskAssetAssetNotFound
 	}
-	// Order matters: this UPDATE fires trg_assets_task_links, which creates the
-	// link rows with the generic source='system'. The INSERT below must stay
-	// after it so the operator-authored 'manual' provenance wins; swapping the
-	// two statements silently degrades every manual attach back to 'system'.
+	// El orden importa: este UPDATE activa trg_assets_task_links, que crea las filas de vínculo con el
+	// source='system' genérico. El INSERT de abajo debe quedar después para que prevalezca la
+	// procedencia 'manual' indicada por el operador; intercambiar las dos sentencias degrada en
+	// silencio cada asociación manual de vuelta a 'system'.
 	if _, err := tx.Exec(`
 UPDATE assets
 SET task_ids=CASE WHEN $1=ANY(task_ids) THEN task_ids ELSE array_append(task_ids,$1) END
@@ -311,8 +311,8 @@ SET source='manual', source_summary=EXCLUDED.source_summary, source_node_id=NULL
 	return mutation, tx.Commit()
 }
 
-// DetachAssetFromTask removes only the task association. The global asset and
-// exploration anchors remain available for historical blackboard auditing.
+// DetachAssetFromTask elimina solo la asociación con la tarea. El activo global y las anclas de
+// exploración siguen disponibles para la auditoría histórica de la pizarra.
 func (s *AssetStore) DetachAssetFromTask(taskID, assetID int64) (bool, error) {
 	if taskID <= 0 || assetID <= 0 {
 		return false, fmt.Errorf("%w: task and asset ids must be positive", ErrTaskAssetInvalid)
@@ -368,9 +368,9 @@ WHERE task_id=$1 AND asset_id=ANY($2::bigint[])`, taskID, ids)
 	return rows.Err()
 }
 
-// IntentAssets returns all local worker targets plus immutable targets from the
-// task's direct sources. Inherited non-terminal intents remain hidden, matching
-// the existing source-aware session contract.
+// IntentAssets devuelve todos los objetivos locales de worker más los objetivos inmutables de los
+// orígenes directos de la tarea. Las intenciones heredadas no terminales permanecen ocultas,
+// conforme al contrato de sesión existente con soporte de orígenes.
 func (s *AssetStore) IntentAssets(taskID int64) ([]IntentAsset, error) {
 	rows, err := s.db.Query(`
 WITH context AS (
@@ -394,7 +394,7 @@ SELECT intent.id, asset.id, asset.type,
          ELSE '#' || asset.id::text
        END,
        COALESCE(link.source,'anchor'),
-       COALESCE(NULLIF(link.source_summary,''), '意图在黑板中锚定该资产'),
+       COALESCE(NULLIF(link.source_summary,''), 'Una intención ancló este activo en la pizarra'),
        link.source_node_id, context.task_id, context.inherited
 FROM context
 JOIN exploration_nodes intent ON intent.exploration_id=context.exploration_id AND intent.kind='intent'

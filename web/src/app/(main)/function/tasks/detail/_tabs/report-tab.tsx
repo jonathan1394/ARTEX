@@ -40,10 +40,10 @@ export function ReportTab({ taskId }: { taskId: string }) {
     const ok = await copyText(report);
     if (ok) {
       setCopied(true);
-      toast.success("Copied Markdown");
+      toast.success("Markdown copiado");
       setTimeout(() => setCopied(false), 1500);
     } else {
-      toast.error("Copy failed; please select the text manually");
+      toast.error("No se pudo copiar; selecciona el texto manualmente");
     }
   }
 
@@ -52,7 +52,7 @@ export function ReportTab({ taskId }: { taskId: string }) {
     content = (
       <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-muted-foreground text-sm">
         <FileTextIcon className="size-8 opacity-40" />
-        Loading...…
+        Cargando…
       </div>
     );
   } else if (report) {
@@ -65,7 +65,7 @@ export function ReportTab({ taskId }: { taskId: string }) {
     content = (
       <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-muted-foreground text-sm">
         <FileTextIcon className="size-8 opacity-40" />
-        No report available
+        No hay informe disponible
       </div>
     );
   }
@@ -74,12 +74,12 @@ export function ReportTab({ taskId }: { taskId: string }) {
     <Card>
       <CardHeader className="flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-sm">
-          <FileTextIcon className="size-4" /> Penetration test report (Markdown)
+          <FileTextIcon className="size-4" /> Informe de prueba de penetración (Markdown)
         </CardTitle>
         <div className="flex gap-2">
           {report && (
             <Button size="sm" variant="outline" onClick={copy}>
-              {copied ? <CheckIcon /> : <CopyIcon />} Copy
+              {copied ? <CheckIcon /> : <CopyIcon />} Copiar
             </Button>
           )}
         </div>

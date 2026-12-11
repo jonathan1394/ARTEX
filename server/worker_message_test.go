@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-// After the worker-message rework, the human-message path no longer goes through
-// ControlWork with an "intervene" action — it runs the intent in a dedicated
-// goroutine (runDetachedIntent) and pauses, if needed, with the ordinary "pause"
-// action. Guard that ControlWork only knows pause|cancel so a reintroduced
-// "intervene" caller fails loudly instead of silently no-op'ing.
+// Tras rediseñar los mensajes al worker, la vía de los mensajes humanos ya no pasa por
+// ControlWork con la acción "intervene": ejecuta la intención en una goroutine dedicada
+// (runDetachedIntent) y, si hace falta, pausa con la acción "pause" normal. Se comprueba
+// que ControlWork solo conozca pause|cancel, para que una llamada reintroducida con
+// "intervene" falle de forma visible en vez de no hacer nada en silencio.
 func TestControlWorkRejectsRemovedInterveneAction(t *testing.T) {
 	e := NewEngine(nil)
 	err := e.ControlWork(context.Background(), 1, "intervene")
@@ -20,9 +20,9 @@ func TestControlWorkRejectsRemovedInterveneAction(t *testing.T) {
 	}
 }
 
-// A control request for an intent with no live work is a conflict, not a panic or
-// a silent success — the same guard the message handler relies on when a run has
-// already finished between the UI read and the request.
+// Una solicitud de control para una intención sin trabajo activo es un conflicto, no un panic ni
+// un éxito silencioso: la misma protección en la que se apoya el manejador de mensajes cuando una ejecución
+// ya terminó entre la lectura de la interfaz y la solicitud.
 func TestControlWorkConflictsWhenNoWorkRegistered(t *testing.T) {
 	e := NewEngine(nil)
 	err := e.ControlWork(context.Background(), 42, "pause")
@@ -31,8 +31,8 @@ func TestControlWorkConflictsWhenNoWorkRegistered(t *testing.T) {
 	}
 }
 
-// validWorkerMessageRequestID gates the idempotency token; keep its charset stable
-// so a client-generated UUID is always accepted and injection-y ids are rejected.
+// validWorkerMessageRequestID filtra el token de idempotencia; su juego de caracteres debe mantenerse estable
+// para que siempre se acepte un UUID generado por el cliente y se rechacen los id con aspecto de inyección.
 func TestValidWorkerMessageRequestID(t *testing.T) {
 	ok := []string{"worker-message-abc123", "a.b:c_d-1", "550e8400-e29b-41d4-a716-446655440000"}
 	for _, id := range ok {

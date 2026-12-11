@@ -9,15 +9,15 @@ import { Pagination, PaginationContent, PaginationEllipsis, PaginationItem } fro
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface TablePaginationProps {
-  page: number; // 1-based
+  page: number; // empieza en 1
   pageSize: number;
-  total: number; // total (after filtering)
+  total: number; // total (después de filtrar)
   onPageChange: (p: number) => void;
   onPageSizeChange: (s: number) => void;
   pageSizeOptions?: number[];
 }
 
-// pageWindows returns the sequence of page numbers / ellipsis to render.
+// pageWindows devuelve la secuencia de números de página / puntos suspensivos que se dibuja.
 function pageWindows(page: number, total: number): (number | "...")[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
   const out: (number | "...")[] = [1];
@@ -64,13 +64,13 @@ export function TablePagination({
             ))}
           </SelectContent>
         </Select>
-        <span>items per page</span>
+        <span>por página</span>
         {total > 0 ? (
           <span className="tabular-nums">
-            {from}-{to} / Total {total} items
+            {from}-{to} / {total} en total
           </span>
         ) : (
-          <span>Total 0 items</span>
+          <span>0 en total</span>
         )}
       </div>
 
@@ -83,7 +83,7 @@ export function TablePagination({
                 size="icon-sm"
                 disabled={safePage === 1}
                 onClick={() => onPageChange(safePage - 1)}
-                aria-label="Previous page"
+                aria-label="Página anterior"
               >
                 <ChevronLeftIcon className="size-4" />
               </Button>
@@ -112,7 +112,7 @@ export function TablePagination({
                 size="icon-sm"
                 disabled={safePage === totalPages}
                 onClick={() => onPageChange(safePage + 1)}
-                aria-label="Next page"
+                aria-label="Página siguiente"
               >
                 <ChevronRightIcon className="size-4" />
               </Button>

@@ -92,7 +92,7 @@ export function TrafficPickerDialog({
         [...selected].map((traffic_id) => ({ traffic_id })),
         contextTask,
       );
-      toast.success(`Bound ${selected.size} Traffic entries`);
+      toast.success(`${selected.size} registros de tráfico vinculados`);
       onBound();
       onClose();
     } catch (e) {
@@ -112,18 +112,19 @@ export function TrafficPickerDialog({
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
           <DialogHeader>
-            <DialogTitle>Bind traffic</DialogTitle>
+            <DialogTitle>Vincular tráfico</DialogTitle>
             <DialogDescription>
-              Filter and Multi-select Requests/Responses (selection persists across pages). After binding, set purpose, notes, and order.
+              Filtra y elige varias solicitudes/respuestas (la selección se mantiene entre páginas). Después de
+              vincularlas, define su uso, nota y orden.
             </DialogDescription>
           </DialogHeader>
           <FieldGroup className="flex flex-col gap-3 sm:flex-row">
             <Field>
-              <FieldLabel htmlFor="evidence-host">Target host</FieldLabel>
+              <FieldLabel htmlFor="evidence-host">Host objetivo</FieldLabel>
               <Input
                 id="evidence-host"
                 value={host}
-                placeholder="Domain or IP"
+                placeholder="Dominio o IP"
                 onChange={(e) => {
                   setHost(e.target.value);
                   setPage(0);
@@ -131,7 +132,7 @@ export function TrafficPickerDialog({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="evidence-method">Request method</FieldLabel>
+              <FieldLabel htmlFor="evidence-method">Método de la solicitud</FieldLabel>
               <Select
                 value={method}
                 onValueChange={(v) => {
@@ -144,7 +145,7 @@ export function TrafficPickerDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="all">All methods</SelectItem>
+                    <SelectItem value="all">Todos los métodos</SelectItem>
                     {METHODS.map((m) => (
                       <SelectItem key={m} value={m}>
                         {m}
@@ -155,11 +156,11 @@ export function TrafficPickerDialog({
               </Select>
             </Field>
             <Field>
-              <FieldLabel htmlFor="evidence-query">Keyword</FieldLabel>
+              <FieldLabel htmlFor="evidence-query">Palabra clave</FieldLabel>
               <Input
                 id="evidence-query"
                 value={query}
-                placeholder="URL / Body Keywords"
+                placeholder="Palabras clave en URL / cuerpo"
                 onChange={(e) => {
                   setQuery(e.target.value);
                   setPage(0);
@@ -178,7 +179,7 @@ export function TrafficPickerDialog({
                 <TableRow>
                   <TableHead>
                     <Checkbox
-                      aria-label="Select Unbound Traffic on This Page"
+                      aria-label="Seleccionar el tráfico sin vincular de esta página"
                       disabled={loading || busy || selectable.length === 0}
                       checked={selectable.length > 0 && selectable.every((e) => selected.has(e.id))}
                       onCheckedChange={(checked) =>
@@ -193,10 +194,10 @@ export function TrafficPickerDialog({
                       }
                     />
                   </TableHead>
-                  <TableHead>Method / URL</TableHead>
-                  <TableHead>Time</TableHead>
-                  <TableHead>Status Code</TableHead>
-                  <TableHead>Actions</TableHead>
+                  <TableHead>Método / URL</TableHead>
+                  <TableHead>Hora</TableHead>
+                  <TableHead>Código de estado</TableHead>
+                  <TableHead>Acciones</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -204,7 +205,7 @@ export function TrafficPickerDialog({
                   <TableRow key={e.id}>
                     <TableCell>
                       <Checkbox
-                        aria-label={`Select Traffic ${e.id}`}
+                        aria-label={`Seleccionar tráfico ${e.id}`}
                         checked={selected.has(e.id) || alreadyBound.has(e.id)}
                         disabled={busy || loading || alreadyBound.has(e.id)}
                         onCheckedChange={(checked) => toggle(e.id, checked === true)}
@@ -214,15 +215,15 @@ export function TrafficPickerDialog({
                       <span className="font-mono text-xs">
                         {e.method} {e.url}
                       </span>
-                      {alreadyBound.has(e.id) ? <Badge variant="secondary">Bound</Badge> : null}
+                      {alreadyBound.has(e.id) ? <Badge variant="secondary">Vinculada</Badge> : null}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-xs">
-                      {new Date(e.ts).toLocaleString("zh-CN")}
+                      {new Date(e.ts).toLocaleString("es-419")}
                     </TableCell>
                     <TableCell>{e.status}</TableCell>
                     <TableCell>
                       <Button variant="ghost" size="sm" onClick={() => setPreview(e.id)}>
-                        Preview
+                        Vista previa
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -230,7 +231,7 @@ export function TrafficPickerDialog({
                 {!rows.length ? (
                   <TableRow>
                     <TableCell colSpan={5} className="py-8 text-center">
-                      {loading ? "Loading...…" : "No matching traffic"}
+                      {loading ? "Cargando…" : "Ningún tráfico coincide"}
                     </TableCell>
                   </TableRow>
                 ) : null}
@@ -239,7 +240,7 @@ export function TrafficPickerDialog({
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm">
-              Selected {selected.size} items · Total {data?.total ?? 0} items
+              {selected.size} seleccionados · {data?.total ?? 0} en total
             </span>
             <div className="flex items-center gap-2">
               <Button
@@ -248,25 +249,25 @@ export function TrafficPickerDialog({
                 disabled={loading || page === 0}
                 onClick={() => setPage((p) => p - 1)}
               >
-                Previous page
+                Página anterior
               </Button>
-              <span className="text-xs">Page {page + 1} Page</span>
+              <span className="text-xs">Página {page + 1}</span>
               <Button
                 variant="outline"
                 size="sm"
                 disabled={loading || (page + 1) * 25 >= (data?.total ?? 0)}
                 onClick={() => setPage((p) => p + 1)}
               >
-                Next page
+                Página siguiente
               </Button>
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={onClose}>
-              Cancel
+              Cancelar
             </Button>
             <Button disabled={busy || selected.size === 0} onClick={() => void save()}>
-              {busy ? "Saving...…" : `Bind ${selected.size} Traffic entries`}
+              {busy ? "Guardando…" : `Vincular ${selected.size} registros de tráfico`}
             </Button>
           </DialogFooter>
         </DialogContent>

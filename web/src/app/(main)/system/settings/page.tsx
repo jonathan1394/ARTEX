@@ -38,12 +38,12 @@ export default function SystemSettingsPage() {
   const [pyInterp, setPyInterp] = React.useState("");
   const [workers, setWorkers] = React.useState("3");
   const [savingWorkers, setSavingWorkers] = React.useState(false);
-  // 操作约束注入范围(默认都开)。
+  // Alcance de la inyección de restricciones de operación (todo activado de forma predeterminada).
   const [injectPlanner, setInjectPlanner] = React.useState(true);
   const [injectWorker, setInjectWorker] = React.useState(true);
-  // 实验功能:noa 上下文压缩(默认关)。
+  // Función experimental: compresión de contexto de noa (desactivada de forma predeterminada).
   const [noaCompaction, setNoaCompaction] = React.useState(false);
-  // 纯前端偏好：不走 /api/settings，直接读写 localStorage。
+  // Preferencia solo del frontend: no pasa por /api/settings, lee y escribe directamente en localStorage.
   const sendMode = useChatSendMode();
 
   const apply = React.useCallback((s: Settings) => {
@@ -65,7 +65,7 @@ export default function SystemSettingsPage() {
   const saveWorkers = () => {
     const n = Number(workers);
     if (!Number.isInteger(n) || n <= 0) {
-      toast.error("Concurrency must be an integer greater than 0");
+      toast.error("La concurrencia debe ser un entero mayor que 0");
       return;
     }
     setSavingWorkers(true);
@@ -73,9 +73,9 @@ export default function SystemSettingsPage() {
       .setSettings({ workers: n })
       .then((s) => {
         apply(s);
-        toast.success("Saved concurrent agent count (applies to tasks started thereafter)");
+        toast.success("Cantidad de agentes simultáneos guardada (se aplica a las tareas que inicies desde ahora)");
       })
-      .catch((e) => toast.error("Save failed: " + (e as Error).message))
+      .catch((e) => toast.error("No se pudo guardar: " + (e as Error).message))
       .finally(() => setSavingWorkers(false));
   };
 
@@ -85,9 +85,9 @@ export default function SystemSettingsPage() {
       .setSettings({ python_interpreter: pyInterp.trim() })
       .then((s) => {
         apply(s);
-        toast.success("Saved Python interpreter configuration");
+        toast.success("Intérprete de Python guardado");
       })
-      .catch((e) => toast.error("Save failed: " + (e as Error).message))
+      .catch((e) => toast.error("No se pudo guardar: " + (e as Error).message))
       .finally(() => setSaving(false));
   };
   const detectPython = () => {
@@ -108,21 +108,21 @@ export default function SystemSettingsPage() {
   }, [apply]);
 
   const toggleTraffic = (v: boolean) => {
-    setTrafficCapture(v); // optimistic
+    setTrafficCapture(v); // optimista
     setSaving(true);
     api
       .setSettings({ traffic_capture: v })
       .then(apply)
-      .catch(() => setTrafficCapture(!v)) // revert on failure
+      .catch(() => setTrafficCapture(!v)) // revertir si falla
       .finally(() => setSaving(false));
   };
 
   const toggleInjectPlanner = (v: boolean) => {
-    setInjectPlanner(v); // optimistic
+    setInjectPlanner(v); // optimista
     api
       .setSettings({ constraints_inject_planner: v })
       .then(apply)
-      .catch(() => setInjectPlanner(!v)); // revert on failure
+      .catch(() => setInjectPlanner(!v)); // revertir si falla
   };
 
   const toggleAgentTrafficBinding = (v: boolean) => {
@@ -132,48 +132,54 @@ export default function SystemSettingsPage() {
       .setSettings({ agent_traffic_binding: v })
       .then((s) => {
         apply(s);
-        toast.success(v ? "Agent auto-binding traffic enabled" : "Agent auto-binding traffic disabled");
+        toast.success(
+          v ? "Vinculación automática de tráfico activada" : "Vinculación automática de tráfico desactivada",
+        );
       })
       .catch((e) => {
         setAgentTrafficBinding(!v);
-        toast.error(`Save failed: ${(e as Error).message}`);
+        toast.error(`No se pudo guardar: ${(e as Error).message}`);
       })
       .finally(() => setSaving(false));
   };
 
   const toggleInjectWorker = (v: boolean) => {
-    setInjectWorker(v); // optimistic
+    setInjectWorker(v); // optimista
     api
       .setSettings({ constraints_inject_worker: v })
       .then(apply)
-      .catch(() => setInjectWorker(!v)); // revert on failure
+      .catch(() => setInjectWorker(!v)); // revertir si falla
   };
 
   const toggleNoaCompaction = (v: boolean) => {
-    setNoaCompaction(v); // optimistic
+    setNoaCompaction(v); // optimista
     api
       .setSettings({ noa_compaction: v })
       .then((s) => {
         apply(s);
-        toast.success(v ? "Noa context compression enabled (affects subsequent runs)" : "Noa context compression disabled (reverts to built-in compression)");
+        toast.success(
+          v
+            ? "Compresión de contexto noa activada (se aplica a las próximas ejecuciones)"
+            : "Compresión de contexto noa desactivada (vuelve la compresión integrada)",
+        );
       })
       .catch((e) => {
-        setNoaCompaction(!v); // revert on failure
-        toast.error(`Save failed: ${(e as Error).message}`);
+        setNoaCompaction(!v); // revertir si falla
+        toast.error(`No se pudo guardar: ${(e as Error).message}`);
       });
   };
 
-  // Persist a web-search patch (enable and/or backend). Optimistic with refetch.
+  // Persiste un cambio parcial de la búsqueda web (activación y/o backend). Optimista, con nueva consulta.
   const saveWebSearch = (patch: Partial<Settings>) => {
     setSaving(true);
     api
       .setSettings(patch)
       .then((s) => {
         apply(s);
-        toast.success("Network search config saved");
+        toast.success("Configuración de búsqueda web guardada");
       })
       .catch((e) => {
-        toast.error("Save failed: " + (e as Error).message);
+        toast.error("No se pudo guardar: " + (e as Error).message);
         api
           .settings()
           .then(apply)
@@ -189,9 +195,9 @@ export default function SystemSettingsPage() {
       .then((s) => {
         apply(s);
         setBraveKeyInput("");
-        toast.success("Saved Brave API Key");
+        toast.success("API Key de Brave guardada");
       })
-      .catch((e) => toast.error("Save failed: " + (e as Error).message))
+      .catch((e) => toast.error("No se pudo guardar: " + (e as Error).message))
       .finally(() => setSavingKey(false));
   };
 
@@ -202,9 +208,9 @@ export default function SystemSettingsPage() {
       .then((s) => {
         apply(s);
         setTavilyKeyInput("");
-        toast.success("Saved Tavily API Key");
+        toast.success("API Key de Tavily guardada");
       })
-      .catch((e) => toast.error("Save failed: " + (e as Error).message))
+      .catch((e) => toast.error("No se pudo guardar: " + (e as Error).message))
       .finally(() => setSavingTavilyKey(false));
   };
 
@@ -214,9 +220,9 @@ export default function SystemSettingsPage() {
       .setSettings({ web_search_proxy: proxyInput.trim() })
       .then((s) => {
         apply(s);
-        toast.success(proxyInput.trim() ? "Outbound proxy saved" : "Outbound proxy cleared (switch to direct)");
+        toast.success(proxyInput.trim() ? "Proxy de salida guardado" : "Proxy de salida borrado (conexión directa)");
       })
-      .catch((e) => toast.error("Save failed: " + (e as Error).message))
+      .catch((e) => toast.error("No se pudo guardar: " + (e as Error).message))
       .finally(() => setSavingProxy(false));
   };
 
@@ -226,14 +232,14 @@ export default function SystemSettingsPage() {
       .setSettings({ global_proxy: globalProxyInput.trim() })
       .then((s) => {
         apply(s);
-        toast.success(globalProxyInput.trim() ? "Global proxy saved" : "Global proxy cleared (switch to direct)");
+        toast.success(globalProxyInput.trim() ? "Proxy global guardado" : "Proxy global borrado (conexión directa)");
       })
-      .catch((e) => toast.error("Save failed: " + (e as Error).message))
+      .catch((e) => toast.error("No se pudo guardar: " + (e as Error).message))
       .finally(() => setSavingGlobalProxy(false));
   };
 
-  // Run a real "test" search ("test") against the CURRENT form values (backend +
-  // proxy + entered key), falling back to saved values server-side. Toasts result.
+  // Ejecuta una búsqueda real de prueba ("test") con los valores ACTUALES del formulario (backend +
+  // proxy + clave ingresada), con los valores guardados en el servidor como respaldo. Muestra el resultado en un toast.
   const runTest = () => {
     setTesting(true);
     api
@@ -244,27 +250,27 @@ export default function SystemSettingsPage() {
         tavily_search_api_key: tavilyKeyInput,
       })
       .then((r) => {
-        if (r.ok) toast.success(`Search test succeeded · ${r.backend} Back ${r.count} Results`);
-        else toast.error("Search test failed: " + (r.error || "Unknown error"));
+        if (r.ok) toast.success(`Búsqueda de prueba correcta · ${r.backend} devolvió ${r.count} resultados`);
+        else toast.error("Falló la búsqueda de prueba: " + (r.error || "Error desconocido"));
       })
-      .catch((e) => toast.error("Search test failed: " + (e as Error).message))
+      .catch((e) => toast.error("Falló la búsqueda de prueba: " + (e as Error).message))
       .finally(() => setTesting(false));
   };
 
-  // brave-free selected but no key stored and none being entered → tool stays off.
+  // brave-free seleccionado, sin clave guardada ni ingresada → la herramienta sigue desactivada.
   const braveNeedsKey = webSearch && backend === "brave-free" && !braveKeySet;
 
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">System settings</h1>
-        <p className="text-muted-foreground text-sm">Global runtime toggle</p>
+        <h1 className="text-xl font-semibold tracking-tight">Ajustes del sistema</h1>
+        <p className="text-muted-foreground text-sm">Opciones globales de ejecución</p>
       </div>
 
-      {/* Multiple columns instead of grid: network search cards are much taller and height varies with backend (brave/tavily
-          Key input is conditionally rendered; grid stretches tallest card across row, leaving large blank space,
-          Multiple columns auto-balance by content height; spacing uses margin-bottom instead of gap
-          column-gap Manage column spacing only; row spacing set by child elements. */}
+      {/* Varias columnas en vez de grid: la tarjeta de búsqueda en internet es mucho más alta y su altura varía con el backend (la entrada de Key de
+          brave/tavily se renderiza de forma condicional); grid estira toda la fila según la tarjeta más alta y deja un gran espacio en blanco,
+          mientras que varias columnas se equilibran solas según la altura del contenido. El espaciado usa margin-bottom en vez de gap:
+          column-gap solo controla el espacio entre columnas; el espacio entre filas lo ponen los elementos hijos. */}
       <div className="columns-1 gap-4 md:gap-6 lg:columns-2">
         <UpdateCard />
 
@@ -272,19 +278,22 @@ export default function SystemSettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <RadioTowerIcon className="size-4" />
-              Traffic Capture
+              Captura de tráfico
             </CardTitle>
             <CardDescription>
-              When enabled, all Agents' HTTP traffic is fully logged via the recording proxy and injected into the Agent traffic_search / traffic_get
-              Tool and proxy configuration (prompt includes proxy description).
+              Al activarla, todo el tráfico HTTP de los agentes se graba a través del proxy, y el agente recibe las
+              herramientas traffic_search / traffic_get y la configuración del proxy (el prompt incluye su descripción).
               <br />
-              When disabled (default), no traffic is recorded: the Agent
-              <b>cannot obtain proxy configuration or traffic tools</b>, and prompts contain no proxy-related content. Switching rebuilds the Agent instantly.
+              Desactivada (predeterminado), no se graba tráfico: el agente{" "}
+              <b>no recibe la configuración del proxy ni las herramientas de tráfico</b> y los prompts no mencionan el
+              proxy. Al cambiarla, los agentes se reconstruyen al instante.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex items-center justify-between gap-4">
             <Label htmlFor="traffic-capture" className="text-sm font-normal text-muted-foreground">
-              {trafficCapture ? "Enabled · Recording traffic and injecting proxy" : "Closed · Do not record or inject proxy"}
+              {trafficCapture
+                ? "Activada · Grabando tráfico e inyectando el proxy"
+                : "Desactivada · No se graba ni se inyecta el proxy"}
             </Label>
             <Switch
               id="traffic-capture"
@@ -299,19 +308,22 @@ export default function SystemSettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <RadioTowerIcon className="size-4" />
-              Agent Auto-bind traffic
+              Vinculación automática de tráfico por el agente
             </CardTitle>
             <CardDescription id="agent-traffic-binding-description">
-              Disabled by default; when enabled, the report Agent cross-checks existing HTTP requests/responses for vulnerability entries, links the traffic, then generates the report.
-              <b>Viewing packets and extra tool calls increases token consumption.</b>
-              <br />
-              TCP, Can still report normally if no capture or matching traffic; this toggle does not affect traffic capture, manual binding, or viewing saved evidence. Applies to next round Agent
-              Effective; disabling immediately rejects new auto-bindings.
+              Desactivada de forma predeterminada. Al activarla, el agente que registra vulnerabilidades revisa las
+              solicitudes/respuestas HTTP existentes, vincula el tráfico y luego genera el informe.{" "}
+              <b>Consultar paquetes y hacer llamadas adicionales aumenta el consumo de tokens.</b>
+              <br /> En casos de TCP, sin captura o sin tráfico coincidente, el informe se genera igual; esta opción no
+              afecta la captura, la vinculación manual ni la evidencia guardada. Se aplica en la próxima ronda del
+              agente; al desactivarla se rechazan de inmediato las vinculaciones automáticas nuevas.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex items-center justify-between gap-4">
             <Label htmlFor="agent-traffic-binding" className="text-sm font-normal text-muted-foreground">
-              {agentTrafficBinding ? "Enabled · Will increase token consumption" : "Closed · Manual binding can continue"}
+              {agentTrafficBinding
+                ? "Activada · Aumenta el consumo de tokens"
+                : "Desactivada · La vinculación manual sigue disponible"}
             </Label>
             <Switch
               id="agent-traffic-binding"
@@ -327,39 +339,44 @@ export default function SystemSettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <RadioTowerIcon className="size-4" />
-              Global proxy
+              Proxy global
             </CardTitle>
             <CardDescription>
-              All Agents' target traffic goes out through this proxy (hides source IP / uses jump host). Supports http / https / socks5, can include{" "}
-              <code>user:pass</code> Authentication. Leave empty = direct connection.
+              Todo el tráfico de los agentes hacia los objetivos sale por este proxy (para ocultar la IP de origen o
+              usar un equipo de salto). Admite http / https / socks5 y puede incluir autenticación{" "}
+              <code>user:pass</code>. Vacío = conexión directa.
               <br />
-              When traffic capture is on, it serves as the upstream of the recording proxy (traffic fully logged, then exits via this proxy); when off, inject directly
-              Agent bash/WebFetch outbound. Independent from network search proxy and LLM proxy.
+              Con la captura de tráfico activada, actúa como proxy superior del de grabación (todo se registra y luego
+              sale por aquí); desactivada, se inyecta directamente en bash/WebFetch del agente. Es independiente del
+              proxy de búsqueda web y del de LLM.
               <br />
-              Note: socks5 requires command-line tools to support <code>ALL_PROXY</code> when capture is off (curl
-              works; some tools may ignore it). If you primarily use socks5, enable traffic capture, since that path is set up by the MITM
-              proxy manually; tools are unaware of it, which makes it stable.
+              Nota: con la captura desactivada, socks5 requiere que las herramientas de línea de comandos admitan{" "}
+              <code>ALL_PROXY</code> (curl funciona; otras pueden ignorarlo). Si usas sobre todo socks5, conviene
+              activar la captura: el proxy MITM hace la conexión y las herramientas no lo notan, por lo que es más
+              estable.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
             <Label htmlFor="global-proxy" className="text-sm font-normal text-muted-foreground">
-              Proxy address
+              Dirección del proxy
             </Label>
             <div className="flex items-center gap-2">
               <Input
                 id="global-proxy"
                 autoComplete="off"
-                placeholder="socks5://user:pass@host:1080 or http://host:port (leave empty = direct connect)"
+                placeholder="socks5://user:pass@host:1080 o http://host:port (vacío = conexión directa)"
                 value={globalProxyInput}
                 disabled={!loaded || savingGlobalProxy}
                 onChange={(e) => setGlobalProxyInput(e.target.value)}
               />
               <Button type="button" onClick={saveGlobalProxy} disabled={!loaded || savingGlobalProxy}>
-                Save
+                Guardar
               </Button>
             </div>
             <p className="text-muted-foreground text-xs">
-              {globalProxyInput.trim() ? "Configured · All target traffic exits via this proxy" : "Not configured · Target traffic direct outbound"}
+              {globalProxyInput.trim()
+                ? "Configurado · Todo el tráfico hacia los objetivos sale por este proxy"
+                : "Sin configurar · El tráfico hacia los objetivos sale directamente"}
             </p>
           </CardContent>
         </Card>
@@ -368,20 +385,23 @@ export default function SystemSettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <ShieldAlertIcon className="size-4" />
-              Operation constraint injection
+              Inyección de restricciones de operación
             </CardTitle>
             <CardDescription>
-              When enabled, each task's <b>operation constraints</b> (allow/deny entries maintained in the task overview “Operation Constraints”) are appended to the corresponding Agent
-              system prompt to define exploration boundaries (e.g., “testing the current port only”, “no brute force”).
+              Al activarla, las <b>restricciones de operación</b> de cada tarea (lo permitido/prohibido en
+              “Restricciones de operación” del resumen de la tarea) se agregan al prompt del sistema del agente
+              correspondiente para delimitar la exploración (p. ej., “probar solo el puerto actual”, “sin fuerza
+              bruta”).
               <br />
-              Injection into the <b>planner</b> and the <b>executor</b> (worker) can be controlled separately.
-              Enabled by default. Changes take effect immediately (next read) without rebuilding the Agent. When disabled, the Agent no longer sees the constraints.
+              La inyección en el <b>planificador</b> y en el <b>ejecutor</b> (worker) se controla por separado. Activada
+              de forma predeterminada. Los cambios se aplican en la próxima lectura, sin reconstruir el agente.
+              Desactivada, el agente deja de ver las restricciones.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <div className="flex items-center justify-between gap-4">
               <Label htmlFor="inject-planner" className="text-sm font-normal text-muted-foreground">
-                Inject Planner (planner){injectPlanner ? " · Enabled" : " · Closed"}
+                Inyectar en el planificador (planner){injectPlanner ? " · Activada" : " · Desactivada"}
               </Label>
               <Switch
                 id="inject-planner"
@@ -392,7 +412,7 @@ export default function SystemSettingsPage() {
             </div>
             <div className="flex items-center justify-between gap-4">
               <Label htmlFor="inject-worker" className="text-sm font-normal text-muted-foreground">
-                Inject Executor (worker){injectWorker ? " · Enabled" : " · Closed"}
+                Inyectar en el ejecutor (worker){injectWorker ? " · Activada" : " · Desactivada"}
               </Label>
               <Switch
                 id="inject-worker"
@@ -408,20 +428,23 @@ export default function SystemSettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <FlaskConicalIcon className="size-4" />
-              Experimental Feature
+              Función experimental
             </CardTitle>
             <CardDescription>
-              Feature under verification, disabled by default. May alter Agent behavior or affect stability; enable only after understanding the impact.
+              Función en pruebas, desactivada de forma predeterminada. Puede cambiar el comportamiento del agente o
+              afectar la estabilidad; actívala solo si entiendes el impacto.
               <br />
-              <b>noa Context compression</b>: Model actively compresses long conversation history (norma v0.4.0). When enabled, the platform integrates four categories Agent (
-              <b>Planner / Executor / Main Agent / Dialogue</b>) now use noa to manage context, replacing built-in compression.,
-              Compressed originals are archived in the task work directory for traceability. Switching takes effect immediately for subsequent runs, no rebuild needed. Agent;
-              Disabling restores built-in compression immediately.
+              <b>Compresión de contexto noa</b>: el modelo comprime por sí mismo las conversaciones largas (norma
+              v0.4.0). Al activarla, los cuatro tipos de agente integrados (
+              <b>Planificador / Ejecutor / Agente principal / Conversación</b>) usan noa para gestionar el contexto en
+              lugar de la compresión integrada, y el texto original comprimido se archiva en el directorio de trabajo de
+              la tarea para poder consultarlo. Se aplica a las próximas ejecuciones sin reconstruir el agente; al
+              desactivarla vuelve la compresión integrada.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex items-center justify-between gap-4">
             <Label htmlFor="noa-compaction" className="text-sm font-normal text-muted-foreground">
-              noa Context Compression{noaCompaction ? " · Enabled" : " · Closed"}
+              Compresión de contexto noa{noaCompaction ? " · Activada" : " · Desactivada"}
             </Label>
             <Switch
               id="noa-compaction"
@@ -436,29 +459,32 @@ export default function SystemSettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <SearchIcon className="size-4" />
-              Web Search
+              Búsqueda web
             </CardTitle>
             <CardDescription>
-              This is the <b>global switch + source configuration</b> for web search. After enabling, you can individually select activation in each <b>Agent's configuration</b>.
-              <b>web_search</b>(Only returns title/link/summary, without fetching the full content; fetching is handled by WebFetch). Web search <b>does not use</b>
-              Logging proxy, independent of traffic capture.
+              Este es el <b>interruptor global y la configuración de fuentes</b> de la búsqueda web. Una vez activada,
+              puedes habilitar por separado <b>web_search</b> en <b>la configuración de cada agente</b> (solo devuelve
+              título/enlace/resumen, sin leer la página; de eso se encarga WebFetch). La búsqueda web <b>no usa</b> el
+              proxy de grabación y es independiente de la captura de tráfico.
               <br />
-              Available sources: <b>DuckDuckGo (ddgs)</b> (no key required), <b>Brave (free version)</b> (requires Brave API Key), {" "}
-              <b>Tavily</b>(Requires Tavily API Key) or <b>DeepSeek</b> (reuses current LLM configuration). When the global switch is off, each
-              Agent network search switch is unavailable.
+              Fuentes disponibles: <b>DuckDuckGo (ddgs)</b> (sin clave), <b>Brave (versión gratuita)</b> (requiere API
+              Key de Brave), <b>Tavily</b> (requiere API Key de Tavily) o <b>DeepSeek</b> (reutiliza la configuración de
+              LLM actual). Con el interruptor global desactivado, la opción de cada agente no está disponible.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <div className="flex items-center justify-between gap-4">
               <Label htmlFor="web-search" className="text-sm font-normal text-muted-foreground">
-                {webSearch ? "Master switch is on · Can be enabled individually in each Agent's settings" : "Closed · Agents cannot enable web search"}
+                {webSearch
+                  ? "Interruptor general activado · Se puede habilitar en los ajustes de cada agente"
+                  : "Desactivada · Los agentes no pueden usar la búsqueda web"}
               </Label>
               <Switch
                 id="web-search"
                 checked={webSearch}
                 disabled={!loaded || saving}
                 onCheckedChange={(v) => {
-                  setWebSearch(v); // optimistic
+                  setWebSearch(v); // optimista
                   saveWebSearch({ web_search_enabled: v });
                 }}
               />
@@ -466,23 +492,23 @@ export default function SystemSettingsPage() {
 
             {webSearch && (
               <div className="flex items-center justify-between gap-4">
-                <Label className="text-sm font-normal text-muted-foreground">Search Source</Label>
+                <Label className="text-sm font-normal text-muted-foreground">Fuente de búsqueda</Label>
                 <Select
                   value={backend}
                   disabled={!loaded || saving}
                   onValueChange={(v) => {
-                    setBackend(v); // optimistic
+                    setBackend(v); // optimista
                     saveWebSearch({ web_search_backend: v });
                   }}
                 >
                   <SelectTrigger className="w-48 shrink-0">
-                    <SelectValue placeholder="Select Source" />
+                    <SelectValue placeholder="Seleccionar fuente" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ddgs">DuckDuckGo (ddgs · Free, no Key)</SelectItem>
-                    <SelectItem value="brave-free">Brave (Free version · Required Key)</SelectItem>
-                    <SelectItem value="tavily">Tavily (Required Key)</SelectItem>
-                    <SelectItem value="deepseek">DeepSeek (Official)</SelectItem>
+                    <SelectItem value="ddgs">DuckDuckGo (ddgs · Gratis, sin clave)</SelectItem>
+                    <SelectItem value="brave-free">Brave (versión gratuita · Requiere clave)</SelectItem>
+                    <SelectItem value="tavily">Tavily (requiere clave)</SelectItem>
+                    <SelectItem value="deepseek">DeepSeek (oficial)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -490,19 +516,24 @@ export default function SystemSettingsPage() {
 
             {webSearch && backend === "deepseek" && (
               <div className="border-border/60 bg-muted/30 flex flex-col gap-2 rounded-md border p-3">
-                <p className="text-sm font-medium">DeepSeek Official Online Search</p>
+                <p className="text-sm font-medium">Búsqueda en línea oficial de DeepSeek</p>
                 <p className="text-muted-foreground text-xs leading-relaxed">
-                  This source directly reuses the <b>currently active LLM configuration</b>. Therefore it
-                  <b>supports DeepSeek official models only, and this setting must use the Anthropic protocol</b>:
-                  the DeepSeek OpenAI-protocol endpoint does not support server-side search. Changing the LLM config may break this source.
+                  Esta fuente reutiliza directamente la <b>configuración de LLM activa</b>. Por eso{" "}
+                  <b>
+                    solo funciona con modelos oficiales de DeepSeek, y esa configuración debe usar el protocolo
+                    Anthropic
+                  </b>
+                  : el endpoint de DeepSeek con protocolo OpenAI no admite búsqueda en el servidor. Si cambias la
+                  configuración de LLM, esta fuente puede dejar de funcionar.
                 </p>
                 <p className="text-muted-foreground text-xs leading-relaxed">
-                  Searches are performed on the DeepSeek server, consuming an extra model call per search. Token
-                  usage counts toward it. Search requests bypass the outbound proxy and are not logged for traffic; results include only title and link
-                  (no summary; the body is fetched by WebFetch when needed).
+                  La búsqueda se hace en el servidor de DeepSeek y cada una consume una llamada adicional al modelo, con
+                  sus tokens. Las solicitudes no pasan por el proxy de salida ni se registran como tráfico; los
+                  resultados solo traen título y enlace (sin resumen; WebFetch lee el contenido cuando hace falta).
                 </p>
                 <p className="text-muted-foreground text-xs leading-relaxed">
-                  Verify the conditions yourself; the system does not block. Use the “Test Search” button below to run a verification.
+                  Verifica tú mismo que se cumplan las condiciones; el sistema no lo impide. Usa el botón “Probar
+                  búsqueda” de abajo para comprobarlo.
                 </p>
               </div>
             )}
@@ -510,15 +541,17 @@ export default function SystemSettingsPage() {
             {webSearch && backend === "brave-free" && (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="brave-key" className="text-sm font-normal text-muted-foreground">
-                  Brave Search API Key
-                  {braveKeySet && <span className="ml-2 text-xs text-emerald-500">Configured</span>}
+                  API Key de Brave Search
+                  {braveKeySet && <span className="ml-2 text-xs text-emerald-500">Configurado</span>}
                 </Label>
                 <div className="flex items-center gap-2">
                   <Input
                     id="brave-key"
                     type="password"
                     autoComplete="off"
-                    placeholder={braveKeySet ? "Configured (leave blank to keep unchanged)" : "Input Brave API Key"}
+                    placeholder={
+                      braveKeySet ? "Ya configurada (déjala vacía para conservarla)" : "Ingresa la API Key de Brave"
+                    }
                     value={braveKeyInput}
                     disabled={!loaded || savingKey}
                     onChange={(e) => setBraveKeyInput(e.target.value)}
@@ -528,16 +561,17 @@ export default function SystemSettingsPage() {
                     onClick={saveBraveKey}
                     disabled={!loaded || savingKey || braveKeyInput.trim() === ""}
                   >
-                    Save
+                    Guardar
                   </Button>
                 </div>
                 {braveNeedsKey && (
                   <p className="text-xs text-amber-500">
-                    Brave selected but Key not configured: search tool remains disabled until the Key is saved.
+                    Elegiste Brave pero falta la clave: la herramienta de búsqueda sigue desactivada hasta que la
+                    guardes.
                   </p>
                 )}
                 <p className="text-muted-foreground text-xs">
-                  Free tier: ~2,000 requests/month. Get it at https://brave.com/search/api/ Key.
+                  Plan gratuito: unas 2000 solicitudes al mes. Obtén la clave en https://brave.com/search/api/
                 </p>
               </div>
             )}
@@ -545,15 +579,19 @@ export default function SystemSettingsPage() {
             {webSearch && backend === "tavily" && (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="tavily-key" className="text-sm font-normal text-muted-foreground">
-                  Tavily Search API Key
-                  {tavilyKeySet && <span className="ml-2 text-xs text-emerald-500">Configured</span>}
+                  API Key de Tavily Search
+                  {tavilyKeySet && <span className="ml-2 text-xs text-emerald-500">Configurado</span>}
                 </Label>
                 <div className="flex items-center gap-2">
                   <Input
                     id="tavily-key"
                     type="password"
                     autoComplete="off"
-                    placeholder={tavilyKeySet ? "Configured (leave blank to keep unchanged)" : "Input Tavily API Key (tvly-…)"}
+                    placeholder={
+                      tavilyKeySet
+                        ? "Ya configurada (déjala vacía para conservarla)"
+                        : "Ingresa la API Key de Tavily (tvly-…)"
+                    }
                     value={tavilyKeyInput}
                     disabled={!loaded || savingTavilyKey}
                     onChange={(e) => setTavilyKeyInput(e.target.value)}
@@ -563,38 +601,42 @@ export default function SystemSettingsPage() {
                     onClick={saveTavilyKey}
                     disabled={!loaded || savingTavilyKey || tavilyKeyInput.trim() === ""}
                   >
-                    Save
+                    Guardar
                   </Button>
                 </div>
                 {webSearch && backend === "tavily" && !tavilyKeySet && (
                   <p className="text-xs text-amber-500">
-                    Tavily selected but Key not configured: search tool remains disabled until Key is saved.
+                    Elegiste Tavily pero falta la clave: la herramienta de búsqueda sigue desactivada hasta que la
+                    guardes.
                   </p>
                 )}
-                <p className="text-muted-foreground text-xs">Visit https://tavily.com to register and obtain an API key.</p>
+                <p className="text-muted-foreground text-xs">
+                  Regístrate en https://tavily.com para obtener una API Key.
+                </p>
               </div>
             )}
 
             {webSearch && (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="ws-proxy" className="text-sm font-normal text-muted-foreground">
-                  Outbound proxy (optional)
+                  Proxy de salida (opcional)
                 </Label>
                 <div className="flex items-center gap-2">
                   <Input
                     id="ws-proxy"
                     autoComplete="off"
-                    placeholder="http://host:port Or socks5://host:port (leave empty for direct connection)"
+                    placeholder="http://host:port o socks5://host:port (vacío = conexión directa)"
                     value={proxyInput}
                     disabled={!loaded || savingProxy}
                     onChange={(e) => setProxyInput(e.target.value)}
                   />
                   <Button type="button" onClick={saveProxy} disabled={!loaded || savingProxy}>
-                    Save
+                    Guardar
                   </Button>
                 </div>
                 <p className="text-muted-foreground text-xs">
-                  Independent outbound proxy used only for accessing search endpoints (VPN/SOCKS, etc.). Unrelated to MITM proxy that logs traffic; used when network is unreachable.
+                  Proxy de salida independiente, solo para acceder a los buscadores (VPN/SOCKS, etc.). No tiene relación
+                  con el proxy MITM que graba el tráfico; úsalo si la red no llega al buscador.
                 </p>
               </div>
             )}
@@ -602,7 +644,8 @@ export default function SystemSettingsPage() {
             {webSearch && (
               <div className="flex items-center justify-between gap-4 border-t pt-4">
                 <p className="text-muted-foreground text-xs">
-                  Perform a real “test” search with the current source, proxy, and key to verify functionality.
+                  Haz una búsqueda real de “test” con la fuente, el proxy y la clave actuales para comprobar que
+                  funciona.
                 </p>
                 <Button
                   type="button"
@@ -611,7 +654,7 @@ export default function SystemSettingsPage() {
                   disabled={!loaded || testing}
                   className="shrink-0"
                 >
-                  {testing ? "Testing…" : "Test search"}
+                  {testing ? "Probando…" : "Probar búsqueda"}
                 </Button>
               </div>
             )}
@@ -622,27 +665,28 @@ export default function SystemSettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <RadioTowerIcon className="size-4" />
-              Custom script · Python Interpreter
+              Scripts personalizados · Intérprete de Python
             </CardTitle>
             <CardDescription>
-              Custom script-type tool runs Python; auto-detected on startup (python3 preferred), manually editable here. venv /
-              Absolute path to a specific version; leave blank for auto-detection at runtime.
+              Las herramientas de tipo script ejecutan Python; se detecta solo al iniciar (primero python3) y aquí
+              puedes indicar un venv o la ruta absoluta de una versión concreta. Vacío = detección automática al
+              ejecutar.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <div className="flex items-center gap-2">
               <Input
                 className="font-mono text-sm"
-                placeholder="/usr/bin/python3 (Leave empty for auto-detection)"
+                placeholder="/usr/bin/python3 (vacío = detección automática)"
                 value={pyInterp}
                 disabled={!loaded || saving}
                 onChange={(e) => setPyInterp(e.target.value)}
               />
               <Button variant="outline" onClick={detectPython} disabled={!loaded || saving}>
-                Re-detect
+                Volver a detectar
               </Button>
               <Button onClick={savePython} disabled={!loaded || saving}>
-                Save
+                Guardar
               </Button>
             </div>
           </CardContent>
@@ -652,11 +696,12 @@ export default function SystemSettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <CpuIcon className="size-4" />
-              Work concurrency · Work Agent Number
+              Concurrencia · Cantidad de agentes worker
             </CardTitle>
             <CardDescription>
-              Number of worker agents running concurrently per task (default 3). Higher values increase parallel scanning but also resource usage. Changes take effect
-              <b>only for tasks started afterward; running tasks remain unaffected.</b>
+              Cantidad de agentes worker simultáneos por tarea (predeterminado 3). Un valor mayor aumenta la exploración
+              en paralelo y también el consumo de recursos. El cambio se aplica{" "}
+              <b>solo en las tareas que inicies después; las que ya están en ejecución no cambian.</b>
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
@@ -671,7 +716,7 @@ export default function SystemSettingsPage() {
                 onChange={(e) => setWorkers(e.target.value)}
               />
               <Button onClick={saveWorkers} disabled={!loaded || savingWorkers}>
-                Save
+                Guardar
               </Button>
             </div>
           </CardContent>
@@ -681,17 +726,19 @@ export default function SystemSettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <KeyboardIcon className="size-4" />
-              Send keystrokes from session input box
+              Tecla de envío en el cuadro de mensajes
             </CardTitle>
             <CardDescription>
-              Shared between conversation page and task detail main Agent input box; takes effect immediately upon selection, no save needed.
+              Vale para la página de conversación y para el agente principal en el detalle de la tarea; se aplica al
+              elegirla, sin guardar.
               <br />
-              Preference is local to this browser only; not synced across accounts. Changing browsers or clearing site data will require resetting.
+              La preferencia se guarda solo en este navegador y no se sincroniza con la cuenta. Si cambias de navegador
+              o borras los datos del sitio, tendrás que elegirla de nuevo.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex items-center justify-between gap-4">
             <Label htmlFor="chat-send-mode" className="text-sm font-normal text-muted-foreground">
-              Sending method
+              Forma de envío
             </Label>
             <Select value={sendMode} onValueChange={(v) => setChatSendMode(v as ChatSendMode)}>
               <SelectTrigger id="chat-send-mode" className="w-72">

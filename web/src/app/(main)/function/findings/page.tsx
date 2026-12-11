@@ -67,14 +67,16 @@ import {
 
 const FINDING_LIST_PREFERENCE_KEY = "artex_finding_list_preferences";
 
-// 列表视图:flat = 跨任务平铺大表(默认);grouped = 按任务分组折叠;
-// asset = 左侧资产树 + 右侧该子树下的发现。
+// Vistas de la lista: flat = tabla grande y plana con todas las tareas (predeterminada);
+// grouped = grupos plegables por tarea; asset = árbol de activos a la izquierda + hallazgos de ese
+// subárbol a la derecha.
 type FindingView = "flat" | "grouped" | "asset";
 
 const FINDING_VIEWS: FindingView[] = ["flat", "grouped", "asset"];
 
-// 资产树的一次性快照。与另外两个视图不同,资产视图不轮询:进入视图、改筛选、
-// 或本页改动了发现之后才重新查询。
+// Instantánea única del árbol de activos. A diferencia de las otras dos vistas, la de activos no hace
+// sondeo: solo vuelve a consultar al entrar a la vista, al cambiar los filtros o después de que esta
+// página modifica un hallazgo.
 interface AssetTreeState {
   nodes: FindingAssetNode[];
   findingTotal: number;
@@ -93,7 +95,7 @@ const EMPTY_ASSET_TREE: AssetTreeState = {
   loading: false,
 };
 
-// 分组视图里每个已展开任务组自带一份分页状态,彼此独立。
+// En la vista agrupada, cada grupo de tarea expandido lleva su propio estado de paginación, independiente de los demás.
 interface GroupFindingsState {
   items: Finding[];
   total: number;
@@ -103,7 +105,8 @@ interface GroupFindingsState {
   loading: boolean;
 }
 
-// 平铺视图的页码单独放 state(而非塞进快照),筛选一变就能连带重置并触发重新加载。
+// El número de página de la vista plana tiene su propio state (en vez de ir dentro de la instantánea):
+// así, al cambiar un filtro, se restablece a la vez y se dispara la recarga.
 interface FlatFindingsState {
   items: Finding[];
   total: number;
@@ -166,7 +169,8 @@ export default function FindingsPage() {
   const activeFilterFingerprint = React.useRef(filterFingerprint);
   activeFilterFingerprint.current = filterFingerprint;
 
-  // 一个轻量请求覆盖所有行/视图，避免逐行拉取完整复测历史；等待上一轮完成再轮询。
+  // Una sola solicitud ligera cubre todas las filas/vistas y evita traer el historial completo de nuevas
+  // pruebas fila por fila; se espera a que termine la ronda anterior antes de volver a sondear.
   React.useEffect(() => {
     let disposed = false;
     let failed = false;
@@ -179,7 +183,8 @@ export default function FindingsPage() {
         setActiveRetests(Object.fromEntries(rows.map((item) => [item.finding_id, item])));
         failed = false;
       } catch (error) {
-        if (!disposed && !failed) toast.error(`Failed to load replay status: ${(error as Error).message}`);
+        if (!disposed && !failed)
+          toast.error(`No se pudo cargar el estado de revalidación: ${(error as Error).message}`);
         failed = true;
       } finally {
         if (!disposed) timer = setTimeout(() => void refreshRetests(), 3000);
@@ -215,7 +220,7 @@ export default function FindingsPage() {
         if (typeof parsed.task === "string" && parsed.task) setTask(parsed.task);
         if (parsed.sort === "severity" || parsed.sort === "time") setSort(parsed.sort);
       } catch {
-        // Ignore malformed or legacy preferences and retain the defaults.
+        // Ignora las preferencias mal formadas o antiguas y conserva los valores predeterminados.
       }
     }
     setPreferencesHydrated(true);
@@ -234,7 +239,7 @@ export default function FindingsPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  // setFindings 同时改写两个视图缓存里的同一条发现,切换视图不会看到过期状态。
+  // setFindings reescribe el mismo hallazgo en las cachés de ambas vistas, para que al cambiar de vista no se vea un estado obsoleto.
   const setFindings = React.useCallback((update: (current: Finding[]) => Finding[]) => {
     setFlat((current) => ({ ...current, items: update(current.items) }));
     setGroupFindings((current) => {
@@ -246,9 +251,9 @@ export default function FindingsPage() {
     });
   }, []);
 
-  // 勾选导出:按 finding_id(独立表 id)记选中项,跨页保留。
+  // Selección para exportar: los elementos marcados se registran por finding_id (id de la tabla independiente) y se conservan entre páginas.
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
-  // 导出弹窗状态:范围(当前筛选/全部/选中) × 格式(md 单文件/md 分文件 zip/csv/json)。
+  // Estado del diálogo de exportación: alcance (filtro actual/todo/selección) × formato (md en un solo archivo/md en archivos separados zip/csv/json).
   const [exportOpen, setExportOpen] = React.useState(false);
   const [exportScope, setExportScope] = React.useState<"filtered" | "all" | "selected">("filtered");
   const [exportFormat, setExportFormat] = React.useState<"md-single" | "md-zip" | "csv" | "json">("md-single");
@@ -274,7 +279,7 @@ export default function FindingsPage() {
     });
   }, []);
 
-  // 打开导出弹窗时,若有勾选项则默认范围切到「选中」,否则「当前筛选」。
+  // Al abrir el diálogo de exportación, si hay elementos marcados el alcance predeterminado pasa a «selección»; si no, a «filtro actual».
   function openExport() {
     setExportScope(selectedIds.size > 0 ? "selected" : "filtered");
     setExportOpen(true);
@@ -290,9 +295,9 @@ export default function FindingsPage() {
         ids: [...selectedIds],
       });
       setExportOpen(false);
-      toast.success("Export file download started");
+      toast.success("Descarga del archivo iniciada");
     } catch (e) {
-      toast.error(`Export failed: ${(e as Error).message}`);
+      toast.error(`No se pudo exportar: ${(e as Error).message}`);
     } finally {
       setExporting(false);
     }
@@ -311,10 +316,10 @@ export default function FindingsPage() {
   groupFindingsRef.current = groupFindings;
   visibleGroupKeysRef.current = new Set(groups.map(findingGroupKey));
 
-  // 资产视图右侧列表 = 平铺列表 + 选中子树的筛选,所以两个视图共用一份列表状态。
+  // La lista derecha de la vista de activos = lista plana + filtro del subárbol seleccionado, así que ambas vistas comparten un mismo estado de lista.
   const activeAssetScope = view === "asset" ? assetScope : null;
 
-  // loadFlat 拉取平铺视图的当前页;task 筛选交给后端,与分组视图共用同一批筛选条件。
+  // loadFlat obtiene la página actual de la vista plana; el filtro task lo aplica el backend y comparte las mismas condiciones que la vista agrupada.
   const loadFlat = React.useCallback(async () => {
     const requestFilter = filterFingerprint;
     if (activeFilterFingerprint.current !== requestFilter) return;
@@ -336,13 +341,13 @@ export default function FindingsPage() {
       setFlat({ items: result.items, total: result.total, loaded: true, loading: false });
     } catch {
       if (request !== flatRequest.current || activeFilterFingerprint.current !== requestFilter) return;
-      // Polling keeps the last successful snapshot visible.
+      // El sondeo mantiene visible la última instantánea obtenida correctamente.
       setFlat((current) => ({ ...current, loading: false }));
     }
   }, [activeAssetScope, filterFingerprint, flatPage, flatPageSize, severity, status, vulnclass, task, query, sort]);
 
-  // loadAssetTree 取整棵资产树。树不随选中节点变化(否则选一下就塌成一条链),
-  // 所以这里不带 assetScope。
+  // loadAssetTree obtiene el árbol de activos completo. El árbol no cambia con el nodo seleccionado (si
+  // no, al elegir uno se reduciría a una sola cadena), por eso aquí no se envía assetScope.
   const loadAssetTree = React.useCallback(async () => {
     const requestFilter = filterFingerprint;
     if (activeFilterFingerprint.current !== requestFilter) return;
@@ -362,7 +367,7 @@ export default function FindingsPage() {
     } catch (e) {
       if (request !== assetTreeRequest.current || activeFilterFingerprint.current !== requestFilter) return;
       setAssetTree((current) => ({ ...current, loading: false }));
-      toast.error(`Asset tree failed to load: ${(e as Error).message}`);
+      toast.error(`No se pudo cargar el árbol de activos: ${(e as Error).message}`);
     }
   }, [filterFingerprint, severity, status, vulnclass, task, query, sort]);
 
@@ -386,7 +391,7 @@ export default function FindingsPage() {
       setGroupTotal(result.total);
       setTotal(result.finding_total);
     } catch {
-      // Polling keeps the last successful snapshot visible.
+      // El sondeo mantiene visible la última instantánea obtenida correctamente.
     }
   }, [filterFingerprint, page, pageSize, severity, status, vulnclass, task, query, sort]);
 
@@ -473,17 +478,18 @@ export default function FindingsPage() {
     [expandedGroups, groupFindings, loadGroup],
   );
 
-  // 行内改动后刷新当前视图:平铺视图重拉当前页,分组视图刷组头 + 该发现所在的组。
+  // Actualiza la vista actual después de un cambio en línea: la vista plana vuelve a pedir la página
+  // actual; la agrupada actualiza los encabezados de grupo + el grupo al que pertenece el hallazgo.
   const refreshAfterMutation = React.useCallback(
     (finding: Finding, removed = false) => {
       if (view === "asset") {
-        // 资产视图不轮询,所以改完要顺带把树的计数也重新算一次。
+        // La vista de activos no hace sondeo, así que después de un cambio también hay que recalcular los conteos del árbol.
         void loadFlat();
         void loadAssetTree();
         return;
       }
       if (view === "flat") {
-        // 删空最后一页时,页码由越界修正 effect 回退并连带重新加载。
+        // Al vaciar la última página, el effect que corrige el desborde retrocede el número de página y de paso recarga.
         void loadFlat();
         return;
       }
@@ -499,7 +505,7 @@ export default function FindingsPage() {
     [loadAssetTree, loadFlat, loadGroup, refreshGroups, view],
   );
 
-  // Reset every view's pagination and expansion when a shared finding filter changes.
+  // Restablece la paginación y la expansión de todas las vistas cuando cambia un filtro compartido de hallazgos.
   React.useEffect(() => {
     void filterFingerprint;
     setPage(1);
@@ -508,31 +514,33 @@ export default function FindingsPage() {
     setGroupFindings({});
     setFlatPage(1);
     setFlat(EMPTY_FLAT_STATE);
-    // 筛选变了树也会变,原先选中的节点可能已经不在树里,退回「全部资产」。
+    // Si cambian los filtros también cambia el árbol; el nodo seleccionado puede ya no estar en él, así que se vuelve a «Todos los activos».
     setAssetScope(null);
     setAssetTree(EMPTY_ASSET_TREE);
   }, [filterFingerprint]);
 
-  // 换资产节点等于换了一份结果集,回到第一页。
+  // Cambiar de nodo de activo equivale a cambiar de conjunto de resultados: se vuelve a la primera página.
   React.useEffect(() => {
     void assetScope;
     setFlatPage(1);
   }, [assetScope]);
 
-  // 资产树只在进入视图 / 筛选变化时查一次(以及本页改动发现后由
-  // refreshAfterMutation 主动重拉),不做轮询。
+  // El árbol de activos solo se consulta una vez al entrar a la vista / cambiar los filtros (y cuando
+  // refreshAfterMutation lo vuelve a pedir tras modificar un hallazgo en esta página); no hay sondeo.
   React.useEffect(() => {
     if (!preferencesHydrated || view !== "asset") return;
-    void activeRetestFingerprint; // 复测结束可能改变状态筛选下的资产计数。
+    void activeRetestFingerprint; // El fin de una nueva prueba puede cambiar los conteos de activos según el filtro de estado.
     void loadAssetTree();
   }, [activeRetestFingerprint, loadAssetTree, preferencesHydrated, view]);
 
-  // 只轮询当前视图:平铺视图刷当前页,分组视图刷组头与每个已展开的组(其分页彼此独立)。
-  // 资产视图只查一次(见下面的 return),它的左树是导航结构,没必要每 5 秒重算。
-  // 等偏好水合后再发首个请求,否则会先按默认视图/筛选白拉一次。
+  // Solo se sondea la vista actual: la plana actualiza la página actual; la agrupada actualiza los
+  // encabezados de grupo y cada grupo expandido (cada uno con su propia paginación).
+  // La vista de activos se consulta una sola vez (ver el return de abajo): su árbol izquierdo es una
+  // estructura de navegación y no hace falta recalcularlo cada 5 segundos.
+  // La primera solicitud espera a que se hidraten las preferencias; si no, se haría una consulta inútil con la vista/filtros predeterminados.
   React.useEffect(() => {
     if (!preferencesHydrated) return;
-    void activeRetestFingerprint; // 包括不定时轮询的资产视图，也在复测结束后刷新处置状态。
+    void activeRetestFingerprint; // También en la vista de activos, que no se sondea periódicamente, se actualiza el estado de gestión al terminar la nueva prueba.
     const refresh = () => {
       if (view === "flat" || view === "asset") {
         if (!flatStateRef.current.loading) void loadFlat();
@@ -562,8 +570,8 @@ export default function FindingsPage() {
     if (flatPage > lastPage) setFlatPage(lastPage);
   }, [flat.loaded, flat.total, flatPage, flatPageSize]);
 
-  // Whole-table aggregates (stat cards + vuln-class options) — independent of the
-  // current page, so they stay exact.
+  // Agregados de toda la tabla (tarjetas de estadísticas + opciones de clase de vulnerabilidad):
+  // independientes de la página actual, así que se mantienen exactos.
   React.useEffect(() => {
     let alive = true;
     const load = () => {
@@ -576,7 +584,7 @@ export default function FindingsPage() {
           }
         })
         .catch(() => {
-          // Keep the previous aggregate snapshot until the next poll.
+          // Conserva la instantánea anterior de agregados hasta el siguiente sondeo.
         });
     };
     load();
@@ -599,7 +607,7 @@ export default function FindingsPage() {
     }
   }, [stats, statsLoaded, task, vulnclass]);
 
-  // updateStatus optimistically flips one finding's triage state, reverting on error.
+  // updateStatus cambia de forma optimista el estado de triaje de un hallazgo y lo revierte si hay error.
   const updateStatus = React.useCallback(
     async (f: Finding, next: FindingStatus) => {
       if (!f.finding_id || next === f.status) return;
@@ -607,13 +615,13 @@ export default function FindingsPage() {
       setFindings((cur) => cur.map((x) => (isSameFinding(x, f) ? { ...x, status: next } : x)));
       try {
         await api.setFindingStatus(f.finding_id, next);
-        toast.success(`Marked as “${statusMeta("finding", next).label}”`);
-        // refresh stat cards (pending count) and drop the row if it no longer matches the status filter
+        toast.success(`Marcado como “${statusMeta("finding", next).label}”`);
+        // actualiza las tarjetas de estadísticas (conteo de pendientes) y quita la fila si ya no coincide con el filtro de estado
         api
           .findingStats()
           .then(setStats)
           .catch(() => {
-            // The row update remains valid even if the aggregate refresh fails.
+            // La actualización de la fila sigue siendo válida aunque falle la actualización de los agregados.
           });
         if (status !== "all" && next !== status) {
           setFindings((cur) => cur.filter((x) => !isSameFinding(x, f)));
@@ -623,22 +631,23 @@ export default function FindingsPage() {
         refreshAfterMutation(f);
       } catch (e) {
         setFindings((cur) => cur.map((x) => (isSameFinding(x, f) ? { ...x, status: prev } : x)));
-        toast.error(`Update failed: ${(e as Error).message}`);
+        toast.error(`No se pudo actualizar: ${(e as Error).message}`);
       }
     },
     [refreshAfterMutation, setFindings, status],
   );
 
-  // 行内展开的详细报告缓存按全局稳定行键存。report 是大段 Markdown,列表查询不带它,
-  // 故展开时才按 finding_id 单独拉取一次;done 且文本为空 = 该漏洞暂无报告。
+  // La caché de informes detallados de la expansión en línea se indexa por la clave de fila estable y
+  // global. report es un Markdown extenso que la consulta de lista no incluye, por eso se obtiene una sola
+  // vez por finding_id al expandir; done con texto vacío = esa vulnerabilidad aún no tiene informe.
   const [reports, setReports] = React.useState<Record<string, FindingReport>>({});
 
-  // 行内可编辑缓冲:当前展开行的名称/类别/严重等级,展开时用该行数据初始化,收起清空。
-  // 单行展开,故一份缓冲即可。
+  // Búfer editable en línea: nombre/categoría/severidad de la fila expandida; se inicializa con los datos
+  // de esa fila al expandir y se vacía al contraer. Solo se expande una fila, así que basta un búfer.
   const [edit, setEdit] = React.useState<FindingEdit | null>(null);
   const [saving, setSaving] = React.useState(false);
 
-  // toggle 展开/收起一行;新展开时初始化编辑缓冲,并(尚未取过时)按 finding_id 拉一次报告缓存。
+  // toggle expande/contrae una fila; al expandir una nueva inicializa el búfer de edición y (si aún no se obtuvo) pide el informe por finding_id y lo guarda en caché.
   const toggleRow = React.useCallback(
     (f: Finding) => {
       const key = findingRowKey(f);
@@ -660,7 +669,8 @@ export default function FindingsPage() {
     [expanded, reports],
   );
 
-  // saveEdit 保存当前展开行的名称/类别/严重等级,回写本地列表并刷新统计(类别下拉/严重计数可能变)。
+  // saveEdit guarda el nombre/categoría/severidad de la fila expandida, los escribe en la lista local y
+  // actualiza las estadísticas (pueden cambiar el desplegable de categorías y los conteos por severidad).
   const saveEdit = React.useCallback(
     async (f: Finding) => {
       if (!f.finding_id || !edit) return;
@@ -678,16 +688,16 @@ export default function FindingsPage() {
               : x,
           ),
         );
-        toast.success("Saved");
+        toast.success("Guardado");
         api
           .findingStats()
           .then(setStats)
           .catch(() => {
-            // The edit remains valid even if the aggregate refresh fails.
+            // La edición sigue siendo válida aunque falle la actualización de los agregados.
           });
         refreshAfterMutation(f);
       } catch (e) {
-        toast.error(`Save failed: ${(e as Error).message}`);
+        toast.error(`No se pudo guardar: ${(e as Error).message}`);
       } finally {
         setSaving(false);
       }
@@ -695,7 +705,7 @@ export default function FindingsPage() {
     [edit, refreshAfterMutation, setFindings],
   );
 
-  // deleteFinding 删除一个漏洞(需二次确认):删成功后从列表移除、收起行、刷新统计。
+  // deleteFinding elimina una vulnerabilidad (requiere segunda confirmación): si tiene éxito, la quita de la lista, contrae la fila y actualiza las estadísticas.
   const deleteFinding = React.useCallback(
     async (f: Finding) => {
       if (!f.finding_id) return;
@@ -711,16 +721,16 @@ export default function FindingsPage() {
         setFlat((cur) => ({ ...cur, total: Math.max(0, cur.total - 1) }));
         const rowKey = findingRowKey(f);
         setExpanded((cur) => (cur === rowKey ? null : cur));
-        toast.success("Vulnerability deleted");
+        toast.success("Vulnerabilidad eliminada");
         api
           .findingStats()
           .then(setStats)
           .catch(() => {
-            // The deletion remains valid even if the aggregate refresh fails.
+            // La eliminación sigue siendo válida aunque falle la actualización de los agregados.
           });
         refreshAfterMutation(f, true);
       } catch (e) {
-        toast.error(`Delete failed: ${(e as Error).message}`);
+        toast.error(`No se pudo eliminar: ${(e as Error).message}`);
       }
     },
     [refreshAfterMutation, setFindings],
@@ -738,30 +748,31 @@ export default function FindingsPage() {
       const result = await api.deepenFinding(deepenFinding.finding_id, deepenDescription.trim());
       toast.success(
         result.queued
-          ? `Deep Intent #${result.intent_id} In task queue`
-          : `Created high-priority Worker intent #${result.intent_id}`,
+          ? `La intención de profundización #${result.intent_id} ya está en la cola de la tarea`
+          : `Intención #${result.intent_id} de alta prioridad creada para un worker`,
       );
       refreshAfterMutation(deepenFinding);
       setDeepenFinding(null);
       setDeepenDescription("");
     } catch (error) {
-      toast.error(`Submission failed: ${(error as Error).message}`);
+      toast.error(`No se pudo enviar: ${(error as Error).message}`);
     } finally {
       setDeepening(false);
     }
   }
 
   const statCards = [
-    { label: "Total findings", value: stats.total, icon: BugIcon },
-    { label: "Pending", value: stats.pending, tone: "text-amber-500", icon: ClockIcon },
-    { label: "Severe", value: stats.critical, tone: "text-rose-600", icon: ShieldAlertIcon },
-    { label: "High Risk", value: stats.high, tone: "text-red-500", icon: TriangleAlertIcon },
-    { label: "Medium Risk", value: stats.medium, tone: "text-amber-500", icon: TriangleAlertIcon },
-    { label: "Low Risk", value: stats.low, tone: "text-slate-500", icon: InfoIcon },
+    { label: "Total de hallazgos", value: stats.total, icon: BugIcon },
+    { label: "Pendiente", value: stats.pending, tone: "text-amber-500", icon: ClockIcon },
+    { label: "Crítica", value: stats.critical, tone: "text-rose-600", icon: ShieldAlertIcon },
+    { label: "Alta", value: stats.high, tone: "text-red-500", icon: TriangleAlertIcon },
+    { label: "Media", value: stats.medium, tone: "text-amber-500", icon: TriangleAlertIcon },
+    { label: "Baja", value: stats.low, tone: "text-slate-500", icon: InfoIcon },
   ];
 
-  // 导出弹窗里「当前筛选」的条数:两个视图的筛选一致,只是统计口径来源不同。
-  // 平铺与资产视图共用 flat 列表状态,分组视图的口径来自组接口的 finding_total。
+  // Cantidad de elementos del «filtro actual» en el diálogo de exportación: los filtros son iguales en
+  // ambas vistas; solo cambia la fuente del conteo. La vista plana y la de activos comparten el estado de
+  // lista flat; en la vista agrupada el conteo viene de finding_total de la interfaz de grupos.
   const filteredTotal = view === "grouped" ? total : flat.total;
   const assetPath = React.useMemo(
     () => (view === "asset" ? assetPathOf(assetTree.nodes, assetScope) : []),
@@ -786,7 +797,7 @@ export default function FindingsPage() {
     onDelete: deleteFinding,
   };
 
-  // 平铺视图与资产视图右侧是同一张表 + 同一份分页,只是筛选条件不同。
+  // La vista plana y la parte derecha de la vista de activos son la misma tabla + la misma paginación; solo difieren las condiciones de filtro.
   const flatListCard = (
     <Card className="gap-0 py-0">
       <CardContent className="px-0">
@@ -796,7 +807,7 @@ export default function FindingsPage() {
           </div>
         ) : (
           <>
-            <FindingsTable items={flat.items} selectAllLabel="Select all on current page" {...rowProps} />
+            <FindingsTable items={flat.items} selectAllLabel="Seleccionar toda la página actual" {...rowProps} />
             <TablePagination
               page={flatPage}
               pageSize={flatPageSize}
@@ -818,14 +829,14 @@ export default function FindingsPage() {
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Discover</h1>
-          <p className="text-muted-foreground text-sm">Cross-task vulnerability summary</p>
+          <h1 className="text-xl font-semibold tracking-tight">Hallazgos</h1>
+          <p className="text-muted-foreground text-sm">Resumen de vulnerabilidades de todas las tareas</p>
         </div>
         <Tabs value={view} onValueChange={(v) => setView(v as FindingView)}>
           <TabsList>
-            <TabsTrigger value="flat">All Findings</TabsTrigger>
-            <TabsTrigger value="grouped">Group by Task</TabsTrigger>
-            <TabsTrigger value="asset">By Asset</TabsTrigger>
+            <TabsTrigger value="flat">Todos los hallazgos</TabsTrigger>
+            <TabsTrigger value="grouped">Agrupar por tarea</TabsTrigger>
+            <TabsTrigger value="asset">Por activo</TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
@@ -853,8 +864,8 @@ export default function FindingsPage() {
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search Vulnerability Content"
-              aria-label="Search Vulnerability Content"
+              placeholder="Buscar en las vulnerabilidades"
+              aria-label="Buscar en las vulnerabilidades"
             />
             <InputGroupAddon>
               <SearchIcon aria-hidden="true" />
@@ -871,14 +882,14 @@ export default function FindingsPage() {
           >
             {(
               [
-                ["all", "All"],
-                ["critical", "Severe"],
-                ["high", "High Risk"],
-                ["medium", "Medium Risk"],
-                ["low", "Low Risk"],
+                ["all", "Todo"],
+                ["critical", "Crítica"],
+                ["high", "Alta"],
+                ["medium", "Media"],
+                ["low", "Baja"],
               ] as const
             ).map(([val, label]) => (
-              <ToggleGroupItem key={val} value={val} aria-label={`By${label}Level Filter`}>
+              <ToggleGroupItem key={val} value={val} aria-label={`Filtrar por severidad ${label}`}>
                 {label}
               </ToggleGroupItem>
             ))}
@@ -886,10 +897,10 @@ export default function FindingsPage() {
 
           <Select value={status} onValueChange={(v) => setStatus(v as "all" | FindingStatus)}>
             <SelectTrigger size="sm" className="w-32">
-              <SelectValue placeholder="Status" />
+              <SelectValue placeholder="Estado" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All statuses</SelectItem>
+              <SelectItem value="all">Todos los estados</SelectItem>
               {FINDING_STATUSES.map((st) => (
                 <SelectItem key={st} value={st}>
                   {statusMeta("finding", st).label}
@@ -900,10 +911,10 @@ export default function FindingsPage() {
 
           <Select value={vulnclass} onValueChange={setVulnclass}>
             <SelectTrigger size="sm" className="w-40">
-              <SelectValue placeholder="Vulnerability Type" />
+              <SelectValue placeholder="Tipo de vulnerabilidad" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Types</SelectItem>
+              <SelectItem value="all">Todos los tipos</SelectItem>
               {stats.vulnclasses.map((vc) => (
                 <SelectItem key={vc} value={vc}>
                   {vc}
@@ -914,14 +925,14 @@ export default function FindingsPage() {
 
           <Select value={task} onValueChange={setTask}>
             <SelectTrigger size="sm" className="w-48">
-              <SelectValue placeholder="Task" />
+              <SelectValue placeholder="Tarea" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Tasks</SelectItem>
-              <SelectItem value={UNASSIGNED_TASK}>Unlinked / Task Deleted</SelectItem>
+              <SelectItem value="all">Todas las tareas</SelectItem>
+              <SelectItem value={UNASSIGNED_TASK}>Sin asociar / tarea eliminada</SelectItem>
               {(stats.tasks ?? []).map((t) => {
                 const id = String(t.id);
-                const label = t.name || t.description || `Task #${id} (Deleted) `;
+                const label = t.name || t.description || `Tarea #${id} (eliminada) `;
                 return (
                   <SelectItem key={id} value={id}>
                     <span className="flex w-full items-center gap-2">
@@ -944,17 +955,17 @@ export default function FindingsPage() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="severity">By Severity</SelectItem>
-              <SelectItem value="time">By Time</SelectItem>
+              <SelectItem value="severity">Por severidad</SelectItem>
+              <SelectItem value="time">Por fecha</SelectItem>
             </SelectContent>
           </Select>
 
           <div className="ml-auto flex items-center gap-3">
             {selectedIds.size > 0 && (
-              <span className="text-xs text-muted-foreground tabular-nums">Selected {selectedIds.size} items</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{selectedIds.size} seleccionadas</span>
             )}
             <Button size="sm" variant="outline" onClick={openExport}>
-              <DownloadIcon /> Export
+              <DownloadIcon /> Exportar
             </Button>
           </div>
         </div>
@@ -990,7 +1001,7 @@ export default function FindingsPage() {
                   className={cn("hover:text-foreground", assetScope === null && "font-medium text-foreground")}
                   onClick={() => setAssetScope(null)}
                 >
-                  All assets
+                  Todos los activos
                 </button>
                 {assetPath.map((node) => (
                   <React.Fragment key={node.key}>
@@ -1008,7 +1019,7 @@ export default function FindingsPage() {
                     </button>
                   </React.Fragment>
                 ))}
-                <span className="ml-auto shrink-0 text-xs tabular-nums">Total {flat.total} items</span>
+                <span className="ml-auto shrink-0 text-xs tabular-nums">{flat.total} en total</span>
               </div>
               {flatListCard}
             </div>
@@ -1047,13 +1058,13 @@ export default function FindingsPage() {
                         <div className="flex min-w-0 flex-col gap-1">
                           <CardTitle className="truncate text-sm">
                             {group.task_id === null
-                              ? "Unlinked / Task Deleted"
+                              ? "Sin asociar / tarea eliminada"
                               : group.task_name
-                                ? `${group.task_name} (Task #${group.task_id}) `
-                                : `Task #${group.task_id}`}
+                                ? `${group.task_name} (Tarea #${group.task_id}) `
+                                : `Tarea #${group.task_id}`}
                           </CardTitle>
                           <CardDescription className="truncate" title={group.task_description}>
-                            {group.task_description || "Source task unavailable"}
+                            {group.task_description || "Tarea de origen no disponible"}
                           </CardDescription>
                         </div>
                       </button>
@@ -1076,7 +1087,7 @@ export default function FindingsPage() {
                           <Button size="icon-sm" variant="ghost" asChild>
                             <Link
                               href={`/function/tasks/detail?id=${group.task_id}`}
-                              aria-label={`View task #${group.task_id}`}
+                              aria-label={`Ver tarea #${group.task_id}`}
                             >
                               <ArrowUpRightIcon />
                             </Link>
@@ -1093,7 +1104,11 @@ export default function FindingsPage() {
                         </div>
                       ) : (
                         <>
-                          <FindingsTable items={state.items} selectAllLabel="Select all on current page of this group" {...rowProps} />
+                          <FindingsTable
+                            items={state.items}
+                            selectAllLabel="Seleccionar todo este grupo en la página actual"
+                            {...rowProps}
+                          />
                           <TablePagination
                             page={state.page}
                             pageSize={state.pageSize}
@@ -1110,7 +1125,9 @@ export default function FindingsPage() {
             })}
             {groups.length === 0 && (
               <Card>
-                <CardContent className="py-12 text-center text-sm text-muted-foreground">No matching findings.</CardContent>
+                <CardContent className="py-12 text-center text-sm text-muted-foreground">
+                  Ningún hallazgo coincide.
+                </CardContent>
               </Card>
             )}
             <TablePagination
@@ -1159,25 +1176,26 @@ export default function FindingsPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Deep exploit</DialogTitle>
+            <DialogTitle>Explotación en profundidad</DialogTitle>
             <DialogDescription className="break-words">
-              Will be in the original task #{deepenFinding?.task_id} Create a priority 10 Worker intent, performing secondary verification based on the current vulnerability:
+              Se creará en la tarea original #{deepenFinding?.task_id} una intención de prioridad 10 para un worker, que
+              hará una verificación adicional a partir de esta vulnerabilidad:{" "}
               {deepenFinding?.name || deepenFinding?.vulnclass || deepenFinding?.summary}
             </DialogDescription>
           </DialogHeader>
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="finding-deepen-description">Exploit description</FieldLabel>
+              <FieldLabel htmlFor="finding-deepen-description">Descripción de la explotación</FieldLabel>
               <Textarea
                 id="finding-deepen-description"
                 value={deepenDescription}
                 onChange={(event) => setDeepenDescription(event.target.value)}
                 maxLength={4000}
-                placeholder="Describe the exploit path, boundary conditions, target, or expected evidence to verify"
+                placeholder="Describe la ruta de explotación, las condiciones límite, el objetivo o la evidencia esperada que quieres verificar"
                 disabled={deepening}
               />
               <FieldDescription className="flex justify-between gap-3">
-                <span>The new intent will inherit the asset anchor of this vulnerability.</span>
+                <span>La nueva intención heredará el activo ancla de esta vulnerabilidad.</span>
                 <span className="shrink-0 tabular-nums">{deepenDescription.length} / 4000</span>
               </FieldDescription>
             </Field>
@@ -1191,11 +1209,10 @@ export default function FindingsPage() {
               }}
               disabled={deepening}
             >
-              Cancel
+              Cancelar
             </Button>
             <Button onClick={submitDeepen} disabled={deepening || !deepenDescription.trim()}>
-              {deepening && <Spinner data-icon="inline-start" />}
-              Create deep intent
+              {deepening && <Spinner data-icon="inline-start" />}Crear intención de profundización
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1204,45 +1221,49 @@ export default function FindingsPage() {
       <Dialog open={exportOpen} onOpenChange={setExportOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Export Findings</DialogTitle>
-            <DialogDescription>Select export range and format; the browser will automatically download after generation.</DialogDescription>
+            <DialogTitle>Exportar hallazgos</DialogTitle>
+            <DialogDescription>
+              Elige el alcance y el formato; el navegador descargará el archivo automáticamente al generarse.
+            </DialogDescription>
           </DialogHeader>
 
           <div className="flex flex-col gap-5 py-1">
             <div className="flex flex-col gap-2">
-              <span className="text-xs text-muted-foreground">Export Scope</span>
+              <span className="text-xs text-muted-foreground">Alcance de la exportación</span>
               <RadioGroup value={exportScope} onValueChange={(v) => setExportScope(v as typeof exportScope)}>
                 <label htmlFor="export-scope-filtered" className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem id="export-scope-filtered" value="filtered" /> Export current filtered results (total {filteredTotal}{" "}
-                  items)
+                  <RadioGroupItem id="export-scope-filtered" value="filtered" /> Exportar los resultados filtrados (
+                  {filteredTotal} en total)
                 </label>
                 <label htmlFor="export-scope-all" className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem id="export-scope-all" value="all" /> Export All
+                  <RadioGroupItem id="export-scope-all" value="all" /> Exportar todo
                 </label>
                 <label
                   htmlFor="export-scope-selected"
                   className={cn("flex items-center gap-2 text-sm", selectedIds.size === 0 && "text-muted-foreground")}
                 >
                   <RadioGroupItem id="export-scope-selected" value="selected" disabled={selectedIds.size === 0} />
-                  Export Selected {selectedIds.size} items
+                  Exportar {selectedIds.size} seleccionados
                 </label>
               </RadioGroup>
             </div>
 
             <div className="flex flex-col gap-2">
-              <span className="text-xs text-muted-foreground">Export Format</span>
+              <span className="text-xs text-muted-foreground">Formato de exportación</span>
               <RadioGroup value={exportFormat} onValueChange={(v) => setExportFormat(v as typeof exportFormat)}>
                 <label htmlFor="export-format-md-single" className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem id="export-format-md-single" value="md-single" /> Markdown Summary Report (single .md file)
+                  <RadioGroupItem id="export-format-md-single" value="md-single" /> Informe resumen en Markdown (un solo
+                  archivo .md)
                 </label>
                 <label htmlFor="export-format-md-zip" className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem id="export-format-md-zip" value="md-zip" /> Markdown Split into separate files (one .md per vulnerability) and package .zip)
+                  <RadioGroupItem id="export-format-md-zip" value="md-zip" /> Markdown en archivos separados (un .md por
+                  vulnerabilidad, en un .zip)
                 </label>
                 <label htmlFor="export-format-csv" className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem id="export-format-csv" value="csv" /> CSV Table (.csv)
+                  <RadioGroupItem id="export-format-csv" value="csv" /> Tabla CSV (.csv)
                 </label>
                 <label htmlFor="export-format-json" className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem id="export-format-json" value="json" /> JSON（.json）
+                  <RadioGroupItem id="export-format-json" value="json" /> JSON (.json)
                 </label>
               </RadioGroup>
             </div>
@@ -1250,10 +1271,10 @@ export default function FindingsPage() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setExportOpen(false)} disabled={exporting}>
-              Cancel
+              Cancelar
             </Button>
             <Button onClick={doExport} disabled={exporting || (exportScope === "selected" && selectedIds.size === 0)}>
-              <DownloadIcon /> {exporting ? "Exporting…" : "Export"}
+              <DownloadIcon /> {exporting ? "Exportando…" : "Exportar"}
             </Button>
           </DialogFooter>
         </DialogContent>

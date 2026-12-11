@@ -30,7 +30,7 @@ func decodeConversationRequest(w http.ResponseWriter, r *http.Request, value any
 	if err := decode(r, value); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+			writeErr(w, http.StatusRequestEntityTooLarge, "El cuerpo de la solicitud es demasiado grande")
 		} else {
 			writeErr(w, http.StatusBadRequest, err.Error())
 		}
@@ -39,12 +39,12 @@ func decodeConversationRequest(w http.ResponseWriter, r *http.Request, value any
 	return true
 }
 
-// ---------- conversations (chat page) ----------
+// ---------- conversaciones (página de chat) ----------
 //
-// A conversation is a ChatGPT-style thread bound to an agent key, independent of
-// the pentest task graph. Turns run on ChatAgent; steps persist to
-// conversation_activities and the browser POLLS ?since=cursor for live updates
-// (no per-conversation SSE broadcaster needed).
+// Una conversación es un hilo al estilo ChatGPT vinculado a una clave de agente, independiente del
+// grafo de la tarea de pentesting. Los turnos corren en ChatAgent; los pasos se persisten en
+// conversation_activities y el navegador CONSULTA periódicamente ?since=cursor para recibir
+// actualizaciones en vivo (no hace falta un Broadcaster SSE por conversación).
 
 type conversationListItem struct {
 	*db.Conversation
@@ -85,11 +85,11 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	req.AgentKey = strings.TrimSpace(req.AgentKey)
 	if req.AgentKey == "" {
-		writeErr(w, 400, "agent_key 不能为空")
+		writeErr(w, 400, "agent_key no puede estar vacío")
 		return
 	}
 	if utf8.RuneCountInString(req.AgentKey) > maxConversationAgentKeyRunes {
-		writeErr(w, 400, fmt.Sprintf("agent_key 最多 %d 个字符", maxConversationAgentKeyRunes))
+		writeErr(w, 400, fmt.Sprintf("agent_key admite %d caracteres como máximo", maxConversationAgentKeyRunes))
 		return
 	}
 	a, err := pg.GetAgentByKey(req.AgentKey)
@@ -98,21 +98,21 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		writeErr(w, 404, "agent 不存在")
+		writeErr(w, 404, "El agente no existe")
 		return
 	}
 	if req.LLMProfileID != nil {
 		if _, ok := s.loadProfileConfig(*req.LLMProfileID); !ok {
-			writeErr(w, 400, "指定的 LLM 配置不存在或未设置 API Key")
+			writeErr(w, 400, "La configuración de LLM indicada no existe o no tiene API Key")
 			return
 		}
 	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
-		title = "新对话"
+		title = "Nueva conversación"
 	}
 	if utf8.RuneCountInString(title) > maxConversationTitleRunes {
-		writeErr(w, 400, fmt.Sprintf("标题最多 %d 个字符", maxConversationTitleRunes))
+		writeErr(w, 400, fmt.Sprintf("El título admite %d caracteres como máximo", maxConversationTitleRunes))
 		return
 	}
 	c, err := pg.CreateConversation(req.AgentKey, title, req.LLMProfileID)
@@ -129,14 +129,14 @@ func (s *Server) pgUpdateConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		LLMProfileID *int64 `json:"llm_profile_id"` // null clears the override
+		LLMProfileID *int64 `json:"llm_profile_id"` // null quita la sobrescritura
 	}
 	if !decodeConversationRequest(w, r, &req) {
 		return
 	}
 	if req.LLMProfileID != nil {
 		if _, ok := s.loadProfileConfig(*req.LLMProfileID); !ok {
-			writeErr(w, 400, "指定的 LLM 配置不存在或未设置 API Key")
+			writeErr(w, 400, "La configuración de LLM indicada no existe o no tiene API Key")
 			return
 		}
 	}
@@ -147,7 +147,7 @@ func (s *Server) pgUpdateConversation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// convByID resolves the {id} path value to a conversation (404 if absent).
+// convByID resuelve el valor de ruta {id} a una conversación (404 si no existe).
 func (s *Server) convByID(w http.ResponseWriter, r *http.Request) (*db.DB, *db.Conversation, bool) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -155,7 +155,7 @@ func (s *Server) convByID(w http.ResponseWriter, r *http.Request) (*db.DB, *db.C
 	}
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "bad conversation id")
+		writeErr(w, 400, "El id de la conversación no es válido")
 		return nil, nil, false
 	}
 	c, err := pg.GetConversation(id)
@@ -164,7 +164,7 @@ func (s *Server) convByID(w http.ResponseWriter, r *http.Request) (*db.DB, *db.C
 		return nil, nil, false
 	}
 	if c == nil {
-		writeErr(w, 404, "conversation not found")
+		writeErr(w, 404, "La conversación no existe")
 		return nil, nil, false
 	}
 	return pg, c, true
@@ -183,17 +183,17 @@ func (s *Server) pgRenameConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Title == nil && req.Pinned == nil {
-		writeErr(w, 400, "至少需要提供 title 或 pinned")
+		writeErr(w, 400, "Se debe indicar al menos title o pinned")
 		return
 	}
 	if req.Title != nil {
 		title := strings.TrimSpace(*req.Title)
 		if title == "" {
-			writeErr(w, 400, "标题不能为空")
+			writeErr(w, 400, "El título no puede estar vacío")
 			return
 		}
 		if utf8.RuneCountInString(title) > maxConversationTitleRunes {
-			writeErr(w, 400, fmt.Sprintf("标题最多 %d 个字符", maxConversationTitleRunes))
+			writeErr(w, 400, fmt.Sprintf("El título admite %d caracteres como máximo", maxConversationTitleRunes))
 			return
 		}
 		req.Title = &title
@@ -204,7 +204,7 @@ func (s *Server) pgRenameConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if updated == nil {
-		writeErr(w, 404, "conversation not found")
+		writeErr(w, 404, "La conversación no existe")
 		return
 	}
 	writeJSON(w, 200, updated)
@@ -242,9 +242,9 @@ func (s *Server) cancelConversation(id int64) {
 	}
 }
 
-// pgDeleteConversationsBatch deletes up to 100 selected conversations in one
-// database statement. Missing ids are reported per item so a stale list does not
-// hide what was actually removed.
+// pgDeleteConversationsBatch elimina hasta 100 conversaciones seleccionadas en una sola sentencia
+// de base de datos. Los ids inexistentes se informan por elemento, para que una lista
+// desactualizada no oculte lo que realmente se eliminó.
 func (s *Server) pgDeleteConversationsBatch(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -260,7 +260,7 @@ func (s *Server) pgDeleteConversationsBatch(w http.ResponseWriter, r *http.Reque
 	seen := make(map[int64]struct{}, len(request.IDs))
 	for _, id := range request.IDs {
 		if id <= 0 {
-			writeErr(w, http.StatusBadRequest, "对话 id 无效")
+			writeErr(w, http.StatusBadRequest, "El id de la conversación no es válido")
 			return
 		}
 		if _, exists := seen[id]; exists {
@@ -270,7 +270,7 @@ func (s *Server) pgDeleteConversationsBatch(w http.ResponseWriter, r *http.Reque
 		ids = append(ids, id)
 	}
 	if len(ids) == 0 || len(ids) > maxConversationDeleteBatch {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("ids 数量必须为 1-%d", maxConversationDeleteBatch))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("ids debe tener entre 1 y %d elementos", maxConversationDeleteBatch))
 		return
 	}
 	for _, id := range ids {
@@ -300,9 +300,10 @@ func (s *Server) pgDeleteConversationsBatch(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) convBusyKey(id int64) string { return "conv-" + strconv.FormatInt(id, 10) }
 
-// pgConversationMessages returns steps after ?since=cursor plus whether a turn is
-// still running (so the client knows to keep polling). Same item shape as the task
-// activity stream, so the frontend transcript renderer is reused verbatim.
+// pgConversationMessages devuelve los pasos posteriores a ?since=cursor y si todavía hay un turno
+// en ejecución (para que el cliente sepa si debe seguir consultando). Los elementos tienen la misma
+// forma que el stream de actividad de la tarea, así que el renderizador de transcripciones del
+// frontend se reutiliza tal cual.
 func (s *Server) pgConversationMessages(w http.ResponseWriter, r *http.Request) {
 	pg, c, ok := s.convByID(w, r)
 	if !ok {
@@ -314,8 +315,9 @@ func (s *Server) pgConversationMessages(w http.ResponseWriter, r *http.Request) 
 	running := s.chatBusy[s.convBusyKey(c.ID)]
 	s.chatMu.Unlock()
 
-	// Incremental tail: ?since=N returns steps after id N (ASC) — used by the live
-	// poll and the post-send fetch. A generous cap so a burst is never dropped.
+	// Cola incremental: ?since=N devuelve los pasos posteriores al id N (ASC); la usan la consulta
+	// periódica en vivo y la lectura posterior al envío. El tope es amplio para que una ráfaga nunca
+	// se pierda.
 	if sv := q.Get("since"); sv != "" {
 		since, _ := strconv.ParseInt(sv, 10, 64)
 		items, cursor, err := pg.ConvActivityList(c.ID, since, max(limit, 1000))
@@ -327,9 +329,9 @@ func (s *Server) pgConversationMessages(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// History page (reverse pagination): no ?since → the latest page; ?before=N →
-	// the page of older steps ending before id N. hasMore lets the client stop
-	// loading earlier history once the top of the thread is reached.
+	// Página de historial (paginación inversa): sin ?since → la página más reciente; ?before=N → la
+	// página de pasos más antiguos que termina antes del id N. hasMore permite que el cliente deje de
+	// cargar historial anterior al llegar al inicio del hilo.
 	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
 	items, hasMore, err := pg.ConvActivityPage(c.ID, before, limit)
 	if err != nil {
@@ -343,7 +345,7 @@ func (s *Server) pgConversationMessages(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, 200, map[string]any{"items": activityDTOs(items), "cursor": cursor, "running": running, "hasMore": hasMore})
 }
 
-// pgConversationMsgDetail lazily returns one step's full detail blob.
+// pgConversationMsgDetail devuelve de forma diferida el contenido completo del detalle de un paso.
 func (s *Server) pgConversationMsgDetail(w http.ResponseWriter, r *http.Request) {
 	pg, c, ok := s.convByID(w, r)
 	if !ok {
@@ -351,7 +353,7 @@ func (s *Server) pgConversationMsgDetail(w http.ResponseWriter, r *http.Request)
 	}
 	seq, ok := pathInt(r, "seq")
 	if !ok {
-		writeErr(w, 400, "bad seq")
+		writeErr(w, 400, "El valor de seq no es válido")
 		return
 	}
 	detail, err := pg.ConvActivityDetail(c.ID, seq)
@@ -362,9 +364,9 @@ func (s *Server) pgConversationMsgDetail(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, 200, map[string]any{"detail": detail})
 }
 
-// pgStopConversation aborts the in-flight run for one conversation (manual stop —
-// the run/stop button in the chat UI). It cancels only THIS session's agent run;
-// the P3 trigger queue is untouched, so the agent's next queued fire still starts.
+// pgStopConversation aborta la ejecución en curso de una conversación (detención manual: el botón
+// ejecutar/detener de la interfaz de chat). Cancela solo la ejecución del agente de ESTA sesión; la
+// cola de disparadores P3 no se toca, así que el siguiente disparo en cola del agente arranca igual.
 func (s *Server) pgStopConversation(w http.ResponseWriter, r *http.Request) {
 	_, c, ok := s.convByID(w, r)
 	if !ok {
@@ -375,16 +377,16 @@ func (s *Server) pgStopConversation(w http.ResponseWriter, r *http.Request) {
 	cancel := s.chatCancel[busyKey]
 	s.chatMu.Unlock()
 	if cancel == nil {
-		writeJSON(w, 200, map[string]any{"status": "idle"}) // nothing running
+		writeJSON(w, 200, map[string]any{"status": "idle"}) // no hay nada en ejecución
 		return
 	}
 	cancel(agent.AbortChatStoppedByUser)
 	writeJSON(w, 200, map[string]any{"status": "stopping"})
 }
 
-// pgSendConversationMessage persists the human turn, then runs the agent in the
-// background (steps stream to conversation_activities, polled by the client). One
-// in-flight turn per conversation.
+// pgSendConversationMessage persiste el turno humano y luego ejecuta el agente en segundo plano
+// (los pasos se van escribiendo en conversation_activities, que el cliente consulta). Un solo turno
+// en curso por conversación.
 func (s *Server) pgSendConversationMessage(w http.ResponseWriter, r *http.Request) {
 	pg, c, ok := s.convByID(w, r)
 	if !ok {
@@ -392,7 +394,7 @@ func (s *Server) pgSendConversationMessage(w http.ResponseWriter, r *http.Reques
 	}
 	var req struct {
 		Message     string           `json:"message"`
-		Attachments []chatAttachment `json:"attachments,omitempty"` // 方式1 上传的文件(路径相对会话工作目录)
+		Attachments []chatAttachment `json:"attachments,omitempty"` // archivos cargados con el método 1 (rutas relativas al directorio de trabajo de la sesión)
 	}
 	if err := decode(r, &req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -400,17 +402,17 @@ func (s *Server) pgSendConversationMessage(w http.ResponseWriter, r *http.Reques
 	}
 	msg := strings.TrimSpace(req.Message)
 	if msg == "" && len(req.Attachments) == 0 {
-		writeErr(w, 400, "消息不能为空")
+		writeErr(w, 400, "El mensaje no puede estar vacío")
 		return
 	}
 	agentMessage, ok := s.prepareChatMentionMessage(w, msg)
 	if !ok {
 		return
 	}
-	// Same resolution as the background runner: honour the agent binding / this
-	// conversation's chosen profile before falling back to the global config, so a
-	// conversation that picked a valid LLM is not rejected just because no global
-	// config is active.
+	// Misma resolución que el ejecutor en segundo plano: se respeta la vinculación del agente / el
+	// perfil elegido en esta conversación antes de recurrir a la configuración global, para que una
+	// conversación que eligió un LLM válido no se rechace solo porque no hay una configuración global
+	// activa.
 	if s.resolveChatAgent(c) == nil {
 		writeErr(w, 503, s.chatUnavailableReason())
 		return
@@ -420,18 +422,18 @@ func (s *Server) pgSendConversationMessage(w http.ResponseWriter, r *http.Reques
 	s.chatMu.Lock()
 	if s.chatBusy[busyKey] {
 		s.chatMu.Unlock()
-		writeErr(w, 409, "该会话正在处理上一条消息，请稍候")
+		writeErr(w, 409, "La conversación está procesando el mensaje anterior; espera un momento")
 		return
 	}
 	s.chatBusy[busyKey] = true
 	s.chatMu.Unlock()
 
-	// persist + float the human turn; auto-title the thread from the first message.
-	// Worker is the agent key (not "user") so the transcript stays a single lane
-	// (no worker chips) — the kind='user' already right-aligns it as a human bubble.
-	// With attachments, Detail carries {text, attachments} JSON so the transcript
-	// renders attachment cards; without, Detail is the full text (Summary is truncated,
-	// so the transcript lazy-loads Detail to show the message untruncated).
+	// persiste el turno humano y lo muestra; titula automáticamente el hilo con el primer mensaje.
+	// Worker es la clave del agente (no "user") para que la transcripción siga siendo un solo carril
+	// (sin etiquetas de worker); kind='user' ya lo alinea a la derecha como burbuja humana.
+	// Con adjuntos, Detail lleva el JSON {text, attachments} para que la transcripción muestre las
+	// tarjetas de adjuntos; sin ellos, Detail es el texto completo (Summary está truncado, así que la
+	// transcripción carga Detail de forma diferida para mostrar el mensaje sin truncar).
 	ua := userActivityWithAttachments(c.AgentKey, msg, req.Attachments)
 	ua.Summary = firstLine(msg, 200)
 	if ua.Detail == "" {
@@ -440,52 +442,52 @@ func (s *Server) pgSendConversationMessage(w http.ResponseWriter, r *http.Reques
 	if _, err := pg.AppendConvActivity(c.ID, ua); err != nil {
 		log.Printf("[conv %d] append user msg failed: %v", c.ID, err)
 	}
-	if c.Title == "" || c.Title == "新对话" {
+	if c.Title == "" || c.Title == "Nueva conversación" || c.Title == "新对话" {
 		title := firstLine(msg, 40)
 		if title == "" {
-			title = "附件消息"
+			title = "Mensaje con adjuntos"
 		}
 		_ = pg.RenameConversation(c.ID, title)
 	}
 	_ = pg.TouchConversation(c.ID)
 
-	// Append the uploaded files' ABSOLUTE paths so the ChatAgent opens them with its
-	// Read/Bash tools. baseDir = the agent's per-session CWD (<workDir>/sessions/
-	// conv-<id>/), matching chatUpload's landing dir and agent/chat.go's sessionWorkDir
-	// — busyKey == convBusyKey(c.ID) == "conv-<id>" == that session id.
+	// Agrega las rutas ABSOLUTAS de los archivos cargados para que ChatAgent los abra con sus
+	// herramientas Read/Bash. baseDir = el CWD por sesión del agente (<workDir>/sessions/
+	// conv-<id>/), que coincide con el directorio donde los deja chatUpload y con sessionWorkDir de
+	// agent/chat.go: busyKey == convBusyKey(c.ID) == "conv-<id>" == ese id de sesión.
 	baseDir := filepath.Join(s.m.dir, "sessions", busyKey)
 	s.runConversation(c, composeAgentMessage(agentMessage, req.Attachments, baseDir), busyKey, msg)
 	writeJSON(w, 202, map[string]any{"status": "accepted"})
 }
 
-// runConversation runs ONE agent turn on a conversation in a background goroutine
-// (each conversation is independent → parallel). Steps stream to
-// conversation_activities. Shared by the chat HTTP handler and the P3 scheduler.
-// busyKey clears when the run ends (best-effort in-flight marker).
+// runConversation ejecuta UN turno del agente en una conversación, en una goroutine de segundo
+// plano (cada conversación es independiente → en paralelo). Los pasos se van escribiendo en
+// conversation_activities. Lo comparten el manejador HTTP del chat y el planificador P3.
+// busyKey se limpia cuando termina la ejecución (marcador de en curso, de mejor esfuerzo).
 func (s *Server) runConversation(c *db.Conversation, msg, busyKey string, userMessage ...string) {
 	ctx, cancel := s.conversationRunContext(c.ID, busyKey)
-	// Only the human-message handler supplies this field, before adding the
-	// attachment manifest. Scheduler/retest prompts must not be labelled as users.
+	// Solo el manejador de mensajes humanos llena este campo, antes de agregar la lista de
+	// adjuntos. Los prompts del planificador o de revalidación no deben etiquetarse como de usuario.
 	if len(userMessage) == 1 {
 		ctx = intercept.WithReviewContext(ctx, "", intercept.ReviewBackground{Source: intercept.BackgroundUserMessage, Text: userMessage[0]})
 	}
 	go s.runConversationTurn(ctx, cancel, c, msg, busyKey)
 }
 
-// runConversationSync runs ONE agent turn on a conversation and BLOCKS until the
-// run ends (clearing busyKey). runConversation wraps it in a goroutine for the
-// fire-and-forget chat path; the P3 trigger queue calls it directly so it can wait
-// for completion before starting the next queued fire for the same agent.
+// runConversationSync ejecuta UN turno del agente en una conversación y BLOQUEA hasta que termina
+// la ejecución (limpiando busyKey). runConversation lo envuelve en una goroutine para el chat, que
+// lanza y no espera; la cola de disparadores P3 lo llama directamente para poder esperar a que
+// termine antes de iniciar el siguiente disparo en cola del mismo agente.
 func (s *Server) runConversationSync(c *db.Conversation, msg, busyKey string) {
 	ctx, cancel := s.conversationRunContext(c.ID, busyKey)
 	s.runConversationTurn(ctx, cancel, c, msg, busyKey)
 }
 
-// Register cancellation before returning 202, so an immediate stop/delete cannot
-// miss a background goroutine which has not started yet.
+// Registra la cancelación antes de devolver 202, para que una detención/eliminación inmediata no
+// pase por alto una goroutine de segundo plano que todavía no arrancó.
 func (s *Server) conversationRunContext(id int64, busyKey string) (context.Context, context.CancelCauseFunc) {
-	// Per-run cancellable context so a manual stop (pgStopConversation) can abort
-	// just this session. Registered under chatMu so the stop handler can find it.
+	// Contexto cancelable por ejecución, para que una detención manual (pgStopConversation) pueda
+	// abortar solo esta sesión. Se registra bajo chatMu para que el manejador de detención lo encuentre.
 	ctx, cancel := context.WithCancelCause(intercept.WithConvID(s.ctx, id))
 	s.chatMu.Lock()
 	s.chatCancel[busyKey] = cancel
@@ -501,17 +503,18 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 		delete(s.chatCancel, busyKey)
 		s.chatMu.Unlock()
 	}()
-	// Only the first turn executes a historical retest. Follow-up conversation
-	// turns may explain the sealed result; the result tool refuses to overwrite it.
-	finishStatus, finishReason := "failed", "复测未能启动"
+	// Solo el primer turno ejecuta una revalidación histórica. Los turnos de seguimiento de la
+	// conversación pueden explicar el resultado sellado; la herramienta de resultado se niega a
+	// sobrescribirlo.
+	finishStatus, finishReason := "failed", "No se pudo iniciar la revalidación"
 	if c.AgentKey == db.FindingRetestAgentKey {
-		// Read without the run cancellation so an immediate stop still seals pending.
+		// Lee sin la cancelación de la ejecución, para que una detención inmediata igual selle lo pendiente.
 		r, err := s.m.pg.FindingRetestForConversation(context.Background(), c.ID)
 		if err != nil {
-			// The sealing defer below needs r.ID, which we do not have here. Seal by
-			// conversation instead, otherwise the row stays 'pending' forever.
+			// El defer de sellado de más abajo necesita r.ID, que aquí no tenemos. Se sella por
+			// conversación; de lo contrario, la fila se queda en 'pending' para siempre.
 			log.Printf("[conv %d] load retest: %v", c.ID, err)
-			if err := s.m.pg.FailPendingRetestForConversation(c.ID, "复测状态读取失败，请重新发起"); err != nil {
+			if err := s.m.pg.FailPendingRetestForConversation(c.ID, "No se pudo leer el estado de la revalidación; vuelve a iniciarla"); err != nil {
 				log.Printf("[conv %d] seal retest: %v", c.ID, err)
 			}
 			return
@@ -519,7 +522,7 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 		if r != nil && r.Status == "pending" {
 			defer func() {
 				if ctx.Err() != nil {
-					finishStatus, finishReason = "stopped", "复测已停止或服务已关闭"
+					finishStatus, finishReason = "stopped", "La revalidación se detuvo o el servicio se cerró"
 				}
 				s.finishRetest(r.ID, finishStatus, finishReason)
 			}()
@@ -539,7 +542,7 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 	if ctx.Err() != nil {
 		return
 	}
-	// precedence: the conversation agent's own binding → this conversation's pin → global.
+	// precedencia: la vinculación propia del agente de la conversación → el perfil fijado en esta conversación → global.
 	ca := s.resolveChatAgent(c)
 	if ca == nil {
 		finishReason = s.chatUnavailableReason()
@@ -552,19 +555,20 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 	if a, err := pg.GetAgentByKey(c.AgentKey); err == nil && a != nil {
 		webSearch = a.WebSearch
 	}
-	sessionID := s.convBusyKey(c.ID) // "conv-<id>" transcript session
+	sessionID := s.convBusyKey(c.ID) // sesión de transcripción "conv-<id>"
 	emit := func(rec db.Activity) {
 		if _, err := pg.AppendConvActivity(c.ID, rec); err != nil {
 			log.Printf("[conv %d] append activity failed: %v", c.ID, err)
 		}
 	}
-	// On a manual stop ctx is cancelled; Chat already emits a clean "已手动停止"
-	// step, so skip the raw-error entry — only surface genuine failures.
+	// En una detención manual, ctx queda cancelado; Chat ya emite un paso limpio de «Detenido
+	// manualmente», así que se omite la entrada con el error en bruto: solo se muestran los fallos
+	// reales.
 	if _, err := ca.Chat(ctx, c.AgentKey, sessionID, msg, maxTurns, maxDuration, webSearch, emit); err != nil {
 		finishReason = err.Error()
 		if ctx.Err() == nil {
 			_, _ = pg.AppendConvActivity(c.ID, db.Activity{Worker: c.AgentKey, Kind: "text", IsError: true,
-				Summary: "（出错：" + err.Error() + "）", Detail: err.Error()})
+				Summary: "(Error: " + err.Error() + ")", Detail: err.Error()})
 		}
 	} else {
 		finishStatus, finishReason = "completed", ""
@@ -572,17 +576,17 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 	_ = pg.TouchConversation(c.ID)
 }
 
-// triggerBehavior is an agent's cached P3 trigger post-processing策略 (see the
-// agents table trigger_* columns). Read once per fire in StartTriggeredRun so the
-// pump never touches the DB while holding queueMu.
+// triggerBehavior es la estrategia de posprocesamiento de disparadores P3 de un agente, en caché
+// (ver las columnas trigger_* de la tabla agents). Se lee una vez por disparo en StartTriggeredRun
+// para que la bomba de la cola nunca toque la BD mientras retiene queueMu.
 type triggerBehavior struct {
 	runMode     string // serial | parallel
-	mergeMode   string // by_task | all | none (serial 用;parallel 忽略,每条各自一个会话)
-	maxParallel int    // parallel 用的每 agent 并发上限;<=0=不限
+	mergeMode   string // by_task | all | none (lo usa serial; parallel lo ignora: cada disparo tiene su propia sesión)
+	maxParallel int    // límite de concurrencia por agente que usa parallel; <=0 = sin límite
 }
 
-// readTriggerBehavior loads an agent's策略, falling back to safe defaults
-// (serial / all / 5) on any error or unknown enum value.
+// readTriggerBehavior carga la estrategia de un agente y recurre a valores seguros por defecto
+// (serial / all / 5) ante cualquier error o valor de enumeración desconocido.
 func (s *Server) readTriggerBehavior(agentKey string) triggerBehavior {
 	b := triggerBehavior{runMode: "serial", mergeMode: "all", maxParallel: 5}
 	if s.m.pg == nil {
@@ -603,15 +607,15 @@ func (s *Server) readTriggerBehavior(agentKey string) triggerBehavior {
 	return b
 }
 
-// StartTriggeredRun enqueues a P3 trigger fire for agentKey and pumps the queue. The
-// agent's策略 decides concurrency + merge: serial → run one at a time (optionally
-// merging by task / all / none); parallel → run each fire in its own concurrent
-// conversation up to trigger_max_parallel. Distinct agents always run concurrently.
+// StartTriggeredRun pone en cola un disparo P3 para agentKey y bombea la cola. La estrategia del
+// agente decide la concurrencia y la fusión: serial → se ejecuta de a uno (con fusión opcional por
+// tarea / todos / ninguno); parallel → cada disparo corre en su propia conversación concurrente
+// hasta trigger_max_parallel. Los agentes distintos siempre corren en paralelo.
 func (s *Server) StartTriggeredRun(agentKey, title, message string, taskID int64, mergeable bool, taskDesc, taskGoal string) {
 	if s.m.pg == nil || s.chatAgentRef() == nil {
 		return
 	}
-	cfg := s.readTriggerBehavior(agentKey) // DB read BEFORE the lock (never under queueMu)
+	cfg := s.readTriggerBehavior(agentKey) // lectura de la BD ANTES del lock (nunca bajo queueMu)
 	s.queueMu.Lock()
 	s.triggerCfg[agentKey] = cfg
 	s.triggerQ[agentKey] = append(s.triggerQ[agentKey], triggeredRun{agentKey: agentKey, title: title, message: message, taskID: taskID, taskDesc: taskDesc, taskGoal: taskGoal, mergeable: mergeable})
@@ -619,10 +623,10 @@ func (s *Server) StartTriggeredRun(agentKey, title, message string, taskID int64
 	s.queueMu.Unlock()
 }
 
-// pumpLocked launches queued fires for one agent up to its concurrency limit, then
-// returns. Serial → limit 1; parallel → limit = maxParallel (<=0 → unlimited). Each
-// launched run re-pumps on completion (runAndPump) to fill the freed slot. Caller
-// holds queueMu.
+// pumpLocked lanza los disparos en cola de un agente hasta su límite de concurrencia y luego
+// retorna. Serial → límite 1; parallel → límite = maxParallel (<=0 → sin límite). Cada ejecución
+// lanzada vuelve a bombear al terminar (runAndPump) para ocupar el lugar liberado. Quien llama
+// retiene queueMu.
 func (s *Server) pumpLocked(agentKey string) {
 	if s.ctx.Err() != nil {
 		return
@@ -643,8 +647,9 @@ func (s *Server) pumpLocked(agentKey string) {
 	}
 }
 
-// runAndPump runs one fire to completion, then decrements the active counter and
-// re-pumps to fill the freed slot (cleaning up the agent's maps when fully idle).
+// runAndPump ejecuta un disparo hasta el final, luego decrementa el contador de activos y vuelve a
+// bombear para ocupar el lugar liberado (limpia los mapas del agente cuando queda totalmente
+// inactivo).
 func (s *Server) runAndPump(agentKey string, item triggeredRun) {
 	s.runTriggeredRun(item)
 	s.queueMu.Lock()
@@ -659,13 +664,13 @@ func (s *Server) runAndPump(agentKey string, item triggeredRun) {
 	s.queueMu.Unlock()
 }
 
-// nextTriggerRun pops the next run from the agent's queue per the merge mode:
+// nextTriggerRun saca la siguiente ejecución de la cola del agente según el modo de fusión:
 //
-//	parallel / none → one head item, no merge
-//	by_task         → head + all queued same-task mergeable fires merged into one
-//	all             → the ENTIRE queue merged into one run (regardless of task/type)
+//	parallel / none → un elemento de la cabeza, sin fusión
+//	by_task         → la cabeza + todos los disparos fusionables en cola de la misma tarea, en uno
+//	all             → TODA la cola fusionada en una ejecución (sin importar tarea/tipo)
 //
-// Caller holds queueMu.
+// Quien llama retiene queueMu.
 func (s *Server) nextTriggerRun(agentKey string, cfg triggerBehavior) triggeredRun {
 	q := s.triggerQ[agentKey]
 	if cfg.runMode == "parallel" || cfg.mergeMode == "none" {
@@ -676,14 +681,14 @@ func (s *Server) nextTriggerRun(agentKey string, cfg triggerBehavior) triggeredR
 		s.triggerQ[agentKey] = q[:0:0]
 		return mergeAllRuns(q)
 	}
-	// by_task: head + same-task mergeable fires.
+	// by_task: la cabeza + los disparos fusionables de la misma tarea.
 	head := q[0]
 	if !head.mergeable || head.taskID == 0 {
 		s.triggerQ[agentKey] = q[1:]
 		return head
 	}
 	group := []triggeredRun{head}
-	rest := q[:0:0] // keep non-matching items in order
+	rest := q[:0:0] // conserva en orden los elementos que no coinciden
 	for _, it := range q[1:] {
 		if it.mergeable && it.taskID == head.taskID {
 			group = append(group, it)
@@ -695,27 +700,27 @@ func (s *Server) nextTriggerRun(agentKey string, cfg triggerBehavior) triggeredR
 	return mergeTriggeredRuns(group)
 }
 
-// taskContextHeader renders a task's description/goal once. Same-task fires share
-// this block, so the scheduler no longer repeats it per event (a long task goal
-// times N fires was the dominant bloat). Returns "" for interval/none triggers
-// (taskID==0, no task context). desc/goal are truncated to keep even a single copy
-// bounded.
+// taskContextHeader genera una sola vez la descripción/el objetivo de una tarea. Los disparos de la
+// misma tarea comparten este bloque, así que el planificador ya no lo repite por evento (un objetivo
+// de tarea largo multiplicado por N disparos era la causa principal del exceso de tamaño). Devuelve
+// "" para los disparadores interval/none (taskID==0, sin contexto de tarea). desc/goal se truncan
+// para que incluso una sola copia quede acotada.
 func taskContextHeader(taskID int64, desc, goal string) string {
 	if desc == "" && goal == "" {
-		// No task context to show (interval/none fire, or a merged run that already
-		// embedded its per-task headers and cleared these fields).
+		// No hay contexto de tarea que mostrar (disparo interval/none, o una ejecución fusionada que ya
+		// incluyó sus encabezados por tarea y vació estos campos).
 		return ""
 	}
 	if goal != "" {
-		return fmt.Sprintf("【任务 #%d %s（目标：%s）】", taskID, trunc(desc, 200), trunc(goal, 500))
+		return fmt.Sprintf("[Tarea #%d %s (objetivo: %s)]", taskID, trunc(desc, 200), trunc(goal, 500))
 	}
-	return fmt.Sprintf("【任务 #%d %s】", taskID, trunc(desc, 200))
+	return fmt.Sprintf("[Tarea #%d %s]", taskID, trunc(desc, 200))
 }
 
-// finalTriggerMessage renders the message actually sent to the agent for a single
-// (non-merged) fire: the task-context header (written once) followed by the event
-// body. Merged runs embed their per-task headers inline and clear taskDesc/taskGoal,
-// so this returns their message unchanged.
+// finalTriggerMessage genera el mensaje que realmente se envía al agente para un solo disparo (sin
+// fusionar): el encabezado de contexto de la tarea (escrito una vez) seguido del cuerpo del evento.
+// Las ejecuciones fusionadas incluyen sus encabezados por tarea en el texto y vacían
+// taskDesc/taskGoal, así que aquí se devuelve su mensaje sin cambios.
 func finalTriggerMessage(item triggeredRun) string {
 	if h := taskContextHeader(item.taskID, item.taskDesc, item.taskGoal); h != "" {
 		return h + "\n" + item.message
@@ -723,39 +728,40 @@ func finalTriggerMessage(item triggeredRun) string {
 	return item.message
 }
 
-// mergeTriggeredRuns folds several same-task event fires into one run: the shared
-// task-context header written ONCE, then each fire's event body, so the agent handles
-// the task's burst in a single conversation without repeating the (possibly long)
-// task description/goal per event.
+// mergeTriggeredRuns pliega varios disparos de eventos de la misma tarea en una ejecución: el
+// encabezado de contexto compartido escrito UNA vez y luego el cuerpo de cada evento, para que el
+// agente atienda la ráfaga de la tarea en una sola conversación sin repetir por evento la
+// descripción/el objetivo de la tarea (que pueden ser largos).
 func mergeTriggeredRuns(items []triggeredRun) triggeredRun {
 	if len(items) == 1 {
 		return items[0]
 	}
 	first := items[0]
 	var b strings.Builder
-	fmt.Fprintf(&b, "【本会话合并了任务 #%d 的 %d 条触发事件，请一并处理】\n", first.taskID, len(items))
+	fmt.Fprintf(&b, "[Esta conversación reúne eventos de la tarea #%d: %d activaciones; trátalas en conjunto]\n", first.taskID, len(items))
 	if h := taskContextHeader(first.taskID, first.taskDesc, first.taskGoal); h != "" {
-		fmt.Fprintf(&b, "%s\n", h) // same task → task context appears once
+		fmt.Fprintf(&b, "%s\n", h) // misma tarea → el contexto de la tarea aparece una vez
 	}
 	for i, it := range items {
-		fmt.Fprintf(&b, "\n── 触发 %d ──\n%s\n", i+1, it.message)
+		fmt.Fprintf(&b, "\n── Activación %d ──\n%s\n", i+1, it.message)
 	}
 	return triggeredRun{
 		agentKey:  first.agentKey,
-		title:     fmt.Sprintf("合并触发 · task#%d · %d 条", first.taskID, len(items)),
+		title:     fmt.Sprintf("Activación combinada · task#%d · %d eventos", first.taskID, len(items)),
 		message:   b.String(),
 		taskID:    first.taskID,
 		mergeable: true,
-		// taskDesc/taskGoal left empty: header already embedded above.
+		// taskDesc/taskGoal quedan vacíos: el encabezado ya se incluyó arriba.
 	}
 }
 
-// mergeAllRuns folds the ENTIRE queued burst into one run (merge_mode='all'),
-// regardless of type. Events are grouped by task (tasks in first-appearance order,
-// events in their original order within a task), so each task's context header — and
-// its possibly long description/goal — is written exactly ONCE even when fires from
-// different tasks interleave in the queue. Cross-task chronology is not preserved
-// (event bodies carry no timestamps, so per-task grouping reads better for the agent).
+// mergeAllRuns pliega TODA la ráfaga en cola en una sola ejecución (merge_mode='all'), sin importar
+// el tipo. Los eventos se agrupan por tarea (las tareas en orden de primera aparición, los eventos
+// en su orden original dentro de la tarea), así que el encabezado de contexto de cada tarea, con su
+// descripción/objetivo posiblemente largos, se escribe exactamente UNA vez aunque en la cola se
+// intercalen disparos de tareas distintas. No se conserva la cronología entre tareas (los cuerpos de
+// los eventos no llevan marcas de tiempo, así que al agente le resulta más fácil leerlos agrupados
+// por tarea).
 func mergeAllRuns(items []triggeredRun) triggeredRun {
 	if len(items) == 1 {
 		return items[0]
@@ -770,31 +776,31 @@ func mergeAllRuns(items []triggeredRun) triggeredRun {
 		groups[it.taskID] = append(groups[it.taskID], it)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "【本会话合并了队列中的 %d 条触发事件（共 %d 个任务），请一并处理】\n", len(items), len(order))
+	fmt.Fprintf(&b, "[Esta conversación reúne %d activaciones de la cola (%d tareas en total); trátalas en conjunto]\n", len(items), len(order))
 	seq := 0
 	for _, tid := range order {
 		g := groups[tid]
 		if h := taskContextHeader(tid, g[0].taskDesc, g[0].taskGoal); h != "" {
-			fmt.Fprintf(&b, "\n%s\n", h) // same task → context appears once, even if interleaved
+			fmt.Fprintf(&b, "\n%s\n", h) // misma tarea → el contexto aparece una vez, aunque esté intercalada
 		}
 		for _, it := range g {
 			seq++
-			fmt.Fprintf(&b, "\n── 触发 %d（task#%d）──\n%s\n", seq, tid, it.message)
+			fmt.Fprintf(&b, "\n── Activación %d (task#%d) ──\n%s\n", seq, tid, it.message)
 		}
 	}
 	return triggeredRun{
 		agentKey:  first.agentKey,
-		title:     fmt.Sprintf("合并触发 · 全部 · %d 条", len(items)),
+		title:     fmt.Sprintf("Activación combinada · Todo · %d eventos", len(items)),
 		message:   b.String(),
 		taskID:    first.taskID,
 		mergeable: true,
-		// taskDesc/taskGoal left empty: per-task headers already embedded above.
+		// taskDesc/taskGoal quedan vacíos: los encabezados por tarea ya se incluyeron arriba.
 	}
 }
 
-// runTriggeredRun creates the conversation for one queued fire, records the human
-// turn, and runs it synchronously (blocks until the run ends). recover keeps a
-// panic from killing the drain loop and wedging the agent's queue.
+// runTriggeredRun crea la conversación de un disparo en cola, registra el turno humano y lo
+// ejecuta de forma síncrona (bloquea hasta que termina la ejecución). recover evita que un panic
+// mate el bucle de vaciado y deje atascada la cola del agente.
 func (s *Server) runTriggeredRun(item triggeredRun) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -807,7 +813,7 @@ func (s *Server) runTriggeredRun(item triggeredRun) {
 		log.Printf("[trigger] create conversation for %s failed: %v", item.agentKey, err)
 		return
 	}
-	msg := finalTriggerMessage(item) // prepend the task-context header for single (non-merged) fires
+	msg := finalTriggerMessage(item) // antepone el encabezado de contexto de la tarea en disparos individuales (sin fusionar)
 	if _, err := pg.AppendConvActivity(c.ID, db.Activity{Worker: item.agentKey, Kind: "user", Summary: firstLine(msg, 200), Detail: msg}); err != nil {
 		log.Printf("[trigger] append msg failed: %v", err)
 	}
@@ -818,7 +824,7 @@ func (s *Server) runTriggeredRun(item triggeredRun) {
 	s.runConversationSync(c, msg, busyKey)
 }
 
-// firstLine returns a single-line, length-capped preview (shared with summaries).
+// firstLine devuelve una vista previa de una sola línea y longitud limitada (compartida con los resúmenes).
 func firstLine(s string, max int) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexAny(s, "\r\n"); i >= 0 {

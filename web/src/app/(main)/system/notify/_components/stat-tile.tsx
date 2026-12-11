@@ -12,10 +12,10 @@ export function StatTile({ label, value, hint, tone }: { label: string; value: s
   );
 }
 
-// formatBacklog 把积压毫秒数渲染成人看得懂的量级。
+// formatBacklog muestra los milisegundos de atraso acumulado en una magnitud fácil de entender.
 export function formatBacklog(ms: number): string {
   if (!ms) return "—";
-  if (ms < 60_000) return `${Math.round(ms / 1000)} seconds`;
-  if (ms < 3_600_000) return `${Math.round(ms / 60_000)} minutes`;
-  return `${(ms / 3_600_000).toFixed(1)} hours`;
+  if (ms < 60_000) return `${Math.round(ms / 1000)} segundos`;
+  if (ms < 3_600_000) return `${Math.round(ms / 60_000)} minutos`;
+  return `${(ms / 3_600_000).toFixed(1)} horas`;
 }

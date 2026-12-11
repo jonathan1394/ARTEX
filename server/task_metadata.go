@@ -15,12 +15,12 @@ const (
 	maxTaskMetadataRequestSize = 16 << 10
 )
 
-// updateTaskMetadata changes list-only task metadata. It intentionally does not
-// touch lifecycle state, scheduling, or the task's immutable description/goal.
+// updateTaskMetadata cambia los metadatos de la tarea que solo se usan en la lista. No toca a propósito
+// el estado del ciclo de vida, la planificación ni la descripción/objetivo inmutables de la tarea.
 func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	if _, ok := s.m.Task(taskID); !ok {
-		writeErr(w, http.StatusNotFound, "task not found")
+		writeErr(w, http.StatusNotFound, "La tarea no existe")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxTaskMetadataRequestSize)
@@ -31,24 +31,24 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 	if err := decode(r, &request); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+			writeErr(w, http.StatusRequestEntityTooLarge, "El cuerpo de la solicitud es demasiado grande")
 		} else {
 			writeErr(w, http.StatusBadRequest, err.Error())
 		}
 		return
 	}
 	if request.Name == nil && request.Pinned == nil {
-		writeErr(w, http.StatusBadRequest, "至少需要提供 name 或 pinned")
+		writeErr(w, http.StatusBadRequest, "Se debe indicar al menos name o pinned")
 		return
 	}
 	if request.Name != nil {
 		name := strings.TrimSpace(*request.Name)
 		if name == "" {
-			writeErr(w, http.StatusBadRequest, "任务名称不能为空")
+			writeErr(w, http.StatusBadRequest, "El nombre de la tarea no puede estar vacío")
 			return
 		}
 		if utf8.RuneCountInString(name) > maxTaskNameRunes {
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("任务名称最多 %d 个字符", maxTaskNameRunes))
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("El nombre de la tarea admite %d caracteres como máximo", maxTaskNameRunes))
 			return
 		}
 		request.Name = &name
@@ -59,7 +59,7 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if task == nil {
-		writeErr(w, http.StatusNotFound, "task not found")
+		writeErr(w, http.StatusNotFound, "La tarea no existe")
 		return
 	}
 	writeJSON(w, http.StatusOK, taskDTO(task, s.resolvedTaskStatus(task)))

@@ -15,9 +15,9 @@ type toolUsageRecorder interface {
 	InsertToolUsage(*db.ToolUsage) error
 }
 
-// meteredTool records one row immediately before a catalog tool is invoked. It
-// embeds the resolved tool so schema overrides, defaults and permission behavior
-// remain unchanged.
+// meteredTool registra una fila justo antes de invocar una herramienta del catálogo. Incorpora
+// la herramienta ya resuelta para que los cambios de esquema, los valores predeterminados y el
+// comportamiento de permisos no varíen.
 type meteredTool struct {
 	actool.CoreTool
 	recorder toolUsageRecorder

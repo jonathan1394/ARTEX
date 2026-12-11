@@ -5,10 +5,10 @@ import (
 	"time"
 )
 
-// A profile's retry override must survive a full round trip through the real
-// column list — this is what catches a mis-ordered scan/insert after adding six
-// columns at once. Also pins the "empty api key on update keeps the row usable"
-// path, since that UPDATE has its own parameter numbering.
+// La configuración de reintentos propia de un perfil debe sobrevivir un ciclo completo de ida y vuelta por la
+// lista de columnas real: esto es lo que detecta un scan/insert mal ordenado tras agregar seis
+// columnas a la vez. También fija la ruta "una clave de API vacía al actualizar mantiene utilizable la fila",
+// ya que ese UPDATE tiene su propia numeración de parámetros.
 func TestProfileRetryRoundTrip(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -36,7 +36,7 @@ func TestProfileRetryRoundTrip(t *testing.T) {
 	if got.Retry != want {
 		t.Fatalf("retry=%+v, want %+v", got.Retry, want)
 	}
-	// Keyless update path (the UI sends no key when the user didn't retype it).
+	// Ruta de actualización sin clave (la interfaz no envía la clave cuando el usuario no la volvió a escribir).
 	got.APIKey = ""
 	got.Retry.Stream = RetryRule{Attempts: 3, IntervalMS: 700}
 	if _, err := d.SaveProfile(got); err != nil {
@@ -52,7 +52,7 @@ func TestProfileRetryRoundTrip(t *testing.T) {
 	if after.Retry.Connect != want.Connect || after.Retry.Empty != want.Empty {
 		t.Fatalf("untouched rules changed: %+v", after.Retry)
 	}
-	// The listing query reads a different column list — it must agree.
+	// La consulta de listado lee una lista de columnas distinta: debe coincidir.
 	profiles, err := d.ListProfiles()
 	if err != nil {
 		t.Fatal(err)
@@ -64,8 +64,8 @@ func TestProfileRetryRoundTrip(t *testing.T) {
 	}
 }
 
-// Out-of-range values are clamped on the way in, so the DB CHECK constraint is
-// never what the user hears about.
+// Los valores fuera de rango se ajustan al entrar, para que la restricción CHECK de la BD nunca sea
+// lo que le llega al usuario.
 func TestProfileRetryClampedOnSave(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -90,8 +90,8 @@ func TestProfileRetryClampedOnSave(t *testing.T) {
 	}
 }
 
-// The global policy round-trips through settings, and an unset key reads back as
-// "everything on its built-in default".
+// La política global se conserva de ida y vuelta en settings, y una clave sin definir se lee como
+// "todo en su valor predeterminado integrado".
 func TestLLMRetryPolicyRoundTrip(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -127,7 +127,8 @@ func TestLLMRetryPolicyRoundTrip(t *testing.T) {
 		t.Fatalf("breaker interval=%v, want 90s", d)
 	}
 
-	// 越界值写进去也会被夹回区间，读出来是夹紧后的值。
+	// Los valores fuera de rango también se ajustan al intervalo al escribirse; lo que se lee es el valor
+	// ajustado.
 	if err := d.SetLLMRetryPolicy(LLMRetryPolicy{Stream: RetryRule{Attempts: 999, IntervalMS: 99_999_999}}); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +136,7 @@ func TestLLMRetryPolicyRoundTrip(t *testing.T) {
 		t.Fatalf("stream=%+v, want the 20 / 1h caps", got)
 	}
 
-	// 键不存在 = 全默认。
+	// Clave inexistente = todo con valores predeterminados.
 	if _, err := d.Exec(`DELETE FROM settings WHERE key=$1`, settingLLMRetryPolicy); err != nil {
 		t.Fatal(err)
 	}

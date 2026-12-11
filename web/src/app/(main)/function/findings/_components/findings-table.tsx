@@ -56,7 +56,7 @@ export const FINDING_STATUSES: FindingStatus[] = [
 
 export const UNASSIGNED_TASK = "__unassigned__";
 
-// 行内编辑缓冲:当前展开行的名称/类别/严重等级。
+// Búfer de edición en línea: nombre/categoría/severidad de la fila expandida.
 export interface FindingEdit {
   name: string;
   vulnclass: string;
@@ -65,9 +65,9 @@ export interface FindingEdit {
 
 export type FindingReport = { status: "loading" | "done" | "error"; text: string };
 
-// Exploration node ids are only unique inside a task. Prefer the persisted
-// finding id and otherwise namespace the node id by task so editing one group
-// cannot update a similarly-named node in another expanded group.
+// Los ids de los nodos de exploración solo son únicos dentro de una tarea. Se prefiere el id
+// persistido del hallazgo y, si no existe, se antepone la tarea como espacio de nombres al id del
+// nodo, para que editar un grupo no pueda actualizar un nodo de nombre similar en otro grupo expandido.
 export function findingRowKey(finding: Finding): string {
   if (finding.finding_id) return `finding:${finding.finding_id}`;
   return `node:${finding.task_id ?? UNASSIGNED_TASK}:${finding.id}`;
@@ -78,7 +78,7 @@ export function isSameFinding(left: Finding, right: Finding): boolean {
 }
 
 export function fmtTime(ts: string) {
-  return new Date(ts).toLocaleString("zh-CN", {
+  return new Date(ts).toLocaleString("es-419", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -93,7 +93,7 @@ interface FindingsTableProps {
   selectedIds: Set<string>;
   onToggleSelected: (id: string, checked: boolean) => void;
   onToggleSelectedPage: (ids: string[], checked: boolean) => void;
-  /** 当前展开行的 findingRowKey;null = 全部收起。 */
+  /** findingRowKey de la fila expandida; null = todas contraídas. */
   expandedKey: string | null;
   onToggleRow: (finding: Finding) => void;
   reports: Record<string, FindingReport>;
@@ -106,12 +106,13 @@ interface FindingsTableProps {
   activeRetests: Record<string, ActiveFindingRetest>;
   onDeepen: (finding: Finding) => void;
   onDelete: (finding: Finding) => void;
-  /** 全选框的无障碍标签,平铺视图与分组视图措辞不同。 */
+  /** Etiqueta de accesibilidad de la casilla «seleccionar todo»; la redacción difiere entre la vista plana y la agrupada. */
   selectAllLabel?: string;
 }
 
-// FindingsTable 是发现列表的表格主体,平铺视图与按任务分组视图共用同一份行渲染
-// (勾选 / 行内展开 / 行内改名与改状态 / 复测 / 深入 / 删除),差异只在外层容器与分页。
+// FindingsTable es el cuerpo de tabla de la lista de hallazgos; la vista plana y la agrupada por tarea
+// comparten el mismo renderizado de filas (seleccionar / expandir en línea / cambiar nombre y estado en
+// línea / volver a probar / profundizar / eliminar); solo difieren el contenedor externo y la paginación.
 export function FindingsTable({
   items,
   selectedIds,
@@ -129,7 +130,7 @@ export function FindingsTable({
   activeRetests,
   onDeepen,
   onDelete,
-  selectAllLabel = "Select all on current page",
+  selectAllLabel = "Seleccionar toda la página actual",
 }: FindingsTableProps) {
   const selectableIds = items.map((finding) => finding.finding_id).filter((id): id is string => Boolean(id));
   const selectedCount = selectableIds.filter((id) => selectedIds.has(id)).length;
@@ -141,7 +142,7 @@ export function FindingsTable({
   }
 
   return (
-    /* 固定列宽保证展开内容不撑开表格；窄屏只在表格内部横向滚动。 */
+    /* El ancho fijo de columnas garantiza que el contenido expandido no ensanche la tabla; en pantallas angostas solo hay desplazamiento horizontal dentro de la tabla. */
     <Table className="min-w-[60rem] table-fixed">
       <TableHeader>
         <TableRow>
@@ -153,13 +154,13 @@ export function FindingsTable({
             />
           </TableHead>
           <TableHead className="w-8" />
-          <TableHead className="w-20">Severity</TableHead>
-          <TableHead>Vulnerability Name</TableHead>
-          <TableHead className="w-44">Asset</TableHead>
-          <TableHead className="w-28">Status</TableHead>
-          <TableHead className="w-32">Associated Task</TableHead>
-          <TableHead className="w-24">Time</TableHead>
-          <TableHead className="w-48">Actions</TableHead>
+          <TableHead className="w-20">Severidad</TableHead>
+          <TableHead>Nombre de la vulnerabilidad</TableHead>
+          <TableHead className="w-44">Activo</TableHead>
+          <TableHead className="w-28">Estado</TableHead>
+          <TableHead className="w-32">Tarea asociada</TableHead>
+          <TableHead className="w-24">Hora</TableHead>
+          <TableHead className="w-48">Acciones</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -186,7 +187,7 @@ export function FindingsTable({
                     <Checkbox
                       checked={selectedIds.has(f.finding_id)}
                       onCheckedChange={(c) => onToggleSelected(f.finding_id as string, c === true)}
-                      aria-label="Select this vulnerability"
+                      aria-label="Seleccionar esta vulnerabilidad"
                     />
                   )}
                 </TableCell>
@@ -205,15 +206,15 @@ export function FindingsTable({
                         href={`/function/findings/detail?id=${f.finding_id}`}
                         onClick={(e) => e.stopPropagation()}
                         className="truncate font-medium hover:text-primary hover:underline"
-                        title="View finding details"
+                        title="Ver detalles del hallazgo"
                       >
-                        {f.name || f.vulnclass || "Uncategorized"}
+                        {f.name || f.vulnclass || "Sin categoría"}
                       </Link>
                     ) : (
-                      <span className="truncate font-medium">{f.name || f.vulnclass || "Uncategorized"}</span>
+                      <span className="truncate font-medium">{f.name || f.vulnclass || "Sin categoría"}</span>
                     )}
                     <span className="truncate text-xs text-muted-foreground">{f.summary}</span>
-                    <Badge variant="outline">Traffic evidence {f.traffic_count ?? 0} items</Badge>
+                    <Badge variant="outline">{f.traffic_count ?? 0} evidencias de tráfico</Badge>
                   </div>
                 </TableCell>
                 <TableCell>
@@ -274,22 +275,27 @@ export function FindingsTable({
                   <div className="flex items-center gap-1">
                     {retest ? (
                       <Button asChild size="sm" variant="ghost">
-                        <Link href={`/chat?c=${retest.conversation_id}`} title="View ongoing retest session">
+                        <Link href={`/chat?c=${retest.conversation_id}`} title="Ver la sesión de revalidación en curso">
                           <Spinner data-icon="inline-start" />
-                          Retesting
+                          Revalidando
                         </Link>
                       </Button>
                     ) : null}
                     {!retest && f.finding_id && !f.inherited ? (
-                      <Button size="sm" variant="ghost" onClick={() => onRetest(f)} title="Retest this vulnerability in a separate session">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => onRetest(f)}
+                        title="Revalidar esta vulnerabilidad en una sesión aparte"
+                      >
                         <RotateCcwIcon data-icon="inline-start" />
-                        Retest
+                        Revalidar
                       </Button>
                     ) : null}
                     {f.finding_id && f.task_id && (
                       <Button size="sm" variant="ghost" onClick={() => onDeepen(f)}>
                         <FlaskConicalIcon data-icon="inline-start" />
-                        Explore
+                        Profundizar
                       </Button>
                     )}
                     {f.finding_id && (
@@ -299,25 +305,26 @@ export function FindingsTable({
                             size="icon"
                             variant="ghost"
                             className="size-7 text-muted-foreground hover:text-destructive"
-                            aria-label="Delete Vulnerability"
+                            aria-label="Eliminar vulnerabilidad"
                           >
                             <Trash2Icon className="size-4" />
                           </Button>
                         </AlertDialogTrigger>
                         <AlertDialogContent>
                           <AlertDialogHeader>
-                            <AlertDialogTitle>Confirm deletion of this vulnerability?</AlertDialogTitle>
+                            <AlertDialogTitle>¿Eliminar esta vulnerabilidad?</AlertDialogTitle>
                             <AlertDialogDescription className="break-words">
-                              「
+                              “
                               <span className="break-all">
                                 {f.name || f.vulnclass || f.summary || `#${f.finding_id}`}
                               </span>
-                              ” will be permanently deleted and removed from findings list, Task Findings tab, and exploration graph. This action cannot be undone.
+                              ” se eliminará de forma permanente de la lista de hallazgos, de la pestaña de hallazgos de
+                              la tarea y del grafo de exploración. Esta acción no se puede deshacer.
                             </AlertDialogDescription>
                           </AlertDialogHeader>
                           <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction onClick={() => onDelete(f)}>Delete</AlertDialogAction>
+                            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                            <AlertDialogAction onClick={() => onDelete(f)}>Eliminar</AlertDialogAction>
                           </AlertDialogFooter>
                         </AlertDialogContent>
                       </AlertDialog>
@@ -327,31 +334,31 @@ export function FindingsTable({
               </TableRow>
               {open && (
                 <TableRow className="hover:bg-transparent">
-                  {/* whitespace-normal Override TableCell's default nowrap; otherwise text in the expanded area will wrap
-                      Force single line, overflow cell directly. */}
+                  {/* whitespace-normal anula el nowrap predeterminado de TableCell; de lo contrario, el texto del área expandida
+                      queda forzado a una sola línea y se desborda de la celda. */}
                   <TableCell colSpan={COLUMN_COUNT} className="bg-muted/30 whitespace-normal">
                     <div className="flex flex-col gap-2 px-2 py-1">
-                      {/* 行内编辑:名称/类别/严重等级,可改并保存(仅独立 finding 行)。 */}
+                      {/* Edición en línea: nombre/categoría/severidad, modificables y guardables (solo filas con finding independiente). */}
                       {f.finding_id && edit && (
                         <div className="flex flex-wrap items-end gap-3 rounded-md border bg-background px-3 py-2.5">
                           <div className="flex min-w-[12rem] flex-1 flex-col gap-1">
-                            <Label className="text-xs text-muted-foreground">Vulnerability Name</Label>
+                            <Label className="text-xs text-muted-foreground">Nombre de la vulnerabilidad</Label>
                             <Input
                               value={edit.name}
                               onChange={(e) => onEditChange((s) => (s ? { ...s, name: e.target.value } : s))}
-                              placeholder="Readable title, fallback to category if empty"
+                              placeholder="Título legible; si está vacío se usa la categoría"
                             />
                           </div>
                           <div className="flex min-w-[10rem] flex-col gap-1">
-                            <Label className="text-xs text-muted-foreground">Category</Label>
+                            <Label className="text-xs text-muted-foreground">Categoría</Label>
                             <Input
                               value={edit.vulnclass}
                               onChange={(e) => onEditChange((s) => (s ? { ...s, vulnclass: e.target.value } : s))}
-                              placeholder="e.g. SQL Injection"
+                              placeholder="p. ej., Inyección SQL"
                             />
                           </div>
                           <div className="flex flex-col gap-1">
-                            <Label className="text-xs text-muted-foreground">Severity Level</Label>
+                            <Label className="text-xs text-muted-foreground">Nivel de severidad</Label>
                             <Select
                               value={edit.severity}
                               onValueChange={(v) => onEditChange((s) => (s ? { ...s, severity: v as Severity } : s))}
@@ -369,23 +376,22 @@ export function FindingsTable({
                             </Select>
                           </div>
                           <Button size="sm" disabled={saving} onClick={() => onSave(f)}>
-                            {saving ? "Saving...…" : "Save"}
+                            {saving ? "Guardando…" : "Guardar"}
                           </Button>
                         </div>
                       )}
                       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                         <ShieldAlertIcon className="size-3.5" />
-                        Evidence
+                        Evidencia
                         {f.vulnclass && (
                           <span>
-                            · Type:
-                            <code className="rounded bg-muted px-1.5 py-0.5 font-mono">{f.vulnclass}</code>
+                            · Tipo: <code className="rounded bg-muted px-1.5 py-0.5 font-mono">{f.vulnclass}</code>
                           </span>
                         )}
                         {f.param_id && <code className="rounded bg-muted px-1.5 py-0.5 font-mono">{f.param_id}</code>}
                         {f.assets && f.assets.length > 0 && (
                           <span className="flex flex-wrap items-center gap-1">
-                            · Asset:
+                            · Activo:{" "}
                             {f.assets.map((a) => (
                               <code key={a.id} className="rounded bg-muted px-1.5 py-0.5 font-mono" title={a.type}>
                                 {a.label}
@@ -398,18 +404,18 @@ export function FindingsTable({
                         {f.evidence}
                       </pre>
 
-                      {/* 详细报告(Markdown):展开时按 finding_id 懒加载,免进详情页即可查看。 */}
+                      {/* Informe detallado (Markdown): al expandir se carga de forma diferida por finding_id, para verlo sin entrar a la página de detalle. */}
                       {f.finding_id && (
                         <div className="flex flex-col gap-1.5">
                           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                             <span className="flex items-center gap-2">
                               <FileTextIcon className="size-3.5" />
-                              Detailed report
+                              Informe detallado
                             </span>
                             {reports[rowKey]?.status === "done" && reports[rowKey]?.text.trim() && (
                               <CopyButton
                                 text={reports[rowKey]?.text}
-                                successMessage="Detailed report copied"
+                                successMessage="Informe detallado copiado"
                                 variant="ghost"
                                 className="h-6 px-2 text-xs"
                               />
@@ -418,15 +424,16 @@ export function FindingsTable({
                           {(() => {
                             const rep = reports[rowKey];
                             if (!rep || rep.status === "loading")
-                              return <p className="text-xs text-muted-foreground">Loading...…</p>;
+                              return <p className="text-xs text-muted-foreground">Cargando…</p>;
                             if (rep.status === "error")
-                              return <p className="text-xs text-muted-foreground">Report load failed.</p>;
+                              return <p className="text-xs text-muted-foreground">No se pudo cargar el informe.</p>;
                             if (!rep.text.trim())
-                              return <p className="text-xs text-muted-foreground">No detailed report.</p>;
+                              return <p className="text-xs text-muted-foreground">Sin informe detallado.</p>;
                             return (
-                              // break-words 会继承到段落/列表,pre 另加
-                              // whitespace-pre-wrap 让代码块也换行——否则长代码行/长 URL
-                              // 会撑宽 colSpan 单元格,把整张表挤出横向滚动条。
+                              // break-words se hereda en párrafos/listas; a pre se le agrega además
+                              // whitespace-pre-wrap para que los bloques de código también ajusten línea; de lo contrario,
+                              // una línea de código o URL larga ensancha la celda con colSpan y provoca una barra de
+                              // desplazamiento horizontal en toda la tabla.
                               <div className="min-w-0 break-words rounded-md border bg-background px-3 py-2 [&_pre]:whitespace-pre-wrap">
                                 <Markdown text={rep.text} />
                               </div>
@@ -444,7 +451,7 @@ export function FindingsTable({
         {items.length === 0 && (
           <TableRow>
             <TableCell colSpan={COLUMN_COUNT} className="py-12 text-center text-sm text-muted-foreground">
-              No matching findings.
+              Ningún hallazgo coincide.
             </TableCell>
           </TableRow>
         )}

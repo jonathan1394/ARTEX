@@ -4,15 +4,19 @@ import (
 	"database/sql"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/Autumn-27/artex/db"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-// TestMain acquires a PostgreSQL advisory lock (7337741002) for the entire
-// server test suite so cross-package DELETE cleanup races with db/agent
-// packages are avoided when running `go test ./...`.
+// TestMain toma un bloqueo consultivo de PostgreSQL (7337741002) durante toda la
+// suite de pruebas de server, para evitar las condiciones de carrera de los DELETE de limpieza con los
+// paquetes db/agent al ejecutar `go test ./...`.
 func TestMain(m *testing.M) {
+	// Los motores sobreviven a algunas pruebas; sin esto, sus rondas fallidas se seguirían
+	// reintentando contra una base de datos cerrada. Las pruebas sobre el reintento fijan el suyo.
+	plannerRetryBase = time.Hour
 	dsn, _, err := db.DSN()
 	if err != nil {
 		os.Exit(m.Run())

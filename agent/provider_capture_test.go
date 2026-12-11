@@ -10,9 +10,9 @@ import (
 	"github.com/Autumn-27/artex/llmrec"
 )
 
-// The transport is the only layer that still sees the wire bodies: norma builds
-// the request body internally and decodes the SSE response before the recorder
-// gets it. This checks the round trip preserves both directions untouched.
+// El transporte es la única capa que todavía ve los cuerpos tal como viajan por la red: norma construye
+// internamente el cuerpo de la solicitud y decodifica la respuesta SSE antes de que el grabador la
+// reciba. Esto comprueba que el ida y vuelta conserva intactos ambos sentidos.
 func TestRoundTripCapturesRawBodies(t *testing.T) {
 	const sse = "event: message_start\ndata: {\"type\":\"message_start\"}\n\nevent: message_stop\ndata: {}\n\n"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,8 +55,8 @@ func TestRoundTripCapturesRawBodies(t *testing.T) {
 	}
 }
 
-// A 429 body is read and replaced in-place by the quota check. Capturing must
-// still see it, and the replacement body must remain readable downstream.
+// La comprobación de cuota lee y reemplaza en el lugar el cuerpo de un 429. La captura debe poder verlo
+// igual, y el cuerpo de reemplazo debe seguir siendo legible más adelante.
 func TestRoundTripCaptures429BodyAlongsideQuotaRewrite(t *testing.T) {
 	const body = `{"error":{"message":"insufficient_quota"}}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +82,7 @@ func TestRoundTripCaptures429BodyAlongsideQuotaRewrite(t *testing.T) {
 	}
 	defer resp.Body.Close()
 
-	// Quota exhaustion is normalized to 402 so the router fails over.
+	// El agotamiento de la cuota se normaliza a 402 para que el router cambie al proveedor de respaldo.
 	if resp.StatusCode != http.StatusPaymentRequired {
 		t.Fatalf("status=%d want 402", resp.StatusCode)
 	}
@@ -98,8 +98,8 @@ func TestRoundTripCaptures429BodyAlongsideQuotaRewrite(t *testing.T) {
 	}
 }
 
-// Recording off = no Capture on the context. The transport must behave exactly
-// as before, including the quota rewrite.
+// Registro apagado = sin Capture en el contexto. El transporte debe comportarse exactamente como antes,
+// incluida la reescritura por cuota.
 func TestRoundTripWithoutCaptureIsUnchanged(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "ok")

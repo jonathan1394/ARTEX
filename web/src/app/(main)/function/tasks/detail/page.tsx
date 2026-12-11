@@ -51,16 +51,16 @@ import { RetestsTab } from "./_tabs/retests-tab";
 import { SessionsTab } from "./_tabs/sessions-tab";
 
 const TABS = [
-  { value: "sessions", label: "Session" },
-  { value: "overview", label: "Overview" },
-  { value: "graph", label: "Explore chain" },
-  { value: "broadcast", label: "Broadcast board" },
-  { value: "findings", label: "Discover" },
-  { value: "retests", label: "Retest" },
-  { value: "assets", label: "Test assets" },
-  { value: "coverage", label: "Asset coverage map" },
-  { value: "intercept", label: "Block approval" },
-  { value: "report", label: "Report" },
+  { value: "sessions", label: "Sesión" },
+  { value: "overview", label: "Resumen" },
+  { value: "graph", label: "Cadena de exploración" },
+  { value: "broadcast", label: "Pizarra de mensajes" },
+  { value: "findings", label: "Hallazgos" },
+  { value: "retests", label: "Revalidación" },
+  { value: "assets", label: "Activos de prueba" },
+  { value: "coverage", label: "Mapa de cobertura de activos" },
+  { value: "intercept", label: "Aprobación de intercepciones" },
+  { value: "report", label: "Informe" },
 ];
 
 function taskProfileIDs(task: Task): string[] {
@@ -81,29 +81,31 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
 
   const chain = taskProfileIDs(task);
   const exhausted = task.llm_failover_state === "chain_exhausted";
-  // 任何状态都可以改链,终态也不例外:任务结束后主 Agent 对话仍走这条链,
-  // 链上模型出问题时必须能换掉,否则已完成任务就没法继续交互。
+  // La cadena se puede cambiar en cualquier estado, incluidos los terminales: después de que la tarea
+  // termina, la conversación con el agente principal sigue usando esta cadena, y si falla un modelo de ella
+  // tiene que poder reemplazarse; si no, no se podría seguir interactuando con una tarea completada.
   const terminal = ["done", "failed", "timeout"].includes(task.status);
-  // A null active profile on an exhausted, non-empty chain is a persisted end
-  // cursor. Keep the status display honest; choosing the first profile is only
-  // the editor's reset draft and does not mean it is currently active.
+  // Un perfil activo null en una cadena agotada y no vacía es un cursor final persistido. El estado que
+  // se muestra debe ser fiel a eso; elegir el primer perfil es solo el borrador de reinicio del editor y
+  // no significa que esté activo en este momento.
   let activeID = chain[0] ?? "";
   if (exhausted) activeID = "";
   if (task.active_llm_profile_id) activeID = String(task.active_llm_profile_id);
   const activeProfile = profiles.find((profile) => profile.id === activeID);
   const currentLabel = exhausted
-    ? "Configuration chain exhausted"
-    : (activeProfile?.name ?? (activeID ? `Configuration #${activeID}` : "Follow default configuration"));
+    ? "Cadena de configuraciones agotada"
+    : (activeProfile?.name ?? (activeID ? `Configuración #${activeID}` : "Usar la configuración predeterminada"));
   const activeIndex = chain.indexOf(activeID);
   const backupCount = activeIndex >= 0 ? Math.max(0, chain.length - activeIndex - 1) : 0;
-  const currentTitle = [currentLabel, activeProfile?.model, backupCount > 0 ? `${backupCount} Standby` : ""]
+  const currentTitle = [currentLabel, activeProfile?.model, backupCount > 0 ? `${backupCount} de respaldo` : ""]
     .filter(Boolean)
     .join(" · ");
-  let editorDescription = "After reordering or changing the current configuration, it takes effect from the next LLM call.";
-  if (terminal) editorDescription = "Task completed; changes only affect subsequent main Agent dialogues.";
-  let saveLabel = "Save";
-  if (exhausted) saveLabel = "Save and reset";
-  if (saving) saveLabel = "Saving...";
+  let editorDescription = "Si cambias el orden o la configuración actual, se aplica desde la próxima llamada al LLM.";
+  if (terminal)
+    editorDescription = "La tarea terminó; los cambios solo afectan los próximos diálogos con el agente principal.";
+  let saveLabel = "Guardar";
+  if (exhausted) saveLabel = "Guardar y restablecer";
+  if (saving) saveLabel = "Guardando...";
 
   const syncDraft = React.useCallback(() => {
     const next = taskProfileIDs(task);
@@ -134,14 +136,14 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
       } else {
         toast.success(
           result.reopened_intents > 0
-            ? `LLM Configuration updated and restored ${result.reopened_intents} Quota Blocked Intent`
-            : "LLM Configuration Updated",
+            ? `Configuración de LLM actualizada; ${result.reopened_intents} intenciones bloqueadas por cuota reactivadas`
+            : "Configuración de LLM actualizada",
         );
       }
       setOpen(false);
       onUpdated();
     } catch (error) {
-      toast.error("Update failed: " + (error as Error).message);
+      toast.error("No se pudo actualizar: " + (error as Error).message);
     } finally {
       setSaving(false);
     }
@@ -153,7 +155,7 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
         <Button
           size="sm"
           variant={exhausted ? "destructive" : "outline"}
-          aria-label="View or Switch Task LLM Settings"
+          aria-label="Ver o cambiar el LLM de la tarea"
           title={currentTitle}
         >
           <BrainIcon data-icon="inline-start" />
@@ -163,16 +165,17 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
       </PopoverTrigger>
       <PopoverContent ref={popoverContentRef} align="start" className="w-[min(28rem,calc(100vw-2rem))] gap-4 p-4">
         <PopoverHeader>
-          <PopoverTitle>Task LLM Configuration Chain</PopoverTitle>
+          <PopoverTitle>Cadena de LLM de la tarea</PopoverTitle>
           <PopoverDescription>{editorDescription}</PopoverDescription>
         </PopoverHeader>
 
         {exhausted && (
           <Alert variant="destructive">
             <CircleAlertIcon />
-            <AlertTitle>Configuration Chain Quota Exhausted</AlertTitle>
+            <AlertTitle>Cuota de la cadena de configuraciones agotada</AlertTitle>
             <AlertDescription>
-              {task.llm_failover_reason ?? "All selected configurations lack quota. Saving the configuration chain will reset the error state."}
+              {task.llm_failover_reason ??
+                "Ninguna de las configuraciones elegidas tiene cuota. Al guardar la cadena se restablece el estado de error."}
             </AlertDescription>
           </Alert>
         )}
@@ -190,7 +193,7 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
 
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>
-            Close
+            Cerrar
           </Button>
           <Button type="button" size="sm" onClick={save} disabled={saving}>
             {saving && <Spinner data-icon="inline-start" />}
@@ -230,7 +233,7 @@ function TaskDetailInner() {
           if (alive) setInterceptPendingCount(rows.filter((r) => r.status === "pending").length);
         })
         .catch(() => {
-          // Polling is best-effort; the next interval retries automatically.
+          // El sondeo se hace en la medida de lo posible; el siguiente intervalo reintenta automáticamente.
         });
     void load();
     const t = setInterval(load, 5000);
@@ -260,7 +263,7 @@ function TaskDetailInner() {
         setPaused(at?.paused ?? base.paused ?? false);
       })
       .catch(() => {
-        // Keep the last rendered task state during a transient poll failure.
+        // Conserva el último estado de la tarea mostrado durante un fallo transitorio del sondeo.
       })
       .finally(() => {
         if (taskLoadInFlight.current === id) {
@@ -281,9 +284,9 @@ function TaskDetailInner() {
     try {
       await api.controlTask(id, next ? "pause" : "resume");
       setPaused(next);
-      toast.success(next ? "Exploration Paused" : "Exploration Resumed");
+      toast.success(next ? "Exploración en pausa" : "Exploración reanudada");
     } catch (e) {
-      toast.error("Operation failed: " + (e as Error).message);
+      toast.error("Error en la operación: " + (e as Error).message);
     }
   }
 
@@ -292,10 +295,10 @@ function TaskDetailInner() {
     setArchiving(true);
     try {
       await api.archiveTask(task.id);
-      toast.success("Task Added to Archive Queue");
+      toast.success("Tarea agregada a la cola de archivado");
       router.push("/function/tasks");
     } catch (error) {
-      toast.error(`Archive failed: ${(error as Error).message}`);
+      toast.error(`No se pudo archivar: ${(error as Error).message}`);
       setArchiving(false);
     }
   }
@@ -303,11 +306,13 @@ function TaskDetailInner() {
   if (!task) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
-        <p className="text-muted-foreground">{loaded ? `Task ${id} was deleted, archived, or not found` : "Loading...…"}</p>
+        <p className="text-muted-foreground">
+          {loaded ? `La tarea ${id} fue eliminada, archivada o no existe` : "Cargando…"}
+        </p>
         {loaded && (
           <Button asChild variant="outline">
             <Link href="/function/tasks">
-              <ArrowLeftIcon /> Back to Task List
+              <ArrowLeftIcon /> Volver a la lista de tareas
             </Link>
           </Button>
         )}
@@ -319,29 +324,29 @@ function TaskDetailInner() {
   const terminal = ["done", "failed", "timeout"].includes(task.status);
   const archiveLifecycleEligible = terminal || paused || task.status === "paused";
   const canArchive = archiveLifecycleEligible && !task.archive_blocked_by_task_id;
-  let archiveDisabledReason = task.queued ? "Queued tasks must be paused first" : "Running Tasks Must Be Paused First";
+  let archiveDisabledReason = task.queued ? "Primero pausa la tarea en cola" : "Primero pausa la tarea en ejecución";
   if (archiveLifecycleEligible && task.archive_blocked_by_task_id) {
-    archiveDisabledReason = `Task has unarchived dependencies #${task.archive_blocked_by_task_id} Direct inheritance requires archiving dependent tasks first`;
+    archiveDisabledReason = `Primero archiva la tarea #${task.archive_blocked_by_task_id}, que depende directamente de esta`;
   }
   const engineMode = paused ? "paused" : (task.engine_mode ?? "idle");
   let controlVariant: "default" | "secondary" | "outline" = "outline";
   let controlIcon = <PauseIcon data-icon="inline-start" />;
-  let controlLabel = "Pause";
+  let controlLabel = "Pausar";
   if (terminal) {
     controlVariant = "secondary";
     controlIcon = <CheckIcon data-icon="inline-start" />;
-    controlLabel = completed ? "Completed" : "Completed";
+    controlLabel = completed ? "Completada" : "Completada";
   } else if (paused) {
     controlVariant = "default";
     controlIcon = <PlayIcon data-icon="inline-start" />;
-    controlLabel = "Resume";
+    controlLabel = "Reanudar";
   }
   const archiveTrigger = (
     <Button
       size="icon-sm"
       variant="ghost"
       disabled={!canArchive || archiving}
-      aria-label={canArchive ? "Archive Task" : archiveDisabledReason}
+      aria-label={canArchive ? "Archivar tarea" : archiveDisabledReason}
     >
       {archiving ? <Spinner /> : <ArchiveIcon />}
     </Button>
@@ -349,7 +354,7 @@ function TaskDetailInner() {
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col gap-0">
-      {/* Top fixed area */}
+      {/* Área superior fija */}
       <header className="sticky top-0 z-10 flex flex-col gap-2 border-b bg-background/95 px-4 py-2.5 backdrop-blur lg:px-6">
         <div className="flex items-center gap-2">
           <SidebarTrigger className="-ml-1" />
@@ -372,15 +377,16 @@ function TaskDetailInner() {
               <AlertDialogTrigger asChild>{archiveTrigger}</AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>Archive Task #{task.id}?</AlertDialogTitle>
+                  <AlertDialogTitle>¿Archivar la tarea #{task.id}?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    Task graph, linked records, exclusive assets & traffic, work files, and LLM
-                    history will be compressed to cold storage. After archiving, it can be restored from the “Archived” tab in the task list.
+                    El grafo, los registros asociados, los activos y el tráfico exclusivos, los archivos de trabajo y el
+                    historial de LLM se comprimirán en almacenamiento en frío. Después podrás restaurarla desde la
+                    pestaña “Archivadas” de la lista de tareas.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => void archiveTask()}>Confirm Archive</AlertDialogAction>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void archiveTask()}>Confirmar archivado</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -398,7 +404,7 @@ function TaskDetailInner() {
           </Button>
         </div>
         <p className="truncate text-xs text-muted-foreground">{task.goal}</p>
-        {/* Tabs */}
+        {/* Pestañas */}
         <div className="no-scrollbar min-w-0 overflow-x-auto">
           <TabsList variant="default" className="min-w-max">
             {TABS.map((t) => (
@@ -415,7 +421,7 @@ function TaskDetailInner() {
         </div>
       </header>
 
-      {/* Tab content */}
+      {/* Contenido de la pestaña */}
       <div className="flex-1 p-4 lg:p-6">
         <TabsContent value="sessions" className="mt-0">
           <SessionsTab taskId={id} />
@@ -452,7 +458,7 @@ function TaskDetailInner() {
   );
 }
 
-// useSearchParams must sit under a Suspense boundary for static export.
+// useSearchParams debe estar bajo un límite de Suspense para la exportación estática.
 export default function TaskDetailPage() {
   return (
     <React.Suspense fallback={null}>

@@ -20,7 +20,7 @@ import type { Finding, FindingsPage } from "@/lib/types";
 const PAGE_SIZE = 20;
 
 function findingLabel(finding: Finding) {
-  return finding.name?.trim() || finding.vulnclass.trim() || "Uncategorized";
+  return finding.name?.trim() || finding.vulnclass.trim() || "Sin categoría";
 }
 
 export function RetestsTab({ taskId }: { taskId: string }) {
@@ -31,8 +31,8 @@ export function RetestsTab({ taskId }: { taskId: string }) {
   const [refreshVersion, setRefreshVersion] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshVersion((version) => version + 1), []);
 
-  // Only this task's own findings, including those without graph nodes.
-  // Fetch history only for the selection, and wait for each poll to finish.
+  // Solo los hallazgos propios de esta tarea, incluidos los que no tienen nodos en el grafo.
+  // Consulta el historial solo de la selección y espera a que termine cada sondeo.
   React.useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -56,7 +56,7 @@ export function RetestsTab({ taskId }: { taskId: string }) {
         if (!disposed) timer = setTimeout(() => void load(), 3000);
       }
     }
-    void refreshVersion; // Refresh triage immediately after a retest completes.
+    void refreshVersion; // Actualiza el triaje apenas termina una nueva prueba.
     void load();
     return () => {
       disposed = true;
@@ -73,9 +73,9 @@ export function RetestsTab({ taskId }: { taskId: string }) {
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>
-            Failed to load task vulnerabilities: {error}
+            No se pudieron cargar las vulnerabilidades de la tarea: {error}
             <Button variant="outline" size="sm" onClick={refresh}>
-              Retry
+              Reintentar
             </Button>
           </AlertDescription>
         </Alert>
@@ -83,8 +83,8 @@ export function RetestsTab({ taskId }: { taskId: string }) {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle>Select vulnerability{data ? ` · ${data.total}` : ""}</CardTitle>
-            <CardDescription>View retest records or start new retest.</CardDescription>
+            <CardTitle>Seleccionar vulnerabilidad{data ? ` · ${data.total}` : ""}</CardTitle>
+            <CardDescription>Consulta las revalidaciones o inicia una nueva.</CardDescription>
           </CardHeader>
           <CardContent className="flex max-h-[32rem] flex-col overflow-y-auto">
             {!loaded && !error ? <Skeleton className="h-24 w-full" /> : null}
@@ -94,7 +94,7 @@ export function RetestsTab({ taskId }: { taskId: string }) {
                 <Button
                   variant={finding.id === selectedId ? "secondary" : "ghost"}
                   className="h-auto w-full shrink-0 flex-col items-start gap-2 whitespace-normal py-3 text-left"
-                  aria-label={`Select vulnerability: ${findingLabel(finding)}`}
+                  aria-label={`Seleccionar vulnerabilidad: ${findingLabel(finding)}`}
                   aria-pressed={finding.id === selectedId}
                   onClick={() => setSelectedId(finding.id)}
                 >
@@ -109,8 +109,10 @@ export function RetestsTab({ taskId }: { taskId: string }) {
             {loaded && findings.length === 0 ? (
               <Empty>
                 <EmptyHeader>
-                  <EmptyTitle>No vulnerabilities available for retest</EmptyTitle>
-                  <EmptyDescription>Manually start retest after finding vulnerabilities.</EmptyDescription>
+                  <EmptyTitle>No hay vulnerabilidades para revalidar</EmptyTitle>
+                  <EmptyDescription>
+                    Cuando haya vulnerabilidades, podrás iniciar la revalidación manualmente.
+                  </EmptyDescription>
                 </EmptyHeader>
               </Empty>
             ) : null}
@@ -120,19 +122,19 @@ export function RetestsTab({ taskId }: { taskId: string }) {
               <Button
                 variant="outline"
                 size="icon-sm"
-                aria-label="Previous page vulnerabilities"
+                aria-label="Página anterior de vulnerabilidades"
                 disabled={page === 1}
                 onClick={() => setPage(page - 1)}
               >
                 <ChevronLeftIcon />
               </Button>
               <span className="text-muted-foreground text-xs">
-                Page {page} / {Math.ceil(data.total / PAGE_SIZE)} Page
+                Página {page} / {Math.ceil(data.total / PAGE_SIZE)}
               </span>
               <Button
                 variant="outline"
                 size="icon-sm"
-                aria-label="Next page vulnerabilities"
+                aria-label="Página siguiente de vulnerabilidades"
                 disabled={page * PAGE_SIZE >= data.total}
                 onClick={() => setPage(page + 1)}
               >
@@ -148,7 +150,7 @@ export function RetestsTab({ taskId }: { taskId: string }) {
                 <h2 className="min-w-0 flex-1 break-words font-medium">{findingLabel(selected)}</h2>
                 <Button asChild variant="ghost" size="sm">
                   <Link href={`/function/findings/detail?id=${selected.finding_id || selected.id}`}>
-                    Vulnerability details <ArrowUpRightIcon data-icon="inline-end" />
+                    Detalles de la vulnerabilidad <ArrowUpRightIcon data-icon="inline-end" />
                   </Link>
                 </Button>
               </div>

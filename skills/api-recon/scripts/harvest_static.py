@@ -2,19 +2,20 @@
 """
 harvest_static.py <BASE_URL> <OUTDIR>
 
-参考模板 — 非通用成品。执行前须按目标站点调整，常见改动：
-  - extract_endpoints 正则（endpoint 方言）
-  - webpack/Vite manifest 解析逻辑
-  - 微前端 publicPath、重试策略
+Plantilla de referencia — no es un producto genérico terminado. Antes de ejecutarla hay que ajustarla según el
+sitio objetivo; cambios habituales:
+  - expresiones regulares de extract_endpoints (dialecto de los endpoints)
+  - lógica de análisis del manifest de webpack/Vite
+  - publicPath de los microfrontends, estrategia de reintentos
 
-Static SPA bundle harvester. Framework-agnostic; tuned for webpack + Vite.
-  1. Fetch entry HTML, collect script/module references.
-  2. Parse the runtime chunk manifest(s) and download EVERY chunk (not just the
-     ones in HTML), looping until no new chunk ids appear. Handles multiple
-     micro-frontend runtimes, each with its own publicPath.
-  3. Extract API endpoints and route paths from all downloaded JS.
+Recolector estático de bundles de SPA. Independiente del framework; afinado para webpack + Vite.
+  1. Obtiene el HTML de entrada y reúne las referencias a scripts y módulos.
+  2. Analiza los manifest de chunks del runtime y descarga TODOS los chunks (no solo
+     los del HTML), en bucle hasta que no aparezcan ids de chunk nuevos. Admite varios
+     runtimes de microfrontends, cada uno con su propio publicPath.
+  3. Extrae los endpoints de API y las rutas de todo el JS descargado.
 
-Stdlib only. TLS verification is disabled (recon against self-signed/internal hosts).
+Solo biblioteca estándar. La verificación TLS está desactivada (recon contra hosts internos o autofirmados).
 """
 import sys, os, re, ssl, json, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -36,9 +37,9 @@ def origin_of(u):
     p = urllib.parse.urlparse(u)
     return f"{p.scheme}://{p.netloc}"
 
-# ---- chunk manifest parsing -------------------------------------------------
+# ---- análisis del manifest de chunks ----------------------------------------
 def matched_block(s, end_brace_idx):
-    """Walk back from a '}' index to its matching '{' and return the object body."""
+    """Retrocede desde el índice de una '}' hasta su '{' correspondiente y devuelve el cuerpo del objeto."""
     depth = 0; j = end_brace_idx
     while j >= 0:
         if s[j] == '}': depth += 1
@@ -49,30 +50,30 @@ def matched_block(s, end_brace_idx):
     return ""
 
 def parse_chunk_maps(js_text):
-    """Return list of (publicPath_hint, {id: hash}) for every `}[x]+".js"` map
-    (webpack __webpack_require__.u) found in the text."""
+    """Devuelve una lista de (publicPath_hint, {id: hash}) por cada mapa `}[x]+".js"`
+    (webpack __webpack_require__.u) encontrado en el texto."""
     maps = []
-    # publicPath hints in this file: .p="..."  or publicPath="..."
+    # pistas de publicPath en este archivo: .p="..."  o publicPath="..."
     pubs = re.findall(r'(?:\.p|publicPath)\s*=\s*"([^"]*)"', js_text)
     for m in re.finditer(r'\}\[[A-Za-z_$]\]\s*\+\s*"\.js"', js_text):
         body = matched_block(js_text, m.start())
         pairs = re.findall(r'(\d+):"([0-9a-fA-F]{6,16})"', body)
         if pairs:
             maps.append((pubs, dict(pairs)))
-    # Vite style: __vite__mapDeps map of "assets/xx.js"
+    # estilo Vite: mapa __vite__mapDeps de "assets/xx.js"
     for fn in re.findall(r'"(assets/[^"]+\.js)"', js_text):
         maps.append((["/"], {"__vite__": fn}))
     return maps
 
 def chunk_urls(base, js_text):
-    """Yield absolute chunk URLs reconstructable from this file's manifest(s)."""
+    """Devuelve las URL absolutas de chunks que se pueden reconstruir con los manifest de este archivo."""
     origin = origin_of(base)
     out = set()
     for pubs, idmap in parse_chunk_maps(js_text):
         paths = pubs or ["/assets/", "/"]
         for cid, h in idmap.items():
             if cid == "__vite__":
-                fn = h  # already "assets/xx.js"
+                fn = h  # ya es "assets/xx.js"
                 for pp in paths:
                     out.add(urllib.parse.urljoin(origin + "/", fn))
                 continue
@@ -83,16 +84,16 @@ def chunk_urls(base, js_text):
                 out.add(f"{bareorigin}{prefix}{cid}.{h}.js")
     return out
 
-# ---- endpoint / route extraction -------------------------------------------
+# ---- extracción de endpoints / rutas ----------------------------------------
 API_HINT = re.compile(r'/(?:api|rest|service|services|gateway|graphql|v\d|web|admin|backend|open)\b', re.I)
 ASSET_EXT = re.compile(r'\.(js|css|png|jpe?g|svg|gif|woff2?|ttf|ico|map|json|mp4|webp)(\?|$)', re.I)
 
 def extract_endpoints(js_text):
     paths = set()
-    # quoted ('/...'), double-quoted, and backtick template paths
+    # rutas entre comillas simples ('/...'), comillas dobles y plantillas con acento grave
     for m in re.findall(r'''["'`](/[A-Za-z0-9_\-./{}$:]+)["'`]''', js_text):
         paths.add(m)
-    # concatenation heads:  "/api/x/" + var
+    # inicios de concatenación:  "/api/x/" + var
     for m in re.findall(r'''["'](/[A-Za-z0-9_\-./]+/)["']\s*\+''', js_text):
         paths.add(m)
     api, other = set(), set()
@@ -110,28 +111,28 @@ def extract_routes(js_text):
                 r.add(m)
     return r
 
-# ---- main -------------------------------------------------------------------
+# ---- principal -------------------------------------------------------------------
 def main():
     if len(sys.argv) < 3:
-        print("usage: harvest_static.py <BASE_URL> <OUTDIR>"); sys.exit(1)
+        print("uso: harvest_static.py <BASE_URL> <OUTDIR>"); sys.exit(1)
     base, outdir = sys.argv[1], sys.argv[2]
     if not base.startswith("http"): base = "https://" + base
     jsdir = os.path.join(outdir, "js"); os.makedirs(jsdir, exist_ok=True)
 
-    print(f"[*] entry: {base}")
+    print(f"[*] entrada: {base}")
     html, status = fetch(base)
     open(os.path.join(outdir, "index.html"), "w").write(html)
     origin = origin_of(base)
 
-    # initial scripts from HTML
+    # scripts iniciales del HTML
     srcs = set(re.findall(r'<script[^>]+src="([^"]+\.js[^"]*)"', html))
     srcs |= set(re.findall(r'(?:src|href)="([^"]*\.js)"', html))
     seed = set()
     for s in srcs:
         seed.add(s if s.startswith("http") else urllib.parse.urljoin(base, s))
-    print(f"[*] {len(seed)} scripts referenced in HTML")
+    print(f"[*] {len(seed)} scripts referenciados en el HTML")
 
-    have = {}  # url -> local path
+    have = {}  # url -> ruta local
     def dl(url):
         fn = os.path.basename(urllib.parse.urlparse(url).path)
         if not fn.endswith(".js"): return None
@@ -145,7 +146,7 @@ def main():
     with ThreadPoolExecutor(max_workers=20) as ex:
         list(ex.map(dl, seed))
 
-    # iteratively expand via chunk manifests (chunks reference more chunks)
+    # expande de forma iterativa con los manifest de chunks (unos chunks referencian a otros)
     seen_urls = set(have.keys()); frontier = list(have.values())
     rounds = 0
     while frontier and rounds < 6:
@@ -158,13 +159,13 @@ def main():
                 if cu not in seen_urls: new_urls.add(cu)
         seen_urls |= new_urls
         if not new_urls: break
-        print(f"[*] round {rounds}: {len(new_urls)} new chunk urls from manifest")
+        print(f"[*] ronda {rounds}: {len(new_urls)} URL de chunks nuevas del manifest")
         before = set(have.values())
         with ThreadPoolExecutor(max_workers=24) as ex:
             list(ex.map(dl, new_urls))
         frontier = [p for p in have.values() if p not in before]
 
-    # retry-once any manifest chunk that 404'd (transient failures are real)
+    # reintenta una vez los chunks del manifest que dieron 404 (los fallos transitorios existen)
     all_manifest = set()
     for lp in list(have.values()):
         try: all_manifest |= chunk_urls(base, open(lp, encoding="utf-8", errors="ignore").read())
@@ -174,12 +175,12 @@ def main():
         with ThreadPoolExecutor(max_workers=24) as ex:
             list(ex.map(dl, missing))
         still = [u for u in all_manifest if u not in have]
-        print(f"[*] manifest chunks: {len(all_manifest)} | downloaded {len(have)} | "
-              f"unreachable {len(still)} (CSS-only / undeployed)")
+        print(f"[*] chunks del manifest: {len(all_manifest)} | descargados {len(have)} | "
+              f"inaccesibles {len(still)} (solo CSS / sin desplegar)")
 
-    print(f"[+] total JS downloaded: {len(have)}")
+    print(f"[+] total de JS descargados: {len(have)}")
 
-    # extract from everything
+    # extrae de todo
     api, other, routes = set(), set(), set()
     for lp in have.values():
         try: txt = open(lp, encoding="utf-8", errors="ignore").read()
@@ -196,12 +197,12 @@ def main():
     dump("routes.txt", routes)
     dump("chunkmap.txt", sorted(os.path.basename(u) for u in all_manifest))
 
-    print(f"[+] api endpoints: {len(api)}  (api_static.txt)")
-    print(f"[+] other paths:   {len(other)} (paths_other.txt)")
-    print(f"[+] route paths:   {len(routes)} (routes.txt)")
-    print(f"[+] outdir: {outdir}")
-    print("\n[next] reverse the 3 gate facts (see reference.md), fill config.json, "
-          "then: node runtime_harvest.js config.json")
+    print(f"[+] endpoints de API: {len(api)} (api_static.txt)")
+    print(f"[+] otras rutas:      {len(other)} (paths_other.txt)")
+    print(f"[+] rutas de página:  {len(routes)} (routes.txt)")
+    print(f"[+] directorio de salida: {outdir}")
+    print("\n[siguiente] averigua por ingeniería inversa los datos de las 3 puertas (ver reference.md), completa config.json y "
+          "luego ejecuta: node runtime_harvest.js config.json")
 
 if __name__ == "__main__":
     main()

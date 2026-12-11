@@ -6,16 +6,16 @@ import (
 	"time"
 )
 
-// LLMUsage is one lightweight LLM-call metering row — the always-on usage ledger,
-// distinct from llm_records (which stores full request/response bodies and is a
-// gated debug feature). One row per completion call, written on both success and
-// error, so token accounting is complete even for interrupted/failed runs. Carries
-// only the dimensions needed to slice token spend (model / profile / task / agent),
-// never any prompt or response content.
+// LLMUsage es una fila ligera de medición de una llamada al LLM: el registro de consumo siempre
+// activo, distinto de llm_records (que guarda los cuerpos completos de solicitud/respuesta y es una
+// función de depuración con activación controlada). Una fila por llamada de completado, escrita
+// tanto en éxito como en error, para que la contabilidad de tokens sea completa incluso en
+// ejecuciones interrumpidas/fallidas. Lleva solo las dimensiones necesarias para desglosar el gasto
+// de tokens (modelo / perfil / tarea / agente), nunca contenido del prompt ni de la respuesta.
 type LLMUsage struct {
-	TaskID        string `json:"task_id"`        // task registry id (matches llm_records.task_id)
-	ExplorationID int64  `json:"exploration_id"` // exploration id parsed from the session (0 = unknown/non-task)
-	Worker        string `json:"worker"`         // agent lane: worker / planner / mainagent / goals
+	TaskID        string `json:"task_id"`        // id del registro de tareas (coincide con llm_records.task_id)
+	ExplorationID int64  `json:"exploration_id"` // id de exploración extraído de la sesión (0 = desconocido/no es de una tarea)
+	Worker        string `json:"worker"`         // carril del agente: worker / planner / mainagent / goals
 	Model         string `json:"model"`
 	ProfileName   string `json:"profile_name"`
 	LatencyMs     int    `json:"latency_ms"`
@@ -47,7 +47,7 @@ CREATE INDEX IF NOT EXISTS idx_llm_usage_model ON llm_usage(task_id, model);
 CREATE INDEX IF NOT EXISTS idx_llm_usage_exp   ON llm_usage(exploration_id);
 `
 
-// EnsureLLMUsageTable creates the llm_usage metering table if it does not exist.
+// EnsureLLMUsageTable crea la tabla de medición llm_usage si no existe.
 func (d *DB) EnsureLLMUsageTable() error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -63,8 +63,9 @@ func (d *DB) EnsureLLMUsageTable() error {
 	return tx.Commit()
 }
 
-// InsertLLMUsage appends one metering row. Best-effort: callers log and continue on
-// error (a lost metering row must never break the LLM call).
+// InsertLLMUsage agrega una fila de medición. En la medida de lo posible: quienes llaman registran
+// el error en el log y continúan (una fila de medición perdida nunca debe interrumpir la llamada al
+// LLM).
 func (d *DB) InsertLLMUsage(u *LLMUsage) error {
 	var expID any
 	if u.ExplorationID > 0 {
@@ -78,10 +79,11 @@ VALUES (NULLIF($1,''),$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),$6,$7,$8,$9,$
 	return err
 }
 
-// TokenByModel aggregates a task's LLM token usage grouped by model, most-used
-// first, from the always-on llm_usage ledger. taskID is the task registry id.
-// Accurate even with per-agent model bindings, pool rotation/failover, and
-// interrupted runs, since every call (success or error) is metered.
+// TokenByModel agrega el uso de tokens de LLM de una tarea agrupado por modelo, del más usado al
+// menos usado, a partir del registro siempre activo llm_usage. taskID es el id del registro de
+// tareas.
+// Es exacto incluso con modelos vinculados por agente, rotación/conmutación por error del pool y
+// ejecuciones interrumpidas, ya que se mide cada llamada (con éxito o con error).
 func (d *DB) TokenByModel(taskID string) ([]ModelTokenStat, error) {
 	rows, err := d.Query(`
 SELECT COALESCE(NULLIF(model,''),'(unknown)') AS model, COUNT(*) AS calls,
@@ -107,8 +109,8 @@ ORDER BY SUM(input_tokens) + SUM(output_tokens) DESC, model`, taskID)
 	return out, rows.Err()
 }
 
-// ProfileUsage aggregates the whole ledger's token spend for one LLM profile
-// (global, all tasks). Powers the dashboard's per-profile token card (new source).
+// ProfileUsage agrega el gasto de tokens de todo el registro para un perfil de LLM (global, todas
+// las tareas). Alimenta la tarjeta de tokens por perfil del panel (nueva fuente).
 type ProfileUsage struct {
 	ProfileName      string `json:"profile_name"`
 	Calls            int    `json:"calls"`
@@ -119,8 +121,9 @@ type ProfileUsage struct {
 	CacheWriteTokens int    `json:"cache_write_tokens"`
 }
 
-// UsageByProfile returns global token spend grouped by profile name, most-used
-// first. profile_name may be empty for calls made on env/non-persisted configs.
+// UsageByProfile devuelve el gasto global de tokens agrupado por nombre de perfil, del más usado al
+// menos usado. profile_name puede estar vacío en llamadas hechas con configuraciones de entorno/no
+// persistidas.
 func (d *DB) UsageByProfile() ([]ProfileUsage, error) {
 	rows, err := d.Query(`
 SELECT COALESCE(profile_name,'') AS profile_name, COUNT(*) AS calls,
@@ -182,9 +185,9 @@ ORDER BY SUM(input_tokens) + SUM(output_tokens) DESC`)
 	return out, nil
 }
 
-// ProfileDayUsage is one (profile, UTC calendar day) token bucket for the daily
-// chart. Unlike the activity-based chart, ts is the real call time, so this is
-// actual per-day consumption rather than tokens bucketed by task creation date.
+// ProfileDayUsage es un grupo de tokens por (perfil, día calendario UTC) para el gráfico diario. A
+// diferencia del gráfico basado en actividad, ts es la hora real de la llamada, así que este es el
+// consumo diario efectivo y no tokens agrupados por la fecha de creación de la tarea.
 type ProfileDayUsage struct {
 	ProfileName     string `json:"profile_name"`
 	Date            string `json:"date"` // YYYY-MM-DD (UTC)
@@ -193,8 +196,8 @@ type ProfileDayUsage struct {
 	CacheReadTokens int    `json:"cache_read_tokens"`
 }
 
-// UsageDaily returns per-(profile, day) token buckets for the past `days` days
-// (default 365 when days<=0), so the dashboard can slice by profile + range.
+// UsageDaily devuelve grupos de tokens por (perfil, día) de los últimos `days` días (365 por
+// defecto cuando days<=0), para que el panel pueda desglosar por perfil + rango.
 func (d *DB) UsageDaily(days int) ([]ProfileDayUsage, error) {
 	if days <= 0 {
 		days = 365
@@ -259,8 +262,8 @@ ORDER BY day`, days)
 	return out, nil
 }
 
-// JudgeDayUsage is one UTC-day token bucket for the intercept fallback judge,
-// for the config page's recent-spend sparkline.
+// JudgeDayUsage es un grupo de tokens por día UTC del juez de respaldo de intercepción, para el
+// minigráfico de gasto reciente de la página de configuración.
 type JudgeDayUsage struct {
 	Date         string `json:"date"` // YYYY-MM-DD (UTC)
 	Calls        int    `json:"calls"`
@@ -268,8 +271,8 @@ type JudgeDayUsage struct {
 	OutputTokens int    `json:"output_tokens"`
 }
 
-// JudgeUsage is the cumulative token spend of the intercept fallback judge
-// (worker='judge' rows in the always-on ledger), plus a recent daily series.
+// JudgeUsage es el gasto acumulado de tokens del juez de respaldo de intercepción (filas
+// worker='judge' en el registro siempre activo), más una serie diaria reciente.
 type JudgeUsage struct {
 	Calls            int             `json:"calls"`
 	InputTokens      int             `json:"input_tokens"`
@@ -279,11 +282,10 @@ type JudgeUsage struct {
 	Daily            []JudgeDayUsage `json:"daily"`
 }
 
-// JudgeUsageStats returns the fallback judge's all-time token totals and a
-// per-day series over the past `days` days (default 30). Sourced from the
-// always-on llm_usage ledger, so it is accurate across pool rotation and
-// interrupted/failed judge calls. days only bounds the daily series; totals are
-// all-time.
+// JudgeUsageStats devuelve los totales históricos de tokens del juez de respaldo y una serie diaria
+// de los últimos `days` días (30 por defecto). Se obtiene del registro siempre activo llm_usage,
+// así que es exacto aunque haya rotación del pool o llamadas del juez interrumpidas/fallidas. days
+// solo acota la serie diaria; los totales abarcan todo el historial.
 func (d *DB) JudgeUsageStats(days int) (JudgeUsage, error) {
 	if days <= 0 {
 		days = 30
@@ -323,8 +325,9 @@ ORDER BY day`, days)
 	return u, nil
 }
 
-// ParseExpID turns the exploration-id segment parsed from a session string into an
-// int64 (0 when empty/non-numeric, e.g. chat sessions keyed by conversation id).
+// ParseExpID convierte en int64 el segmento de id de exploración extraído de una cadena de sesión
+// (0 cuando está vacío o no es numérico, p. ej., sesiones de chat identificadas por id de
+// conversación).
 func ParseExpID(s string) int64 {
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n < 0 {

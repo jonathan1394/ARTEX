@@ -24,18 +24,18 @@ func decodeTaskCategoryRequest(w http.ResponseWriter, r *http.Request) (*taskCat
 	if err := decode(r, &request); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+			writeErr(w, http.StatusRequestEntityTooLarge, "El cuerpo de la solicitud es demasiado grande")
 		} else {
 			writeErr(w, http.StatusBadRequest, err.Error())
 		}
 		return nil, false
 	}
 	if request.Name == nil || strings.TrimSpace(*request.Name) == "" {
-		writeErr(w, http.StatusBadRequest, "分类名称不能为空")
+		writeErr(w, http.StatusBadRequest, "El nombre de la categoría no puede estar vacío")
 		return nil, false
 	}
 	if utf8.RuneCountInString(strings.TrimSpace(*request.Name)) > db.MaxTaskCategoryNameRunes {
-		writeErr(w, http.StatusBadRequest, "分类名称最多 80 个字符")
+		writeErr(w, http.StatusBadRequest, "El nombre de la categoría admite 80 caracteres como máximo")
 		return nil, false
 	}
 	return &request, true
@@ -46,7 +46,7 @@ func writeTaskCategoryError(w http.ResponseWriter, err error) {
 	case errors.Is(err, db.ErrTaskCategoryInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, db.ErrTaskCategoryNameConflict):
-		writeErr(w, http.StatusConflict, "分类名称已存在")
+		writeErr(w, http.StatusConflict, "El nombre de la categoría ya existe")
 	case errors.Is(err, db.ErrTaskCategoryNotFound), errors.Is(err, db.ErrTaskCategoryTaskNotFound):
 		writeErr(w, http.StatusNotFound, err.Error())
 	default:
@@ -87,7 +87,7 @@ func (s *Server) pgCreateTaskCategory(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pgRenameTaskCategory(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "bad task category id")
+		writeErr(w, http.StatusBadRequest, "El id de la categoría no es válido")
 		return
 	}
 	request, ok := decodeTaskCategoryRequest(w, r)
@@ -105,7 +105,7 @@ func (s *Server) pgRenameTaskCategory(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pgDeleteTaskCategory(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "bad task category id")
+		writeErr(w, http.StatusBadRequest, "El id de la categoría no es válido")
 		return
 	}
 	deleted, err := s.m.DeleteTaskCategory(id)
@@ -114,16 +114,16 @@ func (s *Server) pgDeleteTaskCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !deleted {
-		writeErr(w, http.StatusNotFound, "task category not found")
+		writeErr(w, http.StatusNotFound, "La categoría de tareas no existe")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
 }
 
-// parseCategoryIDField reads the category_id field shared by the single-task and
-// batch endpoints. The field is required but may be null — that clears the
-// category — so it arrives as RawMessage instead of *int64, which cannot tell
-// an explicit null from an omitted key.
+// parseCategoryIDField lee el campo category_id que comparten los endpoints de una sola tarea y
+// por lotes. El campo es obligatorio pero puede ser null, lo que quita la categoría; por eso
+// llega como RawMessage en lugar de *int64, que no puede distinguir un null explícito de una
+// clave omitida.
 func parseCategoryIDField(w http.ResponseWriter, raw json.RawMessage) (*int64, bool) {
 	if len(raw) == 0 {
 		writeErr(w, http.StatusBadRequest, "category_id is required")
@@ -134,7 +134,7 @@ func parseCategoryIDField(w http.ResponseWriter, raw json.RawMessage) (*int64, b
 	}
 	var id int64
 	if err := json.Unmarshal(raw, &id); err != nil || id <= 0 {
-		writeErr(w, http.StatusBadRequest, "任务分类 id 无效")
+		writeErr(w, http.StatusBadRequest, "El id de la categoría de tareas no es válido")
 		return nil, false
 	}
 	return &id, true
@@ -143,7 +143,7 @@ func parseCategoryIDField(w http.ResponseWriter, raw json.RawMessage) (*int64, b
 func (s *Server) updateTaskCategory(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	if _, ok := s.m.Task(taskID); !ok {
-		writeErr(w, http.StatusNotFound, "task not found")
+		writeErr(w, http.StatusNotFound, "La tarea no existe")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxTaskCategoryRequestBytes)
@@ -166,18 +166,18 @@ func (s *Server) updateTaskCategory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, taskDTO(task, s.resolvedTaskStatus(task)))
 }
 
-// batchCategoryItem reports one requested task. Unlike batch pause/resume there
-// is no per-task runtime outcome, so only the failure reason is carried.
+// batchCategoryItem informa sobre una tarea solicitada. A diferencia de pausar/reanudar por lotes,
+// no hay un resultado de ejecución por tarea, así que solo se incluye el motivo del fallo.
 type batchCategoryItem struct {
 	ID    string `json:"id"`
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
 }
 
-// updateTasksCategoryBatch moves every selected task into one category, or
-// clears it when category_id is null. The database write is atomic; per-task
-// entries only distinguish ids that never resolved to a live task, so a partial
-// success here means those tasks were deleted, not that the move half-applied.
+// updateTasksCategoryBatch mueve todas las tareas seleccionadas a una categoría, o
+// se la quita cuando category_id es null. La escritura en la base de datos es atómica; las
+// entradas por tarea solo distinguen los id que nunca correspondieron a una tarea vigente, así que
+// un éxito parcial aquí significa que esas tareas se eliminaron, no que el movimiento quedó a medias.
 func (s *Server) updateTasksCategoryBatch(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxTaskCategoryRequestBytes)
 	var request struct {
@@ -187,7 +187,7 @@ func (s *Server) updateTasksCategoryBatch(w http.ResponseWriter, r *http.Request
 	if err := decode(r, &request); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+			writeErr(w, http.StatusRequestEntityTooLarge, "El cuerpo de la solicitud es demasiado grande")
 		} else {
 			writeErr(w, http.StatusBadRequest, err.Error())
 		}
@@ -199,7 +199,7 @@ func (s *Server) updateTasksCategoryBatch(w http.ResponseWriter, r *http.Request
 	}
 	taskIDs := normalizeBatchTaskIDs(request.TaskIDs)
 	if len(taskIDs) == 0 || len(taskIDs) > db.MaxTaskCategoryBatchSize {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("task_ids 数量必须为 1-%d", db.MaxTaskCategoryBatchSize))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("task_ids debe tener entre 1 y %d elementos", db.MaxTaskCategoryBatchSize))
 		return
 	}
 	items := make([]batchCategoryItem, 0, len(taskIDs))
@@ -208,12 +208,12 @@ func (s *Server) updateTasksCategoryBatch(w http.ResponseWriter, r *http.Request
 		item := batchCategoryItem{ID: parsed.id}
 		switch {
 		case !parsed.valid:
-			item.Error = "bad task id"
+			item.Error = "El id de la tarea no es válido"
 		default:
 			if _, live := s.m.Task(parsed.id); live {
 				pending = append(pending, parsed.id)
 			} else {
-				item.Error = "task not found"
+				item.Error = "La tarea no existe"
 			}
 		}
 		items = append(items, item)
@@ -233,7 +233,7 @@ func (s *Server) updateTasksCategoryBatch(w http.ResponseWriter, r *http.Request
 			if updated[items[i].ID] {
 				items[i].OK = true
 			} else {
-				items[i].Error = "task not found"
+				items[i].Error = "La tarea no existe"
 			}
 		}
 	}

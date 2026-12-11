@@ -9,7 +9,7 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// testDB opens a DB connection, skipping if PG is unavailable.
+// testDB abre una conexión a la BD y omite la prueba si PG no está disponible.
 func testDB(t *testing.T) *db.DB {
 	t.Helper()
 	dsn, _, err := db.DSN()
@@ -23,7 +23,7 @@ func testDB(t *testing.T) *db.DB {
 	return d
 }
 
-// callInsertAssets calls the insert_assets tool with the given payload.
+// callInsertAssets llama a la herramienta insert_assets con la carga dada.
 func callInsertAssets(t *testing.T, ts *ToolSet, payload any) map[string]any {
 	t.Helper()
 	raw, _ := json.Marshal(payload)
@@ -42,7 +42,8 @@ func callInsertAssets(t *testing.T, ts *ToolSet, payload any) map[string]any {
 
 // =====================================================================
 // TestInsertAssetsSubdomainSideEffects
-// 子域名插入 → 自动创建 root_domain + IP 资产，IP 绑定域名
+// Insertar un subdominio → crea automáticamente root_domain + el activo IP, y la IP queda vinculada al
+// dominio
 // =====================================================================
 func TestInsertAssetsSubdomainSideEffects(t *testing.T) {
 	d := testDB(t)
@@ -64,7 +65,7 @@ func TestInsertAssetsSubdomainSideEffects(t *testing.T) {
 		"task_id": 999,
 	})
 
-	// no errors
+	// sin errores
 	if errs, _ := out["errors"].([]any); len(errs) > 0 {
 		t.Errorf("unexpected errors: %v", errs)
 	}
@@ -73,14 +74,14 @@ func TestInsertAssetsSubdomainSideEffects(t *testing.T) {
 		t.Fatal("no results returned")
 	}
 
-	// root_domain should exist
+	// root_domain debe existir
 	var rootCnt int
 	d.QueryRow(`SELECT COUNT(*) FROM assets WHERE type='root_domain' AND domain='sideeffect-test.com'`).Scan(&rootCnt)
 	if rootCnt != 1 {
 		t.Errorf("side-effect: root_domain not created, got %d", rootCnt)
 	}
 
-	// IP asset should exist with bound_domains containing our subdomain
+	// el activo IP debe existir con bound_domains que contenga nuestro subdominio
 	var ipID int64
 	var boundDomains []byte
 	d.QueryRow(`SELECT id, array_to_json(bound_domains)::text FROM assets WHERE type='ip' AND ip='7.8.9.10'`).Scan(&ipID, &boundDomains)
@@ -99,7 +100,7 @@ func TestInsertAssetsSubdomainSideEffects(t *testing.T) {
 		t.Errorf("side-effect: bound_domains should contain subdomain, got %v", domains)
 	}
 
-	// record_value stored as array
+	// record_value almacenado como arreglo
 	var rvRaw []byte
 	d.QueryRow(`SELECT array_to_json(record_value)::text FROM assets WHERE type='subdomain' AND domain='ia-sub.sideeffect-test.com'`).Scan(&rvRaw)
 	var rv []string
@@ -111,7 +112,7 @@ func TestInsertAssetsSubdomainSideEffects(t *testing.T) {
 
 // =====================================================================
 // TestInsertAssetsMultiIPSubdomain
-// 多个 IP 的子域名：所有 IP 都应存入 record_value[]，各自创建 IP 资产
+// Subdominio con varias IP: todas las IP deben guardarse en record_value[] y cada una crear su activo IP
 // =====================================================================
 func TestInsertAssetsMultiIPSubdomain(t *testing.T) {
 	d := testDB(t)
@@ -136,7 +137,7 @@ func TestInsertAssetsMultiIPSubdomain(t *testing.T) {
 		t.Errorf("unexpected errors: %v", errs)
 	}
 
-	// Both IPs should have IP assets
+	// Ambas IP deben tener activos IP
 	var ip1Cnt, ip2Cnt int
 	d.QueryRow(`SELECT COUNT(*) FROM assets WHERE type='ip' AND ip='1.1.1.1'`).Scan(&ip1Cnt)
 	d.QueryRow(`SELECT COUNT(*) FROM assets WHERE type='ip' AND ip='2.2.2.2'`).Scan(&ip2Cnt)
@@ -147,7 +148,7 @@ func TestInsertAssetsMultiIPSubdomain(t *testing.T) {
 		t.Error("IP 2.2.2.2 asset not created")
 	}
 
-	// record_value should contain both IPs
+	// record_value debe contener ambas IP
 	var rvRaw []byte
 	d.QueryRow(`SELECT array_to_json(record_value)::text FROM assets WHERE type='subdomain' AND domain='multi.multiip-test.io'`).Scan(&rvRaw)
 	var rv []string
@@ -159,7 +160,8 @@ func TestInsertAssetsMultiIPSubdomain(t *testing.T) {
 
 // =====================================================================
 // TestInsertAssetsHTTPServiceTechnologies
-// HTTP 服务插入：technologies 存储并可读回；IP 存在时域名和端口写入 IP 资产
+// Inserción de un servicio HTTP: technologies se almacena y se puede volver a leer; si hay IP, el
+// dominio y el puerto se escriben en el activo IP
 // =====================================================================
 func TestInsertAssetsHTTPServiceTechnologies(t *testing.T) {
 	d := testDB(t)
@@ -187,14 +189,14 @@ func TestInsertAssetsHTTPServiceTechnologies(t *testing.T) {
 		t.Errorf("unexpected errors: %v", errs)
 	}
 
-	// technologies should be stored
+	// technologies debe quedar almacenado
 	var techCnt int
 	d.QueryRow(`SELECT array_length(technologies,1) FROM assets WHERE url='https://tech-test.example.com'`).Scan(&techCnt)
 	if techCnt != 3 {
 		t.Errorf("technologies: want 3, got %d", techCnt)
 	}
 
-	// QueryByType should return technologies correctly (verifies array_to_json scan)
+	// QueryByType debe devolver technologies correctamente (verifica el scan de array_to_json)
 	assets, err := d.Assets().QueryByType("service", 50, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -213,7 +215,7 @@ func TestInsertAssetsHTTPServiceTechnologies(t *testing.T) {
 		t.Errorf("QueryByType: technologies roundtrip failed, got %v", found.Technologies)
 	}
 
-	// side effect: IP asset should exist with bound_domains containing the service domain
+	// efecto secundario: el activo IP debe existir con bound_domains que contenga el dominio del servicio
 	var ipID int64
 	var bdRaw []byte
 	var portCnt int
@@ -233,7 +235,7 @@ func TestInsertAssetsHTTPServiceTechnologies(t *testing.T) {
 		t.Errorf("side-effect: IP bound_domains missing service domain, got %v", bd)
 	}
 
-	// side effect: IP open_ports should contain port 443
+	// efecto secundario: open_ports de la IP debe contener el puerto 443
 	d.QueryRow(`SELECT cardinality(open_ports) FROM assets WHERE type='ip' AND ip='3.4.5.6'`).Scan(&portCnt)
 	if portCnt == 0 {
 		t.Error("side-effect: IP open_ports not set for HTTP service")
@@ -242,7 +244,8 @@ func TestInsertAssetsHTTPServiceTechnologies(t *testing.T) {
 
 // =====================================================================
 // TestInsertAssetsOtherService
-// 非 HTTP 服务：c_segment 自动生成，IP 资产含 open_ports 和 bound_domains
+// Servicio no HTTP: c_segment se genera automáticamente y el activo IP incluye open_ports y
+// bound_domains
 // =====================================================================
 func TestInsertAssetsOtherService(t *testing.T) {
 	d := testDB(t)
@@ -271,21 +274,21 @@ func TestInsertAssetsOtherService(t *testing.T) {
 		t.Errorf("unexpected errors: %v", errs)
 	}
 
-	// c_segment should be auto-set on the service
+	// c_segment debe asignarse automáticamente en el servicio
 	var cseg *string
 	d.QueryRow(`SELECT c_segment::text FROM assets WHERE type='service' AND ip='10.20.30.40'`).Scan(&cseg)
 	if cseg == nil || *cseg != "10.20.30.0/24" {
 		t.Errorf("c_segment: want 10.20.30.0/24, got %v", cseg)
 	}
 
-	// IP side-effect: port 3306 in open_ports
+	// efecto secundario en la IP: puerto 3306 en open_ports
 	var portCnt int
 	d.QueryRow(`SELECT cardinality(open_ports) FROM assets WHERE type='ip' AND ip='10.20.30.40'`).Scan(&portCnt)
 	if portCnt == 0 {
 		t.Error("side-effect: IP open_ports should contain port 3306")
 	}
 
-	// IP side-effect: bound_domains contains the service domain
+	// efecto secundario en la IP: bound_domains contiene el dominio del servicio
 	var bdRaw []byte
 	d.QueryRow(`SELECT array_to_json(bound_domains)::text FROM assets WHERE type='ip' AND ip='10.20.30.40'`).Scan(&bdRaw)
 	var bd []string
@@ -303,7 +306,7 @@ func TestInsertAssetsOtherService(t *testing.T) {
 
 // =====================================================================
 // TestInsertAssetsMixedBatch
-// 混合批量插入：一次调用插入多种类型
+// Inserción por lote mixto: varios tipos en una sola llamada
 // =====================================================================
 func TestInsertAssetsMixedBatch(t *testing.T) {
 	d := testDB(t)
@@ -321,9 +324,9 @@ func TestInsertAssetsMixedBatch(t *testing.T) {
 		"assets": []any{
 			// root_domain
 			map[string]any{"type": "root_domain", "domain": "batch-test.org"},
-			// subdomain with A record
+			// subdominio con registro A
 			map[string]any{"type": "subdomain", "domain": "batch-sub.batch-test.org", "record_type": "A", "record_value": []string{"55.66.77.88"}},
-			// HTTP service
+			// servicio HTTP
 			map[string]any{"type": "service", "url": "https://batch-test.org/api", "technologies": []string{"Go", "PostgreSQL"}, "status_code": 200},
 			// endpoint
 			map[string]any{"type": "endpoint", "url": "https://batch-test.org/api/users", "method": "GET"},
@@ -339,7 +342,7 @@ func TestInsertAssetsMixedBatch(t *testing.T) {
 		t.Errorf("mixed batch: want 4 results, got %d", len(results))
 	}
 
-	// verify all types exist in DB
+	// verifica que todos los tipos existan en la BD
 	types := []string{"root_domain", "subdomain", "service", "endpoint"}
 	for _, typ := range types {
 		var cnt int
@@ -361,7 +364,7 @@ func TestInsertAssetsMixedBatch(t *testing.T) {
 
 // =====================================================================
 // TestInsertAssetsDedup
-// 幂等写入：同一资产插入两次，返回相同 ID
+// Escritura idempotente: insertar dos veces el mismo activo devuelve el mismo ID
 // =====================================================================
 func TestInsertAssetsDedup(t *testing.T) {
 	d := testDB(t)
@@ -398,8 +401,10 @@ func TestInsertAssetsDedup(t *testing.T) {
 
 // =====================================================================
 // TestInsertAssetsRejectsHostnameIPPerItem
-// 一批里混入 ip 填了主机名的一条 → 只有那条失败，其余照常入库，
-// 且错误里带得上 index 和改正方法，Agent 下一轮能自己修好。
+// En un lote se cuela un elemento con un nombre de host en ip → solo falla ese, los demás se guardan
+// normalmente,
+// y el error incluye el index y cómo corregirlo, para que el Agent pueda arreglarlo solo en la siguiente
+// ronda.
 // =====================================================================
 func TestInsertAssetsRejectsHostnameIPPerItem(t *testing.T) {
 	d := testDB(t)
@@ -417,8 +422,8 @@ func TestInsertAssetsRejectsHostnameIPPerItem(t *testing.T) {
 		},
 	})
 
-	// The two valid entries must survive the bad one — a whole-batch failure
-	// would make the agent re-send assets that were already fine.
+	// Las dos entradas válidas deben sobrevivir a la mala: si fallara el lote completo, el agente volvería a
+	// enviar activos que ya estaban bien.
 	results, _ := out["results"].([]any)
 	if len(results) != 2 {
 		t.Fatalf("results=%v, want the 2 valid assets", out["results"])
@@ -439,7 +444,7 @@ func TestInsertAssetsRejectsHostnameIPPerItem(t *testing.T) {
 		}
 	}
 
-	// The rejected value must not have reached the table.
+	// El valor rechazado no debe haber llegado a la tabla.
 	var stored int
 	if err := d.QueryRow(`SELECT count(*) FROM assets WHERE ip='cdn.badip-test.com'`).Scan(&stored); err != nil {
 		t.Fatal(err)

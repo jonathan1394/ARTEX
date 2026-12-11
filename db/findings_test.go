@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// TestDeleteFinding verifies删除漏洞 removes both the findings row and its
-// originating exploration node (kind='finding').
+// TestDeleteFinding verifica que eliminar una vulnerabilidad quite tanto la fila de findings como su
+// nodo de exploración de origen (kind='finding').
 func TestDeleteFinding(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -19,19 +19,19 @@ func TestDeleteFinding(t *testing.T) {
 	}
 	defer d.Close()
 
-	tk, err := d.CreateTask("删除漏洞测试", "目标", nil, 0, 0)
+	tk, err := d.CreateTask("prueba de eliminación de vulnerabilidad", "objetivo", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.DeleteTask(tk.ID)
 
-	// seed a finding node in the task's exploration graph, then a findings row on it
+	// crear un nodo de hallazgo en el grafo de exploración de la tarea y luego una fila de findings sobre él
 	es := d.Exploration(tk.ExplorationID)
 	nodeID, err := es.AddNode(KindFinding, map[string]any{"summary": "x", "severity": "high"}, 5, "confirmed", "worker", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fid, err := d.AddFinding(tk.ID, nodeID, "XSS", "反射型 XSS", "high", "summary", "poc", "worker", nil)
+	fid, err := d.AddFinding(tk.ID, nodeID, "XSS", "XSS reflejado", "high", "summary", "poc", "worker", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,15 +52,15 @@ func TestDeleteFinding(t *testing.T) {
 		t.Fatalf("originating finding node should be deleted, still %d", cnt)
 	}
 
-	// deleting a non-existent finding is a no-op (0 rows), not an error
+	// eliminar un hallazgo inexistente no hace nada (0 filas); no es un error
 	if n, err := d.DeleteFinding(fid); err != nil || n != 0 {
 		t.Fatalf("re-delete: want (0,nil), got (%d,%v)", n, err)
 	}
 }
 
-// TestFindingsPageAndStats exercises ListFindingsPage (filter/sort/paging) and
-// FindingStats against the live dev PG. It tags its rows with a unique vulnclass
-// so assertions are isolated from any pre-existing data, and cleans up after.
+// TestFindingsPageAndStats ejercita ListFindingsPage (filtro/orden/paginación) y
+// FindingStats contra el PG de desarrollo real. Marca sus filas con un vulnclass único
+// para aislar las aserciones de cualquier dato preexistente, y limpia al terminar.
 func TestFindingsPageAndStats(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -69,17 +69,17 @@ func TestFindingsPageAndStats(t *testing.T) {
 	defer d.Close()
 
 	const vc = "__test_vc_pagination__"
-	// clean any leftovers from a prior aborted run, and clean up on exit
+	// limpiar los restos de una ejecución anterior abortada y limpiar al salir
 	cleanup := func() { _, _ = d.Exec(`DELETE FROM findings WHERE vulnclass=$1`, vc) }
 	cleanup()
 	defer cleanup()
 
-	// Seed 6 findings under the marker vulnclass: 1 critical, 3 high, 2 low; 2 pending.
-	// The critical row carries a name to verify round-trip.
+	// Crear 6 hallazgos con el vulnclass marcador: 1 critical, 3 high, 2 low; 2 pending.
+	// La fila critical lleva un nombre para verificar el ciclo de ida y vuelta.
 	seed := []struct {
 		sev, status, name string
 	}{
-		{"critical", "pending", "严重漏洞标题"},
+		{"critical", "pending", "Título de vulnerabilidad crítica"},
 		{"high", "resolved", ""},
 		{"high", "resolved", ""},
 		{"high", "pending", ""},
@@ -98,7 +98,7 @@ func TestFindingsPageAndStats(t *testing.T) {
 		ids = append(ids, id)
 	}
 
-	// Filter by our vulnclass → exactly the 6 seeded rows, paged 2 per page.
+	// Filtrar por nuestro vulnclass → exactamente las 6 filas creadas, 2 por página.
 	p1, total, err := d.ListFindingsPage(FindingFilter{VulnClass: vc, Sort: "severity"}, 1, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -109,18 +109,18 @@ func TestFindingsPageAndStats(t *testing.T) {
 	if len(p1) != 2 {
 		t.Fatalf("page1 size: want 2, got %d", len(p1))
 	}
-	// severity sort → critical first (with its name round-tripped), then high.
+	// orden por severidad → primero critical (con su nombre tras el ciclo de ida y vuelta), luego high.
 	if p1[0].Severity != "critical" {
 		t.Fatalf("severity sort: want critical first, got %q", p1[0].Severity)
 	}
-	if p1[0].Name != "严重漏洞标题" {
-		t.Fatalf("name round-trip: want 严重漏洞标题, got %q", p1[0].Name)
+	if p1[0].Name != "Título de vulnerabilidad crítica" {
+		t.Fatalf("name round-trip: want Título de vulnerabilidad crítica, got %q", p1[0].Name)
 	}
 	if p1[1].Severity != "high" {
 		t.Fatalf("severity sort: want high second, got %q", p1[1].Severity)
 	}
 
-	// Combined filter: vulnclass + status=pending → 2 rows.
+	// Filtro combinado: vulnclass + status=pending → 2 filas.
 	pend, total, err := d.ListFindingsPage(FindingFilter{VulnClass: vc, Status: FindingPending}, 1, 50)
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestFindingsPageAndStats(t *testing.T) {
 		t.Fatalf("pending filter: want 2/2, got %d/%d", total, len(pend))
 	}
 
-	// Combined filter: vulnclass + severity=high → 3 rows.
+	// Filtro combinado: vulnclass + severity=high → 3 filas.
 	_, total, err = d.ListFindingsPage(FindingFilter{VulnClass: vc, Severity: "high"}, 1, 50)
 	if err != nil {
 		t.Fatal(err)
@@ -138,8 +138,8 @@ func TestFindingsPageAndStats(t *testing.T) {
 		t.Fatalf("high filter: want 3, got %d", total)
 	}
 
-	// Stats: whole-table, so assert our contribution is reflected (>=) and the
-	// marker vulnclass is present.
+	// Estadísticas: son de toda la tabla, así que se verifica que nuestro aporte esté reflejado (>=) y que
+	// el vulnclass marcador esté presente.
 	st, err := d.FindingStats()
 	if err != nil {
 		t.Fatal(err)
@@ -154,22 +154,22 @@ func TestFindingsPageAndStats(t *testing.T) {
 		t.Fatalf("stats vulnclasses missing %q", vc)
 	}
 
-	// GetFinding: single-row fetch round-trips id/name/severity.
+	// GetFinding: la obtención de una sola fila conserva id/name/severity.
 	one, err := d.GetFinding(ids[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if one == nil || one.ID != ids[0] || one.Severity != "critical" || one.Name != "严重漏洞标题" {
+	if one == nil || one.ID != ids[0] || one.Severity != "critical" || one.Name != "Título de vulnerabilidad crítica" {
 		t.Fatalf("GetFinding mismatch: %+v", one)
 	}
 	if one.Report != "" {
 		t.Fatalf("new finding report should be empty, got %q", one.Report)
 	}
-	// report column round-trips through GetFinding.
-	if _, err := d.Exec(`UPDATE findings SET report=$1 WHERE id=$2`, "# 报告\n正文", ids[0]); err != nil {
+	// la columna report se conserva al leerla con GetFinding.
+	if _, err := d.Exec(`UPDATE findings SET report=$1 WHERE id=$2`, "# Informe\nContenido", ids[0]); err != nil {
 		t.Fatal(err)
 	}
-	if one, _ = d.GetFinding(ids[0]); one.Report != "# 报告\n正文" {
+	if one, _ = d.GetFinding(ids[0]); one.Report != "# Informe\nContenido" {
 		t.Fatalf("report not read back: %q", one.Report)
 	}
 	for _, test := range []struct {
@@ -177,10 +177,10 @@ func TestFindingsPageAndStats(t *testing.T) {
 		query string
 		want  int
 	}{
-		{name: "name", query: "严重漏洞标题", want: 1},
+		{name: "name", query: "Título de vulnerabilidad crítica", want: 1},
 		{name: "summary", query: "summary", want: 6},
 		{name: "evidence", query: "poc", want: 6},
-		{name: "report", query: "正文", want: 1},
+		{name: "report", query: "Contenido", want: 1},
 		{name: "case insensitive vulnclass", query: strings.ToUpper(vc), want: 6},
 	} {
 		t.Run("query_"+test.name, func(t *testing.T) {
@@ -203,7 +203,7 @@ func TestFindingsPageAndStats(t *testing.T) {
 		t.Fatalf("GetFinding(-1): want nil,nil got %+v,%v", miss, err)
 	}
 
-	// SetFindingSeverity: standalone row updates; 0 rows for unknown id.
+	// SetFindingSeverity: se actualiza una fila independiente; 0 filas para un id desconocido.
 	if n, err := d.SetFindingSeverity(ids[0], "high"); err != nil || n != 1 {
 		t.Fatalf("SetFindingSeverity: want 1,nil got %d,%v", n, err)
 	}
@@ -313,8 +313,8 @@ func TestFindingGroupsAndUnassignedPaging(t *testing.T) {
 		t.Fatalf("query-filtered groups: %+v groups=%d findings=%d err=%v",
 			matchedGroups, matchedGroupTotal, matchedFindingTotal, err)
 	}
-	// Retained findings from deleted tasks join the same bucket as findings that
-	// were created without any task.
+	// Los hallazgos conservados de tareas eliminadas se unen al mismo grupo que los hallazgos
+	// creados sin ninguna tarea.
 	if err := d.DeleteTask(taskB.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -439,13 +439,13 @@ func TestAddFindingFollowUpIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	auditInput := Activity{Worker: "system", Kind: "text", Summary: "人工提交漏洞深入利用意图", Detail: "验证可利用性并形成证据链"}
-	intentID, audit, err := store.AddFindingFollowUpIntent(findingID, findingNodeID, "验证可利用性并形成证据链", auditInput)
+	auditInput := Activity{Worker: "system", Kind: "text", Summary: "Intención de explotación en profundidad enviada manualmente", Detail: "verificar la explotabilidad y armar la cadena de evidencia"}
+	intentID, audit, err := store.AddFindingFollowUpIntent(findingID, findingNodeID, "verificar la explotabilidad y armar la cadena de evidencia", auditInput)
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondID, _, err := store.AddFindingFollowUpIntent(findingID, findingNodeID, "从另一条路径深入", Activity{
-		Worker: "system", Kind: "text", Summary: "人工提交漏洞深入利用意图", Detail: "从另一条路径深入",
+	secondID, _, err := store.AddFindingFollowUpIntent(findingID, findingNodeID, "profundizar por otra ruta", Activity{
+		Worker: "system", Kind: "text", Summary: "Intención de explotación en profundidad enviada manualmente", Detail: "profundizar por otra ruta",
 	})
 	if err != nil {
 		t.Fatal(err)

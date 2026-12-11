@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// TestCustomToolCRUD exercises create/list/update/delete of a user-defined tool
-// (system=false) with kind/exec/deferred. Skips when no Postgres is configured.
+// TestCustomToolCRUD ejercita crear/listar/actualizar/eliminar una herramienta definida por el usuario
+// (system=false) con kind/exec/deferred. Se omite cuando no hay Postgres configurado.
 func TestCustomToolCRUD(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -15,7 +15,7 @@ func TestCustomToolCRUD(t *testing.T) {
 	defer d.Close()
 
 	key := "ct_test_tool"
-	_ = d.DeleteCustomTool(key) // clean slate
+	_ = d.DeleteCustomTool(key) // empezar desde cero
 
 	in := &Tool{
 		Key:         key,
@@ -40,7 +40,7 @@ func TestCustomToolCRUD(t *testing.T) {
 		t.Fatalf("unexpected row: %+v", got)
 	}
 
-	// custom tools appear in ListCustomTools, not among system-only.
+	// las herramientas personalizadas aparecen en ListCustomTools, no entre las que son solo del sistema.
 	customs, err := d.ListCustomTools()
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestCustomToolCRUD(t *testing.T) {
 		t.Fatal("created tool not in ListCustomTools")
 	}
 
-	// update: change kind + disable + rebind.
+	// actualizar: cambiar kind + deshabilitar + volver a vincular.
 	in.Kind = "command"
 	in.Exec = json.RawMessage(`{"command":"echo hi"}`)
 	in.Enabled = false
@@ -72,7 +72,7 @@ func TestCustomToolCRUD(t *testing.T) {
 		t.Fatalf("update not applied: %+v", got2)
 	}
 
-	// delete only removes non-system rows.
+	// eliminar solo quita las filas que no son del sistema.
 	if err := d.DeleteCustomTool(key); err != nil {
 		t.Fatalf("delete: %v", err)
 	}

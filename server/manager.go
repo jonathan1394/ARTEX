@@ -23,29 +23,28 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// Task is one engagement: a description + goal + its own exploration store,
-// sharing the process-wide asset store. ID is the PG task id as a string; ExpID
-// is the exploration the task owns.
+// Task es un encargo: una descripción + un objetivo + su propio almacén de exploración, y comparte el almacén
+// de activos de todo el proceso. ID es el id de la tarea en PG como string; ExpID es la exploración que
+// pertenece a la tarea.
 type Task struct {
 	ID           string `json:"id"`
 	ExpID        int64  `json:"exploration_id"`
-	Name         string `json:"name"` // 可选任务名称;空=未命名
+	Name         string `json:"name"` // nombre opcional de la tarea; vacío = sin nombre
 	CategoryID   *int64 `json:"category_id,omitempty"`
 	CategoryName string `json:"category_name,omitempty"`
 	PinnedAt     int64  `json:"pinned_at,omitempty"`
 	Description  string `json:"description"`
 	Goal         string `json:"goal"`
 	CreatedAt    int64  `json:"created_at"`
-	CompletedAt  int64  `json:"completed_at,omitempty"` // 进入终态的 unix 秒;0=未完成
+	CompletedAt  int64  `json:"completed_at,omitempty"` // segundos unix en que entró en estado final; 0 = sin terminar
 	Paused       bool   `json:"paused"`
-	Queued       bool   `json:"queued"` // 因并发上限被挂起、等待空位自动启动;true=尚未开跑
-	// QueuedAt is an internal Unix-nanosecond ordering key. It is deliberately
-	// finer than CreatedAt so several tasks enqueued in the same second retain
-	// their real FIFO order.
+	Queued       bool   `json:"queued"` // retenida por el límite de concurrencia, a la espera de un lugar para iniciar sola; true = aún no arrancó
+	// QueuedAt es una clave interna de orden en nanosegundos Unix. Es más fina que CreatedAt a propósito, para
+	// que varias tareas encoladas en el mismo segundo conserven su orden FIFO real.
 	QueuedAt           int64   `json:"queued_at,omitempty"`
 	QueueMode          string  `json:"queue_mode,omitempty"`
-	ParentRef          string  `json:"parent_ref,omitempty"`     // 父任务 id(编排 spawn 记录)
-	LLMProfileID       *int64  `json:"llm_profile_id,omitempty"` // 指定运行本任务 planner/worker 的 LLM 配置;nil=用全局激活配置
+	ParentRef          string  `json:"parent_ref,omitempty"`     // id de la tarea padre (registro del spawn de la orquestación)
+	LLMProfileID       *int64  `json:"llm_profile_id,omitempty"` // configuración de LLM que ejecuta el planner/worker de esta tarea; nil = usa la configuración activa global
 	LLMProfileIDs      []int64 `json:"llm_profile_ids,omitempty"`
 	ActiveLLMProfileID *int64  `json:"active_llm_profile_id,omitempty"`
 	LLMChainRevision   int64   `json:"-"`
@@ -53,11 +52,12 @@ type Task struct {
 	LLMFailoverReason  string  `json:"llm_failover_reason,omitempty"`
 	SourceTaskIDs      []int64 `json:"source_task_ids,omitempty"`
 	CompanyIDs         []int64 `json:"company_ids,omitempty"`
-	Status             string  `json:"status"` // persisted lifecycle status (done/failed/timeout 为终态；空/其它则由运行态推导)
-	// 任务级超时(见 docs/任务级超时与收尾设计.md)。DeadlineAt/FirstRunAt 为 unix 秒,0=未设/未运行。
+	Status             string  `json:"status"` // estado persistido del ciclo de vida (done/failed/timeout son finales; vacío u otro se deriva del estado de ejecución)
+	// Tiempo límite a nivel de tarea. DeadlineAt/FirstRunAt son segundos unix;
+	// 0 = sin definir / sin ejecutar.
 	TimeoutSeconds       int                    `json:"timeout_seconds"`
-	PlanHeartbeatSeconds int                    `json:"plan_heartbeat_seconds"` // planner 心跳触发间隔(秒)
-	CoverageEnabled      bool                   `json:"coverage_enabled"`       // 资产覆盖度功能开关(创建时定,默认开)
+	PlanHeartbeatSeconds int                    `json:"plan_heartbeat_seconds"` // intervalo de activación del heartbeat del planner (segundos)
+	CoverageEnabled      bool                   `json:"coverage_enabled"`       // interruptor de la función de cobertura de activos (se fija al crear; activado de forma predeterminada)
 	FirstRunAt           int64                  `json:"first_run_at,omitempty"`
 	DeadlineAt           int64                  `json:"deadline_at,omitempty"`
 	Store                *pgdb.ExplorationStore `json:"-"`
@@ -66,17 +66,16 @@ type Task struct {
 	lifecycleMu          sync.RWMutex
 	llmMu                sync.RWMutex
 
-	// pendingTriggers accumulates the concrete changes (worker done / finding) that
-	// fired planning rounds since the last one consumed them. The debounce coalesces
-	// a burst into one round, so several may pile up before drainTriggers() clears them.
+	// pendingTriggers acumula los cambios concretos (worker terminado / hallazgo) que dispararon rondas de
+	// planificación desde que la última los consumió. El debounce agrupa una ráfaga en una sola ronda, así que
+	// pueden juntarse varios antes de que drainTriggers() los limpie.
 	trigMu          sync.Mutex
 	pendingTriggers []agent.TriggerEvent
 }
 
-// taskLifecycleState is an internally consistent view of the mutable task
-// lifecycle and inherited-scope context. Callers must use lifecycleSnapshot and
-// updateLifecycle instead of reading or writing the corresponding Task fields
-// directly after the task has been published by Manager.
+// taskLifecycleState es una vista internamente coherente del ciclo de vida mutable de la tarea y del contexto
+// de alcance heredado. Quien llama debe usar lifecycleSnapshot y updateLifecycle en lugar de leer o escribir
+// directamente los campos correspondientes de Task una vez que Manager publicó la tarea.
 type taskLifecycleState struct {
 	Name          string
 	PinnedAt      int64
@@ -191,8 +190,8 @@ func (t *Task) setLLMState(profileID, activeID *int64, profileIDs []int64, revis
 	return true
 }
 
-// DeleteTaskOptions controls cleanup of data stored outside the task's own
-// exploration graph. All options default to false for backward compatibility.
+// DeleteTaskOptions controla la limpieza de los datos guardados fuera del grafo de exploración propio de la
+// tarea. Todas las opciones son false de forma predeterminada por compatibilidad con versiones anteriores.
 type DeleteTaskOptions struct {
 	DeleteAssets     bool `json:"delete_assets"`
 	DeleteTraffic    bool `json:"delete_traffic"`
@@ -201,7 +200,7 @@ type DeleteTaskOptions struct {
 	DeleteLLMRecords bool `json:"delete_llm_records"`
 }
 
-// DeleteTaskResult makes destructive cleanup auditable to API callers.
+// DeleteTaskResult hace que la limpieza destructiva sea auditable para quien llama a la API.
 type DeleteTaskResult struct {
 	Deleted           string `json:"deleted"`
 	AssetsDeleted     int64  `json:"assets_deleted"`
@@ -213,41 +212,43 @@ type DeleteTaskResult struct {
 	CleanupWarning    string `json:"cleanup_warning,omitempty"`
 }
 
-// Manager owns the PostgreSQL data source (asset graph + every task's exploration
-// graph + config) and the in-memory set of task handles.
+// Manager es dueño de la fuente de datos PostgreSQL (grafo de activos + grafo de exploración de cada tarea +
+// configuración) y del conjunto en memoria de referencias a tareas.
 type Manager struct {
 	dir         string
 	pg          *pgdb.DB
 	assets      *pgdb.AssetStore
-	traffic     *traffic.Traffic       // process-wide recording proxy (may be nil)
-	enrich      *enrich.Engine         // engine-side asset auto-completion (DNS/HTTP)
-	interceptor *intercept.Interceptor // user-configured tool-call interception rules
+	traffic     *traffic.Traffic       // proxy de grabación de todo el proceso (puede ser nil)
+	enrich      *enrich.Engine         // autocompletado de activos del lado del motor (DNS/HTTP)
+	interceptor *intercept.Interceptor // reglas de intercepción de llamadas a herramientas configuradas por el usuario
 
-	companyMu sync.Mutex // serializes task/company-scope commits with live handle registration
-	// taskStateMu preserves commit order between PostgreSQL lifecycle writes and
-	// their in-memory mirrors. lifecycleMu makes snapshots race-free, but without
-	// this outer write lock an older request could commit first and publish last.
+	companyMu sync.Mutex // serializa los commits de alcance tarea/empresa con el registro de referencias vivas
+	// taskStateMu conserva el orden de commit entre las escrituras del ciclo de vida en PostgreSQL y sus réplicas
+	// en memoria. lifecycleMu deja los snapshots libres de condiciones de carrera, pero sin este lock de escritura
+	// externo una solicitud más antigua podría confirmar primero y publicar al final.
 	taskStateMu sync.Mutex
 	mu          sync.RWMutex
 	tasks       map[string]*Task
 	active      string
-	trafficOn   bool // 流量捕获开关（默认关；settings.traffic_capture）
-	llmRecOn    bool // LLM 录制开关（默认关；settings.llm_record）
-	// 联网搜索开关与来源（默认关；settings.web_search_*）。brave-free 需要 braveKey；tavily 需要 tavilyKey。
-	// webSearchProxy 是独立出口代理(http/https/socks5)，与记录流量的 MITM 代理无关。
+	trafficOn   bool // interruptor de captura de tráfico (desactivado de forma predeterminada; settings.traffic_capture)
+	llmRecOn    bool // interruptor de grabación del LLM (desactivado de forma predeterminada; settings.llm_record)
+	// Interruptor y fuente de la búsqueda web (desactivada de forma predeterminada; settings.web_search_*).
+	// brave-free necesita braveKey; tavily necesita tavilyKey.
+	// webSearchProxy es un proxy de salida independiente (http/https/socks5), sin relación con el proxy MITM que
+	// graba el tráfico.
 	webSearchOn      bool
 	webSearchBackend string
 	braveKey         string
 	tavilyKey        string
 	webSearchProxy   string
-	// globalProxy is the egress proxy all target traffic routes through
-	// (http/https/socks5, optional user:pass). Empty = direct. When traffic
-	// capture is on it becomes the MITM's upstream; when capture is off it is
-	// injected into agent bash env / WebFetch directly. See ProxyAddr.
+	// globalProxy es el proxy de salida por el que pasa todo el tráfico hacia los objetivos (http/https/socks5,
+	// user:pass opcional). Vacío = directo. Con la captura de tráfico activada se convierte en el upstream del
+	// MITM; con la captura desactivada se inyecta directamente en el entorno de bash de los agentes / WebFetch.
+	// Ver ProxyAddr.
 	globalProxy string
 }
 
-// Settings keys the UI toggles at runtime.
+// Claves de settings que la interfaz alterna en tiempo de ejecución.
 const (
 	settingTrafficCapture      = "traffic_capture"
 	settingAgentTrafficBinding = "agent_traffic_binding"
@@ -256,39 +257,43 @@ const (
 	settingBraveKey            = "brave_search_api_key"
 	settingTavilyKey           = "tavily_search_api_key"
 	settingWebSearchProxy      = "web_search_proxy"
-	// settingGlobalProxy is the global egress proxy for all target traffic
-	// (http/https/socks5). Empty = direct. Distinct from web_search_proxy (which
-	// only routes the search backend) and the per-profile LLM proxy.
+	// settingGlobalProxy es el proxy de salida global para todo el tráfico hacia los objetivos
+	// (http/https/socks5). Vacío = directo. Es distinto de web_search_proxy (que solo enruta el backend de
+	// búsqueda) y del proxy de LLM de cada perfil.
 	settingGlobalProxy = "global_proxy"
 	settingWorkers     = "workers"
 	settingLLMRecord   = "llm_record"
-	// LLM 轮询(故障转移)。默认关闭——开启后走「全局激活配置」的 agent 在当前配置
-	// 不可用(余额不足/key 失效/限流/服务异常)时自动切到下一个配置。
-	// settingLLMPoolBindFallback 仅在轮询开启时有意义:默认关闭,即 agent/任务显式
-	// 绑定了某个配置就只用它、失败即失败;开启后绑定的配置失败也会回落到轮询链。
+	// Rotación de LLM (conmutación por error). Desactivada de forma predeterminada; al activarla, los agentes que
+	// usan la «configuración activa global» pasan automáticamente a la siguiente cuando la actual no está
+	// disponible (saldo insuficiente / key inválida / límite de velocidad / fallo del servicio).
+	// settingLLMPoolBindFallback solo tiene sentido con la rotación activada: desactivado de forma predeterminada,
+	// es decir, si un agente o una tarea vinculó explícitamente una configuración, usa solo esa y, si falla,
+	// falla; al activarlo, el fallo de la configuración vinculada también recurre a la cadena de rotación.
 	settingLLMPoolOn           = "llm_pool_enabled"
 	settingLLMPoolBindFallback = "llm_pool_bind_fallback"
-	// 任务并发上限:开关 + 上限数。默认关闭;开启后默认上限 5(见 defaultConcurrencyLimit)。
+	// Límite de tareas concurrentes: interruptor + cantidad máxima. Desactivado de forma predeterminada; al
+	// activarlo, el límite predeterminado es 5 (ver defaultConcurrencyLimit).
 	settingConcurrencyOn    = "task_concurrency_enabled"
 	settingConcurrencyLimit = "task_concurrency_limit"
-	// 实验功能:noa 模型驱动上下文压缩(norma v0.4.0)。默认关闭——开启后平台接入的四类
-	// agent(planner/worker/主 agent/对话)由 noa 接管上下文压缩,取代内置 compaction。
-	// 每 run 读一次,切换只影响之后启动的 run。
+	// Función experimental: compactación de contexto dirigida por el modelo noa (norma v0.4.0). Desactivada de
+	// forma predeterminada; al activarla, noa se encarga de compactar el contexto de los cuatro tipos de agente
+	// integrados en la plataforma (planner/worker/agente principal/conversación), en lugar de la compaction integrada.
+	// Se lee una vez por run, así que el cambio solo afecta a las run que se inicien después.
 	settingNoaCompaction = "noa_compaction"
-	// defaultWebSearchBackend is used when web search is on but no backend was picked.
+	// defaultWebSearchBackend se usa cuando la búsqueda web está activada pero no se eligió ningún backend.
 	defaultWebSearchBackend = "ddgs"
-	// deepSeekWebSearchBackend borrows the active LLM profile instead of its own
-	// key, so it only works on an anthropic-format profile pointed at DeepSeek.
+	// deepSeekWebSearchBackend toma prestado el perfil de LLM activo en lugar de tener su propia key, así que
+	// solo funciona con un perfil de formato anthropic que apunte a DeepSeek.
 	deepSeekWebSearchBackend = "deepseek"
-	// defaultWorkers is the concurrent work-agent count when the setting is unset.
+	// defaultWorkers es la cantidad de agentes de trabajo concurrentes cuando el ajuste no está definido.
 	defaultWorkers = 3
-	// defaultConcurrencyLimit is the simultaneous-running-task cap when the feature
-	// is enabled but no explicit limit was saved.
+	// defaultConcurrencyLimit es el máximo de tareas en ejecución simultánea cuando la función está activada
+	// pero no se guardó un límite explícito.
 	defaultConcurrencyLimit = 5
 )
 
-// ConcurrencyLimit returns whether the simultaneous-running-task cap is enabled and
-// its limit (default 5 when enabled but unset). limit is always >=1 when enabled.
+// ConcurrencyLimit devuelve si está activado el máximo de tareas en ejecución simultánea y cuál es su límite
+// (5 de forma predeterminada si está activado pero sin definir). limit siempre es >=1 cuando está activado.
 func (m *Manager) ConcurrencyLimit() (enabled bool, limit int) {
 	on, _, _ := m.pg.GetSetting(settingConcurrencyOn)
 	if strings.TrimSpace(on) != "true" {
@@ -303,7 +308,7 @@ func (m *Manager) ConcurrencyLimit() (enabled bool, limit int) {
 	return true, limit
 }
 
-// SetConcurrency persists the running-task concurrency cap. limit<1 is clamped to 1.
+// SetConcurrency guarda el máximo de tareas en ejecución concurrente. limit<1 se ajusta a 1.
 func (m *Manager) SetConcurrency(enabled bool, limit int) error {
 	if limit < 1 {
 		limit = defaultConcurrencyLimit
@@ -314,8 +319,8 @@ func (m *Manager) SetConcurrency(enabled bool, limit int) error {
 	return m.pg.SetSetting(settingConcurrencyOn, strconv.FormatBool(enabled))
 }
 
-// Workers returns the configured concurrent work-agent count (default 3). Read
-// per-task at engine.Run, so a change applies to tasks started afterwards.
+// Workers devuelve la cantidad configurada de agentes de trabajo concurrentes (3 de forma predeterminada). Se
+// lee por tarea en engine.Run, así que un cambio se aplica a las tareas iniciadas después.
 func (m *Manager) Workers() int {
 	v, ok, err := m.pg.GetSetting(settingWorkers)
 	if err != nil || !ok {
@@ -328,26 +333,26 @@ func (m *Manager) Workers() int {
 	return n
 }
 
-// SetWorkers persists the concurrent work-agent count. Values <=0 are rejected.
+// SetWorkers guarda la cantidad de agentes de trabajo concurrentes. Los valores <=0 se rechazan.
 func (m *Manager) SetWorkers(n int) error {
 	if n <= 0 {
-		return fmt.Errorf("workers 必须 >0")
+		return fmt.Errorf("workers debe ser mayor que 0")
 	}
 	return m.pg.SetSetting(settingWorkers, strconv.Itoa(n))
 }
 
-// Enrich returns the asset auto-completion engine (may be nil if init failed).
+// Enrich devuelve el motor de autocompletado de activos (puede ser nil si falló la inicialización).
 func (m *Manager) Enrich() *enrich.Engine { return m.enrich }
 
-// NewManager connects to PostgreSQL and, if proxyAddr is non-empty, starts the
-// traffic-recording proxy. PostgreSQL is required (it is the single data source).
+// NewManager se conecta a PostgreSQL y, si proxyAddr no está vacío, inicia el proxy de grabación de tráfico.
+// PostgreSQL es obligatorio (es la única fuente de datos).
 func NewManager(dir, proxyAddr string) (*Manager, error) {
-	// Resolve the data dir to an ABSOLUTE path up front. Every data path derives
-	// from it — notably the MITM CA cert, whose path is injected into worker shells
-	// (SSL_CERT_FILE/CURL_CA_BUNDLE) and read by WebFetch. A relative path (the
-	// default is "./data" under `go run`) only resolves when the current working
-	// directory happens to match, so curl/WebFetch in a different CWD fail to load
-	// the CA → TLS to the proxy breaks (curl 000 / EOF). Absolute makes it CWD-proof.
+	// Resuelve de entrada el directorio de datos a una ruta ABSOLUTA. De él derivan todas las rutas de datos, en
+	// particular el certificado de la CA del MITM, cuya ruta se inyecta en los shells de los workers
+	// (SSL_CERT_FILE/CURL_CA_BUNDLE) y que lee WebFetch. Una ruta relativa (el valor predeterminado es "./data"
+	// con `go run`) solo se resuelve cuando el directorio de trabajo actual coincide por casualidad, así que
+	// curl/WebFetch en otro CWD no logran cargar la CA → se rompe el TLS hacia el proxy (curl 000 / EOF). Una
+	// ruta absoluta lo hace inmune al CWD.
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
@@ -358,7 +363,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	log.Printf("[pg] 数据库配置来源: %s", source)
+	log.Printf("[pg] Origen de la configuración de la base de datos: %s", source)
 	pg, err := pgdb.Open(dsn)
 	if err != nil {
 		return nil, err
@@ -381,14 +386,14 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 		} else {
 			err = tr.RecoverHostDeleteStages(func(_ int64, taskID int64) (bool, error) {
 				if taskID <= 0 {
-					return false, errors.New("归档流量暂存日志缺少任务 ID")
+					return false, errors.New("Falta el ID de la tarea en el registro temporal del tráfico archivado")
 				}
 				task, taskErr := pg.GetTask(taskID)
 				if taskErr != nil {
 					return false, taskErr
 				}
-				// Archived/permanently deleted tasks are hidden from GetTask. A
-				// restored task is visible and needs the staged traffic put back.
+				// Las tareas archivadas o borradas de forma permanente quedan ocultas para GetTask. Una tarea restaurada es
+				// visible y necesita que se devuelva a su lugar el tráfico apartado.
 				return task == nil, nil
 			})
 			if err != nil {
@@ -407,12 +412,12 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			}()
 		}
 	}
-	// Asset auto-completion engine (§5): HTTP probes routed through the recording
-	// proxy (via m.ProxyAddr, which honors the traffic-capture toggle).
+	// Motor de autocompletado de activos (§5): las sondas HTTP pasan por el proxy de grabación (a través de
+	// m.ProxyAddr, que respeta el interruptor de captura de tráfico).
 	m.trafficOn = pg.GetBool(settingTrafficCapture, false)
-	// LLM 录制开关（默认关）。录制器每次调用时读取此标志。
+	// Interruptor de grabación del LLM (desactivado de forma predeterminada). El grabador lee esta marca en cada llamada.
 	m.llmRecOn = pg.GetBool(settingLLMRecord, false)
-	// Load persisted web-search config (default: off, ddgs).
+	// Carga la configuración guardada de la búsqueda web (predeterminado: desactivada, ddgs).
 	m.webSearchOn = pg.GetBool(settingWebSearchOn, false)
 	if v, ok, _ := pg.GetSetting(settingWebSearchBackend); ok && v != "" {
 		m.webSearchBackend = v
@@ -428,34 +433,34 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	if v, ok, _ := pg.GetSetting(settingWebSearchProxy); ok {
 		m.webSearchProxy = v
 	}
-	// Global egress proxy (default: direct). When capture is on, feed it to the
-	// MITM as its upstream so recorded traffic exits through it; when capture is
-	// off, ProxyAddr hands it to agents directly (bash env / WebFetch).
+	// Proxy de salida global (predeterminado: directo). Con la captura activada, se entrega al MITM como su
+	// upstream para que el tráfico grabado salga por él; con la captura desactivada, ProxyAddr se lo da
+	// directamente a los agentes (entorno de bash / WebFetch).
 	if v, ok, _ := pg.GetSetting(settingGlobalProxy); ok {
 		m.globalProxy = strings.TrimSpace(v)
 	}
 	if m.traffic != nil {
 		if err := m.traffic.SetUpstreamProxy(m.globalProxy); err != nil {
-			log.Printf("[proxy] 全局代理 %q 无效，已忽略: %v", m.globalProxy, err)
+			log.Printf("[proxy] el proxy global %q no es válido y se ignoró: %v", m.globalProxy, err)
 		}
 	}
 	m.enrich = enrich.New(m.assets, m.ProxyAddr, 4)
-	// Reconcile the seeded browser MCP with the persisted capture state, so a
-	// restart with capture already on keeps Playwright routed through the proxy.
+	// Concilia el MCP de navegador sembrado con el estado de captura guardado, para que un reinicio con la
+	// captura ya activada mantenga a Playwright enrutado por el proxy.
 	m.syncBrowserMCPProxy()
 	return m, nil
 }
 
-// TrafficEnabled reports whether traffic capture is on (default off). When off,
-// no proxy/traffic tools/prompt are injected into agents (nothing is recorded).
+// TrafficEnabled informa si la captura de tráfico está activada (desactivada de forma predeterminada). Si está
+// desactivada, no se inyecta en los agentes ningún proxy, herramienta de tráfico ni prompt (no se graba nada).
 func (m *Manager) TrafficEnabled() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.trafficOn
 }
 
-// SetTrafficEnabled persists and applies the traffic-capture toggle. Callers must
-// rebuild the agents (applyLLM) afterwards so the new proxy/tools/prompt take hold.
+// SetTrafficEnabled guarda y aplica el interruptor de captura de tráfico. Quien llama debe reconstruir los
+// agentes (applyLLM) después, para que el proxy, las herramientas y el prompt nuevos tengan efecto.
 func (m *Manager) SetTrafficEnabled(on bool) error {
 	if err := m.pg.SetBool(settingTrafficCapture, on); err != nil {
 		return err
@@ -463,25 +468,25 @@ func (m *Manager) SetTrafficEnabled(on bool) error {
 	m.mu.Lock()
 	m.trafficOn = on
 	m.mu.Unlock()
-	// Inject (on) or strip (off) the recording proxy + CA on the browser MCP so
-	// Playwright routes through the MITM. Must run after the flag flip above, since
-	// ProxyAddr/ProxyCACert honor it. putSettings rebuilds agents next (applyLLM),
-	// which re-spawns the MCP with the new args/env.
+	// Inyecta (activada) o quita (desactivada) el proxy de grabación + la CA en el MCP de navegador para que
+	// Playwright pase por el MITM. Debe correr después del cambio de marca de arriba, ya que ProxyAddr/ProxyCACert
+	// la respetan. A continuación putSettings reconstruye los agentes (applyLLM), lo que vuelve a lanzar el MCP
+	// con los args/env nuevos.
 	m.syncBrowserMCPProxy()
 	return nil
 }
 
-// LLMRecordEnabled reports whether LLM request/response recording is on
-// (默认关；settings.llm_record). The recorder consults this per call, so the
-// toggle takes effect immediately without rebuilding agents.
+// LLMRecordEnabled informa si la grabación de solicitudes y respuestas del LLM está activada (desactivada de
+// forma predeterminada; settings.llm_record). El grabador la consulta en cada llamada, así que el interruptor
+// tiene efecto inmediato sin reconstruir los agentes.
 func (m *Manager) LLMRecordEnabled() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.llmRecOn
 }
 
-// SetLLMRecordEnabled persists and applies the LLM-record toggle. Effective at
-// once — no applyLLM needed, since the recorder reads the flag on every call.
+// SetLLMRecordEnabled guarda y aplica el interruptor de grabación del LLM. Tiene efecto de inmediato: no hace
+// falta applyLLM, ya que el grabador lee la marca en cada llamada.
 func (m *Manager) SetLLMRecordEnabled(on bool) error {
 	if err := m.pg.SetBool(settingLLMRecord, on); err != nil {
 		return err
@@ -492,22 +497,22 @@ func (m *Manager) SetLLMRecordEnabled(on bool) error {
 	return nil
 }
 
-// NoaCompactionEnabled reports whether the experimental noa context-compression
-// mechanism is on (默认关；settings.noa_compaction). Read per agent run via the
-// injected resolver, so a toggle takes effect on the next run without rebuild.
+// NoaCompactionEnabled informa si el mecanismo experimental de compresión de contexto noa está activado
+// (desactivado de forma predeterminada; settings.noa_compaction). Se lee en cada ejecución de agente mediante
+// el resolvedor inyectado, así que un cambio tiene efecto en la siguiente ejecución sin reconstruir.
 func (m *Manager) NoaCompactionEnabled() bool {
 	return m.pg.GetBool(settingNoaCompaction, false)
 }
 
-// SetNoaCompaction persists the noa toggle. Effective on the next agent run —
-// the resolver reads it per run, so no rebuild is needed.
+// SetNoaCompaction guarda el interruptor de noa. Tiene efecto en la siguiente ejecución de agente: el
+// resolvedor lo lee en cada ejecución, así que no hace falta reconstruir.
 func (m *Manager) SetNoaCompaction(on bool) error {
 	return m.pg.SetBool(settingNoaCompaction, on)
 }
 
-// LLMPoolEnabled reports whether LLM failover ("轮询") is on (默认关；
-// settings.llm_pool_enabled). Read when the provider chain is built (applyLLM),
-// so a change requires a rebuild — putSettings does that.
+// LLMPoolEnabled informa si la conmutación por error de LLM («rotación») está activada (desactivada de forma
+// predeterminada; settings.llm_pool_enabled). Se lee cuando se construye la cadena de proveedores (applyLLM),
+// así que un cambio exige reconstruir; putSettings se encarga de eso.
 func (m *Manager) LLMPoolEnabled() bool {
 	if m.pg == nil {
 		return false
@@ -515,13 +520,13 @@ func (m *Manager) LLMPoolEnabled() bool {
 	return m.pg.GetBool(settingLLMPoolOn, false)
 }
 
-// SetLLMPoolEnabled persists the failover toggle. Callers rebuild agents
-// (applyLLM) afterwards so it takes effect.
+// SetLLMPoolEnabled guarda el interruptor de conmutación por error. Quien llama reconstruye después los
+// agentes (applyLLM) para que tenga efecto.
 func (m *Manager) SetLLMPoolEnabled(on bool) error { return m.pg.SetBool(settingLLMPoolOn, on) }
 
-// LLMPoolBindFallback reports whether an agent/task that is BOUND to a specific
-// profile still falls back to the chain when that profile fails (默认关：绑定即
-// 独占，失败即失败). Only meaningful while LLMPoolEnabled.
+// LLMPoolBindFallback informa si un agente o una tarea VINCULADOS a un perfil concreto recurren igualmente a
+// la cadena cuando ese perfil falla (desactivado de forma predeterminada: vincular es usar en exclusiva y, si
+// falla, falla). Solo tiene sentido mientras LLMPoolEnabled esté activado.
 func (m *Manager) LLMPoolBindFallback() bool {
 	if m.pg == nil {
 		return false
@@ -529,15 +534,15 @@ func (m *Manager) LLMPoolBindFallback() bool {
 	return m.pg.GetBool(settingLLMPoolBindFallback, false)
 }
 
-// SetLLMPoolBindFallback persists the bound-profile fallback toggle. Callers
-// rebuild agents (applyLLM) afterwards.
+// SetLLMPoolBindFallback guarda el interruptor de respaldo para perfiles vinculados. Quien llama reconstruye
+// después los agentes (applyLLM).
 func (m *Manager) SetLLMPoolBindFallback(on bool) error {
 	return m.pg.SetBool(settingLLMPoolBindFallback, on)
 }
 
-// WebSearch returns the current web-search config: whether it is enabled, the
-// backend ("ddgs" | "brave-free" | "tavily"), the Brave API key, the Tavily API
-// key (each empty unless set), and the dedicated egress proxy (empty = direct).
+// WebSearch devuelve la configuración actual de la búsqueda web: si está activada, el backend ("ddgs" |
+// "brave-free" | "tavily"), la API key de Brave, la API key de Tavily (cada una vacía si no se definió) y el
+// proxy de salida dedicado (vacío = directo).
 func (m *Manager) WebSearch() (on bool, backend, braveKey, tavilyKey, proxy string) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -548,9 +553,9 @@ func (m *Manager) WebSearch() (on bool, backend, braveKey, tavilyKey, proxy stri
 	return m.webSearchOn, backend, m.braveKey, m.tavilyKey, m.webSearchProxy
 }
 
-// WebSearchOpts returns the config as the agent-package struct the server pushes
-// into each agent. Disabled when off, or when a keyed backend is selected without
-// its key (so a half-configured backend never silently drops the tool at session build).
+// WebSearchOpts devuelve la configuración como el struct del paquete agent que el servidor entrega a cada
+// agente. Queda deshabilitada cuando está apagada o cuando se eligió un backend con key sin su key (así, un
+// backend a medio configurar nunca descarta la herramienta en silencio al construir la sesión).
 func (m *Manager) WebSearchOpts() agent.WebSearchOpts {
 	on, backend, braveKey, tavilyKey, proxy := m.WebSearch()
 	if on && backend == "brave-free" && strings.TrimSpace(braveKey) == "" {
@@ -566,13 +571,12 @@ func (m *Manager) WebSearchOpts() agent.WebSearchOpts {
 	return o
 }
 
-// deepSeekSearchCreds resolves the credentials the "deepseek" search backend
-// borrows from the active LLM profile (it has no key of its own). Whether that
-// profile can actually drive server-side search — DeepSeek exposes it only on
-// the Anthropic-format endpoint — is deliberately NOT validated here: the UI
-// states the requirement and the user decides. A profile that can't serve it
-// simply fails at search time (or at the settings page's 测试 button), which is
-// the same feedback every other backend gives for a bad key.
+// deepSeekSearchCreds resuelve las credenciales que el backend de búsqueda "deepseek" toma prestadas del
+// perfil de LLM activo (no tiene key propia). Si ese perfil puede realmente hacer búsquedas del lado del
+// servidor (DeepSeek solo las expone en el endpoint de formato Anthropic) NO se valida aquí, a propósito: la
+// interfaz indica el requisito y el usuario decide. Un perfil que no pueda atenderlas simplemente falla al
+// buscar (o con el botón «Probar» de la página de configuración), que es la misma respuesta que da cualquier
+// otro backend ante una key incorrecta.
 func (m *Manager) deepSeekSearchCreds() (baseURL, apiKey, model string) {
 	p, err := m.pg.ActiveProfile()
 	if err != nil || p == nil {
@@ -581,10 +585,9 @@ func (m *Manager) deepSeekSearchCreds() (baseURL, apiKey, model string) {
 	return p.BaseURL, p.APIKey, p.Model
 }
 
-// SetWebSearch persists and applies the web-search settings. braveKey, tavilyKey, and
-// proxy are each left untouched when nil (so toggling the switch doesn't wipe a saved
-// key/proxy; pass a pointer to "" to clear). Callers must rebuild agents (applyLLM)
-// afterwards so the settings take effect.
+// SetWebSearch guarda y aplica los ajustes de la búsqueda web. braveKey, tavilyKey y proxy quedan sin cambios
+// cuando son nil (así, accionar el interruptor no borra una key o un proxy guardados; para borrarlos, pasa un
+// puntero a ""). Quien llama debe reconstruir después los agentes (applyLLM) para que los ajustes tengan efecto.
 func (m *Manager) SetWebSearch(on bool, backend string, braveKey, tavilyKey, proxy *string) error {
 	backend = strings.TrimSpace(backend)
 	if backend == "" {
@@ -628,19 +631,19 @@ func (m *Manager) SetWebSearch(on bool, backend string, braveKey, tavilyKey, pro
 	return nil
 }
 
-// browserMCPName is the seeded Playwright MCP whose proxy args + CA env are kept
-// in sync with the traffic-capture toggle.
+// browserMCPName es el MCP de Playwright sembrado, cuyos argumentos de proxy + entorno de CA se mantienen
+// sincronizados con el interruptor de captura de tráfico.
 const browserMCPName = "browser"
 
-// syncBrowserMCPProxy reconciles the seeded browser MCP's proxy args + CA env with
-// the current traffic-capture state: capture on → route Playwright through the
-// recording proxy (--proxy-server) and trust its MITM CA (NODE_EXTRA_CA_CERTS);
-// capture off → strip both. Idempotent, and a no-op if the user deleted/renamed the
-// MCP. Must be called WITHOUT m.mu held (ProxyAddr/ProxyCACert take the lock).
+// syncBrowserMCPProxy concilia los argumentos de proxy + el entorno de CA del MCP de navegador sembrado con el
+// estado actual de la captura de tráfico: captura activada → enruta Playwright por el proxy de grabación
+// (--proxy-server) y confía en su CA del MITM (NODE_EXTRA_CA_CERTS); captura desactivada → quita ambos. Es
+// idempotente y no hace nada si el usuario borró o renombró el MCP. Debe llamarse SIN tener tomado m.mu
+// (ProxyAddr/ProxyCACert toman el lock).
 func (m *Manager) syncBrowserMCPProxy() {
 	servers, err := m.pg.ListMCP()
 	if err != nil {
-		log.Printf("[mcp] browser 代理同步: 读取 MCP 列表失败: %v", err)
+		log.Printf("[mcp] sincronización del proxy de browser: falló la lectura de la lista de MCP: %v", err)
 		return
 	}
 	var srv *pgdb.MCPServer
@@ -651,11 +654,11 @@ func (m *Manager) syncBrowserMCPProxy() {
 		}
 	}
 	if srv == nil {
-		return // user removed/renamed it — leave it alone
+		return // el usuario lo quitó o renombró: no tocarlo
 	}
 
-	proxy := m.ProxyAddr()  // "" when capture off
-	cert := m.ProxyCACert() // "" when capture off
+	proxy := m.ProxyAddr()  // "" con la captura desactivada
+	cert := m.ProxyCACert() // "" con la captura desactivada
 
 	args := stripProxyArgs(decodeStrSlice(srv.Args))
 	env := decodeStrMap(srv.Env)
@@ -669,25 +672,24 @@ func (m *Manager) syncBrowserMCPProxy() {
 	srv.Args = encodeJSON(args)
 	srv.Env = encodeJSON(env)
 	if _, err := m.pg.SaveMCP(srv); err != nil {
-		log.Printf("[mcp] browser 代理同步失败: %v", err)
+		log.Printf("[mcp] falló la sincronización del proxy de browser: %v", err)
 		return
 	}
 	if proxy != "" {
-		log.Printf("[mcp] browser MCP 已挂捕获代理 %s (CA %s)", proxy, cert)
+		log.Printf("[mcp] browser MCP conectado al proxy de captura %s (CA %s)", proxy, cert)
 	} else {
-		log.Printf("[mcp] browser MCP 已移除捕获代理配置")
+		log.Printf("[mcp] se quitó el proxy de captura de browser MCP")
 	}
 }
 
-// stripProxyArgs removes any --proxy-server/--proxy-bypass flags (both "--flag val"
-// and "--flag=val" forms) so they can be re-added cleanly from current state,
-// without mutating the input slice.
+// stripProxyArgs quita todas las opciones --proxy-server/--proxy-bypass (en las formas "--flag val" y
+// "--flag=val") para poder volver a agregarlas limpias según el estado actual, sin modificar el slice de entrada.
 func stripProxyArgs(args []string) []string {
 	out := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--proxy-server" || a == "--proxy-bypass" {
-			i++ // skip the following value too
+			i++ // omite también el valor siguiente
 			continue
 		}
 		if strings.HasPrefix(a, "--proxy-server=") || strings.HasPrefix(a, "--proxy-bypass=") {
@@ -722,10 +724,11 @@ func encodeJSON(v any) json.RawMessage {
 	return b
 }
 
-// HostTools are runtime host-provided tools added to EVERY agent's base list (via
-// ToolAugment); the tools table then filters them per-agent binding. Currently the
-// traffic tools, gated by the global capture switch: empty when capture is off, so
-// no agent gets traffic_search/traffic_get regardless of binding.
+// HostTools son herramientas que el host aporta en tiempo de ejecución y que se agregan a la lista base de
+// TODOS los agentes (mediante ToolAugment); después, la tabla tools las filtra según la vinculación de cada
+// agente. Por ahora son las herramientas de tráfico, sujetas al interruptor global de captura: la lista está
+// vacía con la captura desactivada, así que ningún agente recibe traffic_search/traffic_get, sin importar la
+// vinculación.
 func (m *Manager) HostTools() []actool.CoreTool {
 	if m.traffic == nil || !m.TrafficEnabled() {
 		return nil
@@ -737,14 +740,14 @@ func (m *Manager) Assets() *pgdb.AssetStore  { return m.assets }
 func (m *Manager) PG() *pgdb.DB              { return m.pg }
 func (m *Manager) Traffic() *traffic.Traffic { return m.traffic }
 
-// ProxyAddr returns the egress proxy address agents route target traffic through:
-//   - capture ON  → the recording MITM proxy (which itself exits via the global
-//     proxy when one is set); agents also get its CA (see ProxyCACert).
-//   - capture OFF → the global egress proxy directly (empty CA — real target
-//     certs), or "" when no global proxy is set (direct, no recording).
+// ProxyAddr devuelve la dirección del proxy de salida por el que los agentes enrutan el tráfico hacia los objetivos:
+//   - captura ACTIVADA → el proxy MITM de grabación (que a su vez sale por el proxy global cuando hay uno
+//     configurado); los agentes también reciben su CA (ver ProxyCACert).
+//   - captura DESACTIVADA → directamente el proxy de salida global (CA vacía: certificados reales del
+//     objetivo), o "" cuando no hay proxy global configurado (directo, sin grabación).
 //
-// So the global proxy takes effect in both modes: at the MITM's upstream when
-// capturing, in the agent's own bash env / WebFetch when not.
+// Así, el proxy global tiene efecto en los dos modos: en el upstream del MITM cuando se captura, y en el
+// propio entorno de bash del agente / WebFetch cuando no.
 func (m *Manager) ProxyAddr() string {
 	if m.traffic != nil && m.TrafficEnabled() {
 		return m.traffic.ProxyAddr()
@@ -754,11 +757,11 @@ func (m *Manager) ProxyAddr() string {
 	return m.globalProxy
 }
 
-// ProxyCACert returns the CA cert path agents must trust to verify HTTPS through
-// the egress proxy. Non-empty ONLY when traffic capture is on (the MITM re-signs
-// certs): the global proxy used directly (capture off) is a plain forwarder that
-// preserves real target certs, so no custom CA is needed there. Its emptiness is
-// also the worker's "recording off" signal (see workerSystem).
+// ProxyCACert devuelve la ruta del certificado de la CA en la que los agentes deben confiar para verificar
+// HTTPS a través del proxy de salida. No está vacía ÚNICAMENTE cuando la captura de tráfico está activada (el
+// MITM vuelve a firmar los certificados): el proxy global usado directamente (captura desactivada) es un simple
+// reenviador que conserva los certificados reales del objetivo, así que ahí no hace falta una CA propia. Que
+// esté vacía es también la señal de «grabación desactivada» para el worker (ver workerSystem).
 func (m *Manager) ProxyCACert() string {
 	if m.traffic == nil || !m.TrafficEnabled() {
 		return ""
@@ -766,17 +769,17 @@ func (m *Manager) ProxyCACert() string {
 	return m.traffic.CACertPath()
 }
 
-// GlobalProxy returns the configured global egress proxy URL (empty = direct).
+// GlobalProxy devuelve la URL configurada del proxy de salida global (vacía = directo).
 func (m *Manager) GlobalProxy() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.globalProxy
 }
 
-// SetGlobalProxy validates, persists and applies the global egress proxy
-// (http/https/socks5, optional user:pass; empty = direct). It updates the MITM's
-// upstream immediately; callers must rebuild agents (applyLLM) afterwards so the
-// capture-off path (bash env / WebFetch) picks up the change too.
+// SetGlobalProxy valida, guarda y aplica el proxy de salida global (http/https/socks5, user:pass opcional;
+// vacío = directo). Actualiza de inmediato el upstream del MITM; quien llama debe reconstruir después los
+// agentes (applyLLM) para que el camino con la captura desactivada (entorno de bash / WebFetch) también tome
+// el cambio.
 func (m *Manager) SetGlobalProxy(raw string) error {
 	raw = strings.TrimSpace(raw)
 	if raw != "" {
@@ -795,7 +798,7 @@ func (m *Manager) SetGlobalProxy(raw string) error {
 			return err
 		}
 	}
-	// Keep the browser MCP's egress in sync with the new global proxy too.
+	// Mantén también la salida del MCP de navegador sincronizada con el nuevo proxy global.
 	m.syncBrowserMCPProxy()
 	return nil
 }
@@ -809,11 +812,12 @@ func (m *Manager) Close() error {
 	return m.pg.Close()
 }
 
-// isTerminalStatus reports whether a task status is terminal (done/failed/timeout).
-// Package-local shim over db.IsTerminal so all server files share one definition.
+// isTerminalStatus informa si el estado de una tarea es final (done/failed/timeout).
+// Es un envoltorio local del paquete sobre db.IsTerminal, para que todos los archivos del servidor compartan
+// una sola definición.
 func isTerminalStatus(status string) bool { return pgdb.IsTerminal(status) }
 
-// unixOrZero returns t's unix seconds, or 0 when the time is nil.
+// unixOrZero devuelve los segundos unix de t, o 0 cuando el tiempo es nil.
 func unixOrZero(t *time.Time) int64 {
 	if t == nil {
 		return 0
@@ -850,8 +854,8 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 	}
 }
 
-// UpdateTaskMetadata changes list-only task metadata without interrupting any
-// planner, main-agent, or worker call.
+// UpdateTaskMetadata cambia metadatos de la tarea que solo se usan en la lista, sin interrumpir ninguna
+// llamada del planner, del agente principal ni de un worker.
 func (m *Manager) UpdateTaskMetadata(taskID string, patch pgdb.TaskPatch) (*Task, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -876,8 +880,8 @@ func (m *Manager) UpdateTaskMetadata(taskID string, patch pgdb.TaskPatch) (*Task
 	return task, nil
 }
 
-// CreateTask creates a task + its exploration and makes it active.
-// timeoutSeconds is the task-level wall-clock budget (0 = 不限时).
+// CreateTask crea una tarea + su exploración y la deja activa.
+// timeoutSeconds es el presupuesto de tiempo real a nivel de tarea (0 = sin límite de tiempo).
 func (m *Manager) CreateTask(description, goal string, llmProfileID *int64, timeoutSeconds, planHeartbeatSeconds int) (*Task, error) {
 	var ids []int64
 	if llmProfileID != nil {
@@ -905,8 +909,8 @@ func (m *Manager) CreateTaskWithOptions(description, goal string, opts pgdb.Task
 	return t, nil
 }
 
-// RenameTaskCategory persists a category name and refreshes every live task DTO
-// that references it. taskStateMu keeps this ordered with task reassignment.
+// RenameTaskCategory guarda el nombre de una categoría y actualiza el DTO de cada tarea viva que la
+// referencia. taskStateMu mantiene esto ordenado respecto de la reasignación de tareas.
 func (m *Manager) RenameTaskCategory(id int64, name string) (*pgdb.TaskCategory, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -926,7 +930,7 @@ func (m *Manager) RenameTaskCategory(id int64, name string) (*pgdb.TaskCategory,
 	return category, nil
 }
 
-// DeleteTaskCategory moves all affected live tasks to the uncategorized bucket.
+// DeleteTaskCategory mueve todas las tareas vivas afectadas al grupo sin categoría.
 func (m *Manager) DeleteTaskCategory(id int64) (bool, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -947,7 +951,7 @@ func (m *Manager) DeleteTaskCategory(id int64) (bool, error) {
 	return true, nil
 }
 
-// SetTaskCategory updates one live task without interrupting its runtime.
+// SetTaskCategory actualiza una tarea viva sin interrumpir su ejecución.
 func (m *Manager) SetTaskCategory(taskID string, categoryID *int64) (*pgdb.TaskCategory, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -974,10 +978,10 @@ func (m *Manager) SetTaskCategory(taskID string, categoryID *int64) (*pgdb.TaskC
 	return category, nil
 }
 
-// SetTasksCategory applies one category change to several tasks at once. The
-// database write and the in-memory refresh share taskStateMu, so a concurrent
-// single-task update cannot interleave and leave a live DTO stale. The returned
-// set holds the ids that were actually moved; callers report the rest as gone.
+// SetTasksCategory aplica un mismo cambio de categoría a varias tareas a la vez. La escritura en la base de
+// datos y la actualización en memoria comparten taskStateMu, para que una actualización concurrente de una sola
+// tarea no pueda intercalarse y dejar obsoleto un DTO vivo. El conjunto devuelto contiene los id que realmente
+// se movieron; quien llama informa el resto como inexistentes.
 func (m *Manager) SetTasksCategory(taskIDs []string, categoryID *int64) (map[string]bool, *pgdb.TaskCategory, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1017,10 +1021,9 @@ func (m *Manager) SetTasksCategory(taskIDs []string, categoryID *int64) (map[str
 	return updated, category, nil
 }
 
-// DeleteCompanyWithAssets keeps the database cascade and live task handles in
-// one manager-level critical section. This closes the gap where a task could
-// commit its company scope immediately before registration and miss the
-// post-delete in-memory sweep.
+// DeleteCompanyWithAssets mantiene el borrado en cascada de la base de datos y las referencias a tareas vivas
+// en una sola sección crítica a nivel del manager. Esto cierra el hueco en el que una tarea podía confirmar su
+// alcance de empresa justo antes de registrarse y escapar de la barrida en memoria posterior al borrado.
 func (m *Manager) DeleteCompanyWithAssets(id int64, deleteAssets bool) (int64, error) {
 	m.companyMu.Lock()
 	defer m.companyMu.Unlock()
@@ -1044,9 +1047,9 @@ func (m *Manager) DeleteCompanyWithAssets(id int64, deleteAssets bool) (int64, e
 	return assetsDeleted, nil
 }
 
-// ReplaceTaskLLMProfiles resets a task's ordered provider chain and mirrors the
-// committed state onto the live task handle. Terminal tasks are editable too —
-// their 主 Agent 对话 keeps running on the chain after the task finishes.
+// ReplaceTaskLLMProfiles restablece la cadena ordenada de proveedores de una tarea y refleja el estado
+// confirmado en la referencia a la tarea viva. Las tareas en estado final también se pueden editar: su
+// conversación con el agente principal sigue corriendo sobre la cadena después de que la tarea termina.
 func (m *Manager) ReplaceTaskLLMProfiles(id string, profileIDs []int64, activeProfileID int64) (int64, error) {
 	n, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
@@ -1064,10 +1067,11 @@ func (m *Manager) ReplaceTaskLLMProfiles(id string, profileIDs []int64, activePr
 		task.setLLMState(pt.LLMProfileID, pt.ActiveLLMProfileID, pt.LLMProfileIDs, pt.LLMChainRevision, pt.LLMFailoverState, pt.LLMFailoverReason)
 	}
 	m.mu.Unlock()
-	// 终态任务不重开额度阻塞意图:任务已经没有 worker 在跑,重开只会把它们从
-	// blocked 挪到 open——那里既没人执行,也不再满足「重跑意图」的可重跑条件,
-	// 反而变成死状态。终态任务想接着跑,走重跑意图/新增目标,那条路会把任务重新
-	// admit 回运行态。
+	// En una tarea en estado final no se reabren las intenciones bloqueadas por cuota: la tarea ya no tiene
+	// workers en marcha, y reabrirlas solo las movería de blocked a open, donde nadie las ejecuta y además dejan
+	// de cumplir la condición para «reejecutar la intención», con lo que quedarían en un estado muerto. Para que
+	// una tarea en estado final continúe hay que reejecutar una intención o agregar un objetivo; ese camino vuelve
+	// a admitir la tarea y la devuelve a ejecución.
 	if pgdb.IsTerminal(pt.Status) {
 		return 0, nil
 	}
@@ -1081,7 +1085,7 @@ func (m *Manager) ReplaceTaskLLMProfiles(id string, profileIDs []int64, activePr
 	return 0, nil
 }
 
-// LoadExisting rebuilds in-memory task handles from the PG task registry.
+// LoadExisting reconstruye las referencias a tareas en memoria desde el registro de tareas en PG.
 func (m *Manager) LoadExisting() []*Task {
 	pts, err := m.pg.ListTasks()
 	if err != nil {
@@ -1117,7 +1121,7 @@ func (m *Manager) LoadExisting() []*Task {
 	return loaded
 }
 
-// SetTaskPaused persists a task's paused state.
+// SetTaskPaused guarda el estado de pausa de una tarea.
 func (m *Manager) SetTaskPaused(id string, paused bool) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1138,14 +1142,13 @@ func (m *Manager) SetTaskPaused(id string, paused bool) error {
 	return nil
 }
 
-// ApplyTaskAdmission atomically commits the lifecycle fields controlled by the
-// concurrency scheduler. Keeping status, paused and queue metadata in one UPDATE
-// prevents a failed resume from leaving a task half-revived (for example running
-// but still user-paused, or dequeued without an Engine start).
+// ApplyTaskAdmission confirma de forma atómica los campos del ciclo de vida que controla el planificador de
+// concurrencia. Mantener el estado, la pausa y los metadatos de la cola en un solo UPDATE evita que una
+// reanudación fallida deje una tarea revivida a medias (por ejemplo, en running pero todavía pausada por el
+// usuario, o sacada de la cola sin que arranque el Engine).
 //
-// preservePosition applies only when the row is already queued. A repeated
-// admission keeps its FIFO timestamp; a task that was explicitly paused and is
-// now re-queued receives a fresh tail position.
+// preservePosition se aplica solo cuando la fila ya está en cola. Una admisión repetida conserva su marca de
+// tiempo FIFO; una tarea que se pausó explícitamente y ahora vuelve a la cola recibe una posición nueva al final.
 func (m *Manager) ApplyTaskAdmission(id, expectedStatus, status string, queued bool, mode string, preservePosition bool) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1228,10 +1231,10 @@ func (m *Manager) ApplyTaskAdmission(id, expectedStatus, status string, queued b
 	return nil
 }
 
-// ApplyTaskPause atomically removes a task from the admission queue and records
-// the user pause. queue_mode is intentionally retained so resuming a never-run
-// bootstrap task still performs goal decomposition, but the next enqueue receives
-// a new queued_at timestamp and therefore moves to the FIFO tail.
+// ApplyTaskPause saca de forma atómica una tarea de la cola de admisión y registra la pausa del usuario.
+// queue_mode se conserva a propósito para que, al reanudar una tarea bootstrap que nunca corrió, todavía se
+// haga la descomposición de objetivos; pero la siguiente entrada a la cola recibe una marca queued_at nueva y,
+// por lo tanto, pasa al final de la FIFO.
 func (m *Manager) ApplyTaskPause(id string) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1264,7 +1267,7 @@ func (m *Manager) ApplyTaskPause(id string) error {
 	return nil
 }
 
-// EnqueueTask persists the concurrency hold and syncs the in-memory handle.
+// EnqueueTask guarda la retención por concurrencia y sincroniza la referencia en memoria.
 func (m *Manager) EnqueueTask(id, mode string) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1304,8 +1307,8 @@ func (m *Manager) EnqueueTask(id, mode string) error {
 	return nil
 }
 
-// DequeueTask removes the concurrency hold. clearMode=false is used when a user
-// pauses a queued task so a later resume still knows whether bootstrap is needed.
+// DequeueTask quita la retención por concurrencia. clearMode=false se usa cuando un usuario pausa una tarea en
+// cola, para que una reanudación posterior siga sabiendo si hace falta bootstrap.
 func (m *Manager) DequeueTask(id string, clearMode bool) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1330,7 +1333,7 @@ func (m *Manager) DequeueTask(id string, clearMode bool) error {
 	return nil
 }
 
-// TaskStatus returns a task's current in-memory status (empty if unknown).
+// TaskStatus devuelve el estado actual en memoria de una tarea (vacío si no se conoce).
 func (m *Manager) TaskStatus(id string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -1340,8 +1343,8 @@ func (m *Manager) TaskStatus(id string) string {
 	return ""
 }
 
-// StampTaskFirstRun stamps first_run_at + deadline_at on the first real run (idempotent
-// in DB) and mirrors deadline_at on the live handle. Returns the deadline unix (0 = 不限).
+// StampTaskFirstRun graba first_run_at + deadline_at en la primera ejecución real (idempotente en la BD) y
+// refleja deadline_at en la referencia viva. Devuelve la fecha límite en unix (0 = sin límite).
 func (m *Manager) StampTaskFirstRun(id string) (int64, error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1376,9 +1379,9 @@ func (m *Manager) StampTaskFirstRun(id string) (int64, error) {
 	return dlUnix, nil
 }
 
-// SetTaskStatusGuarded sets a TERMINAL status only if the task isn't already terminal
-// (resolves the completed↔timeout race — first terminal writer wins). Reflects the
-// won status on the live handle. won=false means another terminal already stuck.
+// SetTaskStatusGuarded fija un estado FINAL solo si la tarea todavía no está en uno (resuelve la condición de
+// carrera completed↔timeout: gana el primero que escribe un estado final). Refleja el estado ganador en la
+// referencia viva. won=false significa que otro estado final ya quedó fijado.
 func (m *Manager) SetTaskStatusGuarded(id, status string) (won bool, err error) {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1403,8 +1406,8 @@ func (m *Manager) SetTaskStatusGuarded(id, status string) (won bool, err error) 
 	return true, nil
 }
 
-// SetTaskStatus persists a task's lifecycle status (e.g. "done") and reflects it
-// on the in-memory handle so the derived DTO status shows it without a reload.
+// SetTaskStatus guarda el estado del ciclo de vida de una tarea (p. ej., "done") y lo refleja en la referencia
+// en memoria, para que el estado derivado del DTO lo muestre sin recargar.
 func (m *Manager) SetTaskStatus(id, status string) error {
 	m.taskStateMu.Lock()
 	defer m.taskStateMu.Unlock()
@@ -1419,8 +1422,8 @@ func (m *Manager) SetTaskStatus(id, status string) error {
 	if t := m.tasks[id]; t != nil {
 		t.updateLifecycle(func(state *taskLifecycleState) {
 			state.Status = status
-			// Mirror the DB's completed_at stamp on the live handle so the DTO shows
-			// the finish time without a reload (terminal -> stamp once; else clear).
+			// Refleja en la referencia viva la marca completed_at de la BD para que el DTO muestre la hora de
+			// finalización sin recargar (estado final -> se graba una vez; si no, se limpia).
 			if pgdb.IsTerminal(status) {
 				if state.CompletedAt == 0 {
 					state.CompletedAt = time.Now().Unix()
@@ -1434,11 +1437,11 @@ func (m *Manager) SetTaskStatus(id, status string) error {
 	return nil
 }
 
-// DeleteTask removes a task and optionally its related global data. Traffic has
-// no task-id column, so related exchanges are resolved by exact hosts from the
-// task's asset rows. Files are staged before the database operation; traffic is
-// staged while PostgreSQL excludes asset/anchor writers. Both are restored on a
-// database failure and purged only after its commit.
+// DeleteTask elimina una tarea y, de forma opcional, sus datos globales relacionados. El tráfico no tiene una
+// columna con el id de la tarea, así que los intercambios relacionados se resuelven por los hosts exactos de
+// las filas de activos de la tarea. Los archivos se apartan antes de la operación en la base de datos; el
+// tráfico se aparta mientras PostgreSQL excluye a quienes escriben activos o anclas. Ambos se restauran si
+// falla la base de datos y se purgan solo después de su commit.
 func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResult, error) {
 	result := DeleteTaskResult{Deleted: id}
 	n, err := strconv.ParseInt(id, 10, 64)
@@ -1490,10 +1493,9 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 	result.FindingsDeleted = dbResult.FindingsDeleted
 	result.LLMRecordsDeleted = dbResult.LLMRecordsDeleted
 
-	// PostgreSQL is now authoritative: finalize the staged external deletion and
-	// forget the live task even if a final purge reports an error. Such errors are
-	// typed so the HTTP layer can still tear down the task runtime instead of
-	// incorrectly reviving a task whose database row is already gone.
+	// PostgreSQL es ahora la autoridad: finaliza el borrado externo apartado y olvida la tarea viva aunque una
+	// purga final informe un error. Esos errores tienen un tipo propio para que la capa HTTP igual pueda desmontar
+	// la ejecución de la tarea, en lugar de revivir por error una tarea cuya fila en la base de datos ya no existe.
 	var finalizeErrs []error
 	if trafficStage != nil {
 		if err := trafficStage.Commit(); err != nil {
@@ -1512,8 +1514,8 @@ func (m *Manager) DeleteTask(id string, opts DeleteTaskOptions) (DeleteTaskResul
 	return result, nil
 }
 
-// taskDeleteCommittedError means PostgreSQL deletion succeeded but purging one
-// of the recoverable staging directories failed. The task must stay deleted.
+// taskDeleteCommittedError significa que el borrado en PostgreSQL tuvo éxito, pero falló la purga de uno de los
+// directorios temporales recuperables. La tarea debe seguir borrada.
 type taskDeleteCommittedError struct{ err error }
 
 func (e *taskDeleteCommittedError) Error() string {
@@ -1524,8 +1526,8 @@ func (e *taskDeleteCommittedError) Unwrap() error { return e.err }
 
 func rollbackTaskDelete(cause error, trafficStage *traffic.HostDeleteStage, fileStage *taskFileDeleteStage) error {
 	errs := []error{cause}
-	// Reverse the preparation order. Both restorations are attempted even if the
-	// first one fails, and errors.Join preserves the original PostgreSQL error.
+	// Invierte el orden de la preparación. Se intentan las dos restauraciones aunque falle la primera, y
+	// errors.Join conserva el error original de PostgreSQL.
 	if trafficStage != nil {
 		if err := trafficStage.Rollback(); err != nil {
 			errs = append(errs, fmt.Errorf("restore traffic after task delete failure: %w", err))
@@ -1575,9 +1577,9 @@ type taskFileDeleteStage struct {
 	done     bool
 }
 
-// stageTaskFiles atomically renames the task workspace and owned transcripts to
-// a same-filesystem staging directory. The trailing dash in the transcript
-// prefix is significant: exploration 12 must not match exploration 123.
+// stageTaskFiles renombra de forma atómica el espacio de trabajo de la tarea y las transcripciones que le
+// pertenecen hacia un directorio temporal en el mismo sistema de archivos. El guion final en el prefijo de la
+// transcripción es importante: la exploración 12 no debe coincidir con la exploración 123.
 func stageTaskFiles(dataDir, taskID string, explorationID int64) (*taskFileDeleteStage, error) {
 	stage := &taskFileDeleteStage{}
 	var targets []string
@@ -1672,7 +1674,7 @@ func (s *taskFileDeleteStage) rollback() error {
 	return errors.Join(errs...)
 }
 
-// deleteTaskFiles retains the standalone helper contract used by focused tests.
+// deleteTaskFiles conserva el contrato de la función auxiliar independiente que usan las pruebas específicas.
 func deleteTaskFiles(dataDir, taskID string, explorationID int64) (bool, error) {
 	stage, err := stageTaskFiles(dataDir, taskID, explorationID)
 	if err != nil {
@@ -1692,7 +1694,7 @@ func (m *Manager) Task(id string) (*Task, bool) {
 	return t, ok
 }
 
-// ActiveTask returns the currently active task (or nil).
+// ActiveTask devuelve la tarea activa en este momento (o nil).
 func (m *Manager) ActiveTask() *Task {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -1702,7 +1704,7 @@ func (m *Manager) ActiveTask() *Task {
 	return m.tasks[m.active]
 }
 
-// SetActive switches the active task. Returns false if the id is unknown.
+// SetActive cambia la tarea activa. Devuelve false si el id no se conoce.
 func (m *Manager) SetActive(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1728,8 +1730,9 @@ func (m *Manager) List() []*Task {
 	for _, t := range m.tasks {
 		out = append(out, t)
 	}
-	// 置顶任务优先，组内按置顶时间倒序；普通任务按 id 倒序。m.tasks 是 map，
-	// 每次轮询都必须重排，id 则为同刻创建任务提供稳定且唯一的兜底顺序。
+	// Las tareas fijadas van primero y, dentro de ese grupo, en orden descendente por hora de fijado; las tareas
+	// comunes van en orden descendente por id. m.tasks es un map, así que hay que reordenar en cada consulta
+	// periódica; el id da un orden de respaldo estable y único para las tareas creadas en el mismo instante.
 	sort.Slice(out, func(i, j int) bool {
 		iState := out[i].lifecycleSnapshot()
 		jState := out[j].lifecycleSnapshot()
@@ -1746,8 +1749,8 @@ func (m *Manager) List() []*Task {
 	return out
 }
 
-// Notify signals that the asset/exploration graph changed (debounced consumer
-// wakes the planner). Non-blocking.
+// Notify avisa que cambió el grafo de activos o de exploración (un consumidor con debounce despierta al
+// planner). No bloquea.
 func (t *Task) Notify() {
 	select {
 	case t.notify <- struct{}{}:
@@ -1755,10 +1758,10 @@ func (t *Task) Notify() {
 	}
 }
 
-// NotifyDone is Notify plus a hint: a worker just finished intentID and that is
-// what triggered this wake-up. The planner reads the accumulated triggers next
-// round so it can spell out which intent finished (+ its output). Events pile up
-// (debounce) until the round drains them via drainTriggers.
+// NotifyDone es Notify más una pista: un worker acaba de terminar intentID y eso es lo que disparó este
+// despertar. El planner lee en la ronda siguiente los disparadores acumulados, para poder detallar qué
+// intención terminó (+ su resultado). Los eventos se acumulan (debounce) hasta que la ronda los vacía con
+// drainTriggers.
 func (t *Task) NotifyDone(intentID int64) {
 	if intentID > 0 {
 		t.trigMu.Lock()
@@ -1768,8 +1771,8 @@ func (t *Task) NotifyDone(intentID int64) {
 	t.Notify()
 }
 
-// NotifyFinding records that a worker reported a finding on intentID (summary),
-// then wakes the planner — so the round spells out which intent found what.
+// NotifyFinding registra que un worker informó un hallazgo en intentID (summary) y luego despierta al planner,
+// para que la ronda detalle qué intención encontró qué cosa.
 func (t *Task) NotifyFinding(intentID int64, summary string) {
 	t.trigMu.Lock()
 	t.pendingTriggers = append(t.pendingTriggers, agent.TriggerEvent{Kind: "finding", IntentID: intentID, Detail: summary})
@@ -1777,12 +1780,13 @@ func (t *Task) NotifyFinding(intentID int64, summary string) {
 	t.Notify()
 }
 
-// NotifyGoal records that one OR MORE goals were added in a single set_goals call —
-// by the human via the main agent — then wakes the planner, so the next round spells
-// out "人新增了 N 个目标：…" instead of the planner having to spot new open goals in
-// the overview. One call → one trigger event (set_goals 的一次批量算一条，不逐条刷屏).
-// The event survives an early-returning terminal round (drain happens after the gate),
-// so a set_goals that revives a done task still surfaces it once the task is running.
+// NotifyGoal registra que en una sola llamada a set_goals se agregaron uno O MÁS objetivos (por la persona, a
+// través del agente principal) y luego despierta al planner, para que la ronda siguiente detalle «la persona
+// agregó N objetivos: …» en lugar de que el planner tenga que detectar los nuevos objetivos open en la vista
+// general. Una llamada → un evento disparador (un lote de set_goals cuenta como uno, sin llenar la pantalla
+// con un evento por objetivo). El evento sobrevive a una ronda en estado final que retorna antes de tiempo (el
+// vaciado ocurre después de la compuerta), así que un set_goals que revive una tarea done igual lo muestra
+// cuando la tarea está en marcha.
 func (t *Task) NotifyGoal(texts []string) {
 	if len(texts) == 0 {
 		return
@@ -1793,11 +1797,11 @@ func (t *Task) NotifyGoal(texts []string) {
 	t.Notify()
 }
 
-// NotifyHint records that one OR MORE hints were added in a single add_hint call —
-// by the human via the main agent, or by cross-task orchestration — then wakes the
-// planner, so the next round is told "人新增了 N 条战略提示：…" and looks at them
-// directly instead of having to spot the new hint folded into the graph overview.
-// One call → one trigger event (a batched add_hint counts as one, not one per hint).
+// NotifyHint registra que en una sola llamada a add_hint se agregaron una O MÁS pistas (por la persona, a
+// través del agente principal, o por la orquestación entre tareas) y luego despierta al planner, para que la
+// ronda siguiente reciba «la persona agregó N pistas estratégicas: …» y las mire directamente, en lugar de
+// tener que detectar la pista nueva mezclada en la vista general del grafo.
+// Una llamada → un evento disparador (un add_hint por lote cuenta como uno, no uno por pista).
 func (t *Task) NotifyHint(texts []string) {
 	if len(texts) == 0 {
 		return
@@ -1808,9 +1812,9 @@ func (t *Task) NotifyHint(texts []string) {
 	t.Notify()
 }
 
-// NotifyGoalDeleted records that the human deleted a goal (via 总览的目标管理), then
-// wakes the planner so the next round spells out which goal was removed. The event
-// survives an early-returning terminal round (drain happens after the gate).
+// NotifyGoalDeleted registra que la persona eliminó un objetivo (desde la gestión de objetivos de la vista
+// general) y luego despierta al planner para que la ronda siguiente detalle qué objetivo se quitó. El evento
+// sobrevive a una ronda en estado final que retorna antes de tiempo (el vaciado ocurre después de la compuerta).
 func (t *Task) NotifyGoalDeleted(text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -1822,9 +1826,9 @@ func (t *Task) NotifyGoalDeleted(text string) {
 	t.Notify()
 }
 
-// NotifyGoalEdited records that the human edited a goal (via 总览的目标管理), then wakes
-// the planner so the next round spells out the old→new change. The event survives an
-// early-returning terminal round (drain happens after the gate).
+// NotifyGoalEdited registra que la persona editó un objetivo (desde la gestión de objetivos de la vista
+// general) y luego despierta al planner para que la ronda siguiente detalle el cambio anterior→nuevo. El evento
+// sobrevive a una ronda en estado final que retorna antes de tiempo (el vaciado ocurre después de la compuerta).
 func (t *Task) NotifyGoalEdited(oldText, newText string) {
 	oldText, newText = strings.TrimSpace(oldText), strings.TrimSpace(newText)
 	if newText == "" {
@@ -1836,11 +1840,11 @@ func (t *Task) NotifyGoalEdited(oldText, newText string) {
 	t.Notify()
 }
 
-// NotifyCancelled records that the human deleted intentID (reason = 删除原因), then
-// wakes the planner so the next round spells out which intent was removed and why.
-// summary is the intent's text captured before deletion — needed for hard delete,
-// where the node is gone by the time the planner reads the trigger. Applies to both
-// soft (state='deleted') and hard (physical cascade) delete.
+// NotifyCancelled registra que la persona eliminó intentID (reason = motivo de la eliminación) y luego despierta
+// al planner para que la ronda siguiente detalle qué intención se quitó y por qué.
+// summary es el texto de la intención capturado antes de borrarla; hace falta para el borrado físico, en el que
+// el nodo ya no existe cuando el planner lee el disparador. Se aplica tanto al borrado lógico (state='deleted')
+// como al físico (en cascada).
 func (t *Task) NotifyCancelled(intentID int64, summary, reason string) {
 	if intentID > 0 {
 		t.trigMu.Lock()
@@ -1850,11 +1854,22 @@ func (t *Task) NotifyCancelled(intentID int64, summary, reason string) {
 	t.Notify()
 }
 
-// drainTriggers returns and clears the trigger events accumulated since the last round.
+// drainTriggers devuelve y limpia los eventos disparadores acumulados desde la última ronda.
 func (t *Task) drainTriggers() []agent.TriggerEvent {
 	t.trigMu.Lock()
 	defer t.trigMu.Unlock()
 	ev := t.pendingTriggers
 	t.pendingTriggers = nil
 	return ev
+}
+
+// requeueTriggers devuelve a su lugar los eventos de una ronda que no se completó, delante de los que llegaron
+// mientras tanto. No despierta al planner: quien llama decide cuándo reintentar.
+func (t *Task) requeueTriggers(ev []agent.TriggerEvent) {
+	if len(ev) == 0 {
+		return
+	}
+	t.trigMu.Lock()
+	defer t.trigMu.Unlock()
+	t.pendingTriggers = append(append([]agent.TriggerEvent{}, ev...), t.pendingTriggers...)
 }

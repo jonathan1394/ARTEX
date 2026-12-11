@@ -1,4 +1,5 @@
-// Package evidence preserves finding evidence independently of disposable traffic.
+// Package evidence conserva la evidencia de los hallazgos de forma independiente del
+// tráfico, que es desechable.
 package evidence
 
 import (
@@ -52,13 +53,14 @@ func verifyFile(path, hash string, length int64) error {
 		return err
 	}
 	if n != length || hex.EncodeToString(h.Sum(nil)) != hash {
-		return fmt.Errorf("证据正文校验失败: %s", hash)
+		return fmt.Errorf("Falló la comprobación del cuerpo de la evidencia: %s", hash)
 	}
 	return nil
 }
 
-// A new body becomes visible only after a durable write. Failed SQL commits may
-// leave unreferenced files; GC reaps those after a full day's grace period.
+// Un cuerpo nuevo solo se vuelve visible tras una escritura duradera. Los commits SQL
+// fallidos pueden dejar archivos sin referencias; el GC los elimina después de un periodo
+// de gracia de un día completo.
 func (s *Store) writeBody(r io.Reader, expectedLength int64, expectedHash string) (hash string, err error) {
 	stage := filepath.Join(s.Dir, ".staging")
 	if err = os.MkdirAll(stage, 0o700); err != nil {
@@ -76,10 +78,10 @@ func (s *Store) writeBody(r io.Reader, expectedLength int64, expectedHash string
 	}
 	hash = hex.EncodeToString(h.Sum(nil))
 	if n != expectedLength {
-		return "", fmt.Errorf("正文不完整: 预期 %d 字节，读取 %d 字节", expectedLength, n)
+		return "", fmt.Errorf("Cuerpo incompleto: se esperaban %d bytes y se leyeron %d", expectedLength, n)
 	}
 	if expectedHash != "" && expectedHash != hash {
-		return "", errors.New("原始流量正文哈希不匹配")
+		return "", errors.New("El hash del cuerpo del tráfico original no coincide")
 	}
 	if err = f.Sync(); err != nil {
 		return "", err
@@ -95,7 +97,7 @@ func (s *Store) writeBody(r io.Reader, expectedLength int64, expectedHash string
 		if err = verifyFile(path, hash, n); err != nil {
 			return "", err
 		}
-		// Refresh the grace period for a restored but not-yet-committed body.
+		// Renovar el periodo de gracia de un cuerpo restaurado pero aún sin commit.
 		now := time.Now()
 		return hash, os.Chtimes(path, now, now)
 	} else if !os.IsNotExist(err) {
@@ -115,8 +117,9 @@ func (s *Store) writeBody(r io.Reader, expectedLength int64, expectedHash string
 	return hash, d.Sync()
 }
 
-// StageFindingsExport freezes bindings/report versions and makes private body
-// copies before the HTTP response is started. The caller owns and removes dest.
+// StageFindingsExport congela las vinculaciones y las versiones de informe, y hace copias
+// privadas de los cuerpos antes de iniciar la respuesta HTTP. Quien llama es dueño de dest
+// y lo elimina.
 func (s *Store) StageFindingsExport(ctx context.Context, findings []*db.DBFinding, dest string, copyBodies bool) error {
 	return s.DB.WithEvidenceTx(ctx, func(tx *sql.Tx) error {
 		var snapshots []db.TrafficEvidenceSnapshot
@@ -169,8 +172,9 @@ func (s *Store) prepare(ctx context.Context, refs []db.TrafficRef) ([]db.Prepare
 		}
 		v := db.TrafficEvidenceSnapshot{SourceTrafficID: e.ID, CapturedAt: e.TS, URL: e.URL, Method: e.Method, Status: e.Status, ContentType: e.ContentType,
 			ReqHead: e.ReqHead, RespHead: e.RespHead, ReqHash: rh, RespHash: ph, ReqLen: e.ReqLen, RespLen: e.RespLen}
-		// Raw wire bytes: normalize once here so the ID, the stored row and every
-		// downstream consumer (archive, API responses) all see the same text.
+		// Bytes crudos de la conexión: se normalizan una sola vez aquí para que el ID, la fila
+		// guardada y todos los consumidores posteriores (archivo comprimido, respuestas de la API) vean el
+		// mismo texto.
 		v = v.Normalize()
 		v.ID = db.TrafficSnapshotID(v)
 		out = append(out, db.PreparedTrafficEvidence{Ref: byID[e.ID], Snapshot: v})
@@ -227,13 +231,13 @@ func (s *Store) WithBinding(ctx context.Context, findingID, bindingID int64, fn 
 	})
 }
 
-// Binding resolves one binding's metadata under the evidence lock and releases
-// the lock before returning. Callers that then stream a body to a client must
-// use this instead of WithBinding: verifyFile+io.Copy is O(body size), so a
-// large download (or a slow client) holding WithEvidenceTx would block every
-// evidence write process-wide. Reading the blob afterwards is safe — blobs are
-// content-addressed and GC only reaps unreferenced files after a 24h grace
-// period, and an already-open fd survives an unlink regardless.
+// Binding resuelve los metadatos de una vinculación bajo el lock de evidencia y libera el
+// lock antes de retornar. Quienes luego transmiten un cuerpo a un cliente deben usar esto
+// en lugar de WithBinding: verifyFile+io.Copy es O(tamaño del cuerpo), así que una descarga
+// grande (o un cliente lento) que retenga WithEvidenceTx bloquearía todas las escrituras de
+// evidencia del proceso. Leer el blob después es seguro: los blobs se direccionan por
+// contenido y el GC solo elimina archivos sin referencias tras un periodo de gracia de 24 h;
+// además, un fd ya abierto sobrevive a un unlink en cualquier caso.
 func (s *Store) Binding(ctx context.Context, findingID, bindingID int64) (db.FindingTrafficBinding, error) {
 	var out db.FindingTrafficBinding
 	err := s.WithBinding(ctx, findingID, bindingID, func(b db.FindingTrafficBinding) error {
@@ -243,13 +247,13 @@ func (s *Store) Binding(ctx context.Context, findingID, bindingID int64) (db.Fin
 	return out, err
 }
 
-// OpenBody may be called without holding the evidence lock; see Binding.
+// OpenBody se puede llamar sin tener el lock de evidencia; ver Binding.
 func (s *Store) OpenBody(snapshot db.TrafficEvidenceSnapshot, side string) (*os.File, int64, error) {
 	hash, length := snapshot.ReqHash, snapshot.ReqLen
 	if side == "response" {
 		hash, length = snapshot.RespHash, snapshot.RespLen
 	} else if side != "request" {
-		return nil, 0, errors.New("side 必须为 request 或 response")
+		return nil, 0, errors.New("side debe ser request o response")
 	}
 	path, err := hashPath(s.Dir, hash)
 	if err != nil {
@@ -262,8 +266,9 @@ func (s *Store) OpenBody(snapshot db.TrafficEvidenceSnapshot, side string) (*os.
 	return f, length, err
 }
 
-// CopySnapshots is used by both report downloads and portable task archives.
-// The destination owns real copies, never links into either disposable store.
+// CopySnapshots se usa tanto en las descargas de informes como en los archivos portables
+// de tareas. El destino es dueño de copias reales, nunca de enlaces a alguno de los
+// almacenes desechables.
 func (s *Store) CopySnapshots(ctx context.Context, snapshots []db.TrafficEvidenceSnapshot, dest string) error {
 	return s.DB.WithEvidenceTx(ctx, func(*sql.Tx) error { return s.copySnapshots(snapshots, dest) })
 }
@@ -311,13 +316,13 @@ func (s *Store) InstallSnapshots(ctx context.Context, snapshots []db.TrafficEvid
 	return s.WithInstalledSnapshots(ctx, snapshots, source, func() error { return nil })
 }
 
-// WithInstalledSnapshots pins installed bodies until the metadata restore finishes.
-// The callback must not acquire another evidence advisory lock.
+// WithInstalledSnapshots fija los cuerpos instalados hasta que termina la restauración de
+// metadatos. El callback no debe adquirir otro advisory lock de evidencia.
 func (s *Store) WithInstalledSnapshots(ctx context.Context, snapshots []db.TrafficEvidenceSnapshot, source string, restore func() error) error {
 	return s.DB.WithEvidenceTx(ctx, func(*sql.Tx) error {
 		for _, v := range snapshots {
 			if v.ID != db.TrafficSnapshotID(v) {
-				return errors.New("归档证据快照元数据哈希不匹配")
+				return errors.New("El hash de los metadatos de la copia archivada de la evidencia no coincide")
 			}
 			for _, body := range []struct {
 				hash   string

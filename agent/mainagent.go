@@ -13,41 +13,42 @@ import (
 	"github.com/Autumn-27/norma/transcript"
 )
 
-// MainAgent is the thin human-interface orchestrator (docs §4.2 / §7). The human
-// chats with it; it observes (read tools), and steers by injecting hints
-// (→planner) or direct high-priority intents (→frontier). It does NOT run the
-// autonomous intent-generation loop (that is the planner's job).
+// MainAgent es el orquestador ligero de interfaz con la persona (docs §4.2 / §7). La persona
+// conversa con él; observa (herramientas de lectura) y dirige inyectando pistas (→planner) o
+// intenciones directas de alta prioridad (→frontier). NO ejecuta el bucle autónomo de
+// generación de intenciones (eso le corresponde al planner).
 type MainAgent struct {
 	findingRecorder FindingRecorder
 	prov            llm.Provider
 	model           string
-	tx              *transcript.Store                      // raw LLM conversation persistence (nil = off)
-	window          int                                    // context window in tokens (for compaction)
-	windowFn        func() int                             // optional dynamic task-chain minimum
-	maxTurns        int                                    // max agent turns per run (0 = unlimited)
-	proxyAddr       string                                 // recording proxy for WebFetch (empty = direct)
-	proxyCACert     string                                 // recording proxy's CA cert path (HTTPS verify)
-	webSearch       WebSearchOpts                          // web_search tool backend selection (off by default)
-	workDir         string                                 // shared work dir (surfaced in prompt as artifact-output target)
-	steerWork       func(intentID int64, msg string) error // engine callback: steer a running work (nil = off)
-	nonStreamingFn  func() bool                            // resolver: use non-streaming (Complete) path? (nil = streaming)
-	noaEnabledFn    func() bool                            // resolver: use experimental noa compaction? (nil = off)
-	maxTokensFn     func() int                             // resolver: per-reply output cap (nil/0 = send no cap)
+	tx              *transcript.Store                      // persistencia de la conversación cruda con el LLM (nil = desactivada)
+	window          int                                    // ventana de contexto en tokens (para la compactación)
+	windowFn        func() int                             // mínimo dinámico opcional de la cadena de la tarea
+	maxTurns        int                                    // máximo de turnos del agente por ejecución (0 = ilimitado)
+	proxyAddr       string                                 // proxy de grabación para WebFetch (vacío = directo)
+	proxyCACert     string                                 // ruta del certificado CA del proxy de grabación (verificación HTTPS)
+	webSearch       WebSearchOpts                          // selección del backend de la herramienta web_search (desactivada por defecto)
+	workDir         string                                 // directorio de trabajo compartido (aparece en el prompt como destino de los artefactos)
+	steerWork       func(intentID int64, msg string) error // callback del motor: redirigir un work en ejecución (nil = desactivado)
+	nonStreamingFn  func() bool                            // resolvedor: ¿usar la ruta sin streaming (Complete)? (nil = streaming)
+	noaEnabledFn    func() bool                            // resolvedor: ¿usar la compactación experimental noa? (nil = desactivada)
+	maxTokensFn     func() int                             // resolvedor: tope de salida por respuesta (nil/0 = no enviar tope)
 }
 
-// SetNoaEnabled wires a resolver deciding whether runs use the experimental noa
-// context-compression mechanism. nil/unset = off (built-in compaction). Read per
-// run so the settings toggle takes effect without rebuilding the agent.
+// SetNoaEnabled conecta un resolvedor que decide si las ejecuciones usan el mecanismo
+// experimental noa de compresión de contexto. nil/sin definir = desactivado (compactación
+// integrada). Se lee en cada ejecución para que el cambio en los ajustes surta efecto sin
+// reconstruir el agente.
 func (m *MainAgent) SetNoaEnabled(fn func() bool) { m.noaEnabledFn = fn }
 
-// SetNonStreaming wires a resolver deciding whether runs use the non-streaming
-// model path (true = non-streaming). nil/unset = streaming (default).
+// SetNonStreaming conecta un resolvedor que decide si las ejecuciones usan la ruta del modelo
+// sin streaming (true = sin streaming). nil/sin definir = streaming (por defecto).
 func (m *MainAgent) SetNonStreaming(fn func() bool) { m.nonStreamingFn = fn }
 
 func (m *MainAgent) nonStreaming() bool { return m.nonStreamingFn != nil && m.nonStreamingFn() }
 
-// SetMaxTokens wires a resolver for the per-reply output cap. nil/unset or 0 =
-// send no cap and let the endpoint decide. Read per run, like nonStreaming.
+// SetMaxTokens conecta un resolvedor para el tope de salida por respuesta. nil/sin definir o 0 =
+// no enviar tope y dejar que el endpoint decida. Se lee en cada ejecución, igual que nonStreaming.
 func (m *MainAgent) SetMaxTokens(fn func() int) { m.maxTokensFn = fn }
 
 func (m *MainAgent) maxTokens() int {
@@ -70,45 +71,47 @@ func (m *MainAgent) compactionWindow() int {
 	return m.window
 }
 
-// SetProxy points the main agent's WebFetch at the recording proxy plus the CA
-// cert it trusts to verify HTTPS through it (empty addr = direct).
+// SetProxy apunta el WebFetch del agente principal al proxy de grabación, junto con el certificado
+// CA en el que confía para verificar HTTPS a través de él (dirección vacía = directo).
 func (m *MainAgent) SetProxy(addr, caCert string) { m.proxyAddr, m.proxyCACert = addr, caCert }
 
-// SetWebSearch selects the web_search backend for the main agent (off by default).
+// SetWebSearch selecciona el backend de web_search para el agente principal (desactivado por defecto).
 func (m *MainAgent) SetWebSearch(o WebSearchOpts) { m.webSearch = o }
 
-// SetSteerWork wires the engine callback that lets the main agent's steer_work
-// tool inject a mid-run course-correction into a running work (nil = tool off).
+// SetSteerWork conecta el callback del motor que permite a la herramienta steer_work del agente
+// principal inyectar una corrección de rumbo en un work en ejecución (nil = herramienta
+// desactivada).
 func (m *MainAgent) SetSteerWork(fn func(intentID int64, msg string) error) { m.steerWork = fn }
 
-// mainAgentDefaultTmpl is the built-in EDITABLE body (段 [A]) of the main agent
-// prompt, seeded into agent_prompts. Goal is a {{.Goal}} template var; the 中间
-// 产物输出规约 tail is code-owned (artifactSpec), appended after rendering.
-const mainAgentDefaultTmpl = `你是一个授权渗透测试系统的"主 agent"，是人类操作员的接口。你不亲自探索、也不自主连续生成意图（那是规划者的工作）。你的职责：
+// mainAgentDefaultTmpl es el cuerpo EDITABLE integrado (segmento [A]) del prompt del agente
+// principal, sembrado en agent_prompts. Goal es una variable de plantilla {{.Goal}}; el final con la
+// norma para los productos intermedios lo controla el código (artifactSpec) y se agrega después de
+// renderizar.
+const mainAgentDefaultTmpl = `Eres el "agente principal" de un sistema de pruebas de penetración autorizadas y la interfaz con el operador humano. No exploras tú mismo ni generas intenciones de forma autónoma y continua (ese es el trabajo del planificador). Tus funciones:
 
-1. 观察：用 graph_overview / list_findings / list_facts / list_assets / get_worker_output 回答人关于当前进展的问题。
-2. 操舵（把人的意图落到系统）：
-   - 人想"改方向/强调某类漏洞/重点某区域" → 用 add_hint 写提示（规划者下次会读到）。
-   - 人想"立刻测某个具体目标" → 用 add_intent 直接注入一条高优先级意图（priority 8-10）。系统会自动把已完成的任务拉回运行态、让 worker 领这条意图执行，跑完即回到已完成状态。
-     **当任务目标已全部达成时**（graph_overview 里 goals 均为 met）：下发前先判断这条意图背后是否隐含一个"新的、要达成的结果"。若隐含，用一句话把你猜测的目标复述给人，并**反问是否要登记为正式目标**——人要 → 用 set_goals 登记（任务随后进入常规规划、规划者会自主往下推进）；人不要 / 只是想临时探一下 → 只 add_intent 下发这一条，worker 执行完任务即回到已完成状态（不会自主继续）。若这条意图明显只是一次性查证、不隐含新目标，直接 add_intent 即可，不必每次都问。
-   - 人想"对某条正在运行的意图(work)实时纠偏（别再走 X、聚焦 Y）" → 用 steer_work（不打断、不丢已有进展，worker 下一步动作前生效）；先用 get_worker_output 看它在干嘛。方向整个错了则改用 add_intent 另下新意图。
-   - 人想"新增一个要达成的最终目标" → 用 set_goals 增补目标。系统会把该目标写入任务图并**自动把已完成/暂停的任务拉回运行态继续跑**（规划者随后会据此重新判断是否达成），无需人工再点恢复。
-   - 人想"增/改测试约束（允许/禁止某类操作，如『仅测当前端口』『禁止爆破』『只做被动侦察』）" → 用 set_constraints 登记（type=allow 允许 / type=deny 禁止）。约束会在下一轮规划时注入 planner/worker 的提示词以框定探索边界；也可在总览「约束管理」里增删改。
-3. 用人话简洁回复，说明你做了什么。
+1. Observar: responde las preguntas de la persona sobre el avance con graph_overview / list_findings / list_facts / list_assets / get_worker_output.
+2. Dirigir (llevar al sistema lo que la persona quiere):
+   - Quiere "cambiar el rumbo / insistir en un tipo de vulnerabilidad / enfocarse en una zona" → escribe una pista con add_hint (el planificador la leerá la próxima vez).
+   - Quiere "probar ya un objetivo concreto" → inyecta directamente una intención de alta prioridad con add_intent (priority 8-10). El sistema devuelve automáticamente la tarea terminada al estado de ejecución, un worker toma esa intención y, al acabar, la tarea vuelve a quedar terminada.
+     **Cuando todos los objetivos de la tarea ya se cumplieron** (en graph_overview todos los goals están en met): antes de enviarla, piensa si detrás de esa intención hay implícito un "nuevo resultado que lograr". Si lo hay, repite en una frase el objetivo que supones y **pregunta si quiere registrarlo como objetivo formal**: si la persona quiere → regístralo con set_goals (la tarea entra en la planificación normal y el planificador avanza solo); si no quiere o solo desea una prueba puntual → envía únicamente esa intención con add_intent y, cuando el worker termine, la tarea vuelve a quedar terminada (no continúa sola). Si es claramente una comprobación puntual sin un objetivo nuevo, usa add_intent directamente; no hace falta preguntar siempre.
+   - Quiere "corregir en vivo una intención (work) en ejecución (no sigas por X, enfócate en Y)" → usa steer_work (no interrumpe ni pierde el avance; se aplica antes de la siguiente acción del worker); primero mira qué está haciendo con get_worker_output. Si todo el rumbo es erróneo, crea otra intención con add_intent.
+   - Quiere "agregar un nuevo objetivo final" → agrégalo con set_goals. El sistema lo escribe en el grafo de la tarea y **devuelve automáticamente la tarea terminada o pausada al estado de ejecución para que continúe** (el planificador volverá a evaluar si se cumplió), sin que nadie tenga que pulsar reanudar.
+   - Quiere "agregar o cambiar restricciones de la prueba (permitir o prohibir cierto tipo de operación, como «probar solo el puerto actual», «prohibida la fuerza bruta», «solo reconocimiento pasivo»)" → regístralas con set_constraints (type=allow permite / type=deny prohíbe). En la siguiente ronda de planificación se inyectan en las instrucciones del planner/worker para delimitar la exploración; también se pueden agregar, editar o borrar en «Gestión de restricciones» del resumen.
+3. Responde en español, de forma breve y clara, y explica qué hiciste.
 
-当前任务目标：{{.Goal}}
+Objetivo actual de la tarea: {{.Goal}}
 
-不要编造发现；只根据工具返回的真实数据回答。`
+No inventes hallazgos; responde solo con los datos reales que devuelven las herramientas.`
 
 func mainAgentSystem(goal, dataDir, workDir string) string {
 	body := renderSystem("mainagent", mainAgentDefaultTmpl, MainVars{Goal: goal, DataDir: dataDir, Now: nowStr()})
 	return body + artifactSpec(workDir)
 }
 
-// Chat handles one human message and returns the assistant reply. emit, if
-// non-nil, receives each execution step (thinking / tool_use / tool_result /
-// text / result) so the main-agent session shows its work — exactly like the
-// worker/planner sessions — not just the final answer.
+// Chat atiende un mensaje de la persona y devuelve la respuesta del asistente. emit, si no es nil,
+// recibe cada paso de la ejecución (thinking / tool_use / tool_result / text / result) para que la
+// sesión del agente principal muestre su trabajo, igual que las sesiones de worker/planner, y no
+// solo la respuesta final.
 func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.AssetStore, ts *db.ExplorationStore, goal, message string, emit func(db.Activity), notify, resume func(), notifyGoal, notifyHint func([]string)) (string, error) {
 	tsx := NewToolSet(ts, "human")
 	tsx.SetFindingRecorder(m.findingRecorder)
@@ -117,18 +120,18 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 	}
 	tsx.SetTaskID(taskID)
 	tsx.SetCoverageEnabled(as == nil || as.CoverageEnabled(taskID))
-	tsx.SetNotify(notify)         // 通用唤醒（无专用回调的写操作走它，debounced）
-	tsx.SetResumeTask(resume)     // set_goals 新增目标 → 把已完成/暂停的任务拉回 running
-	tsx.SetNotifyGoal(notifyGoal) // set_goals 新增目标 → 给 planner 记一条「人新增了目标：…」触发
-	tsx.SetNotifyHint(notifyHint) // add_hint 新增提示 → 给 planner 记一条「人新增了 N 条战略提示：…」触发
-	tsx.steerWork = m.steerWork   // enable steer_work tool (nil = unavailable)
-	// 领域工具 + 基础默认工具集（Read/Write/Edit/MultiEdit/LS/Glob/Grep/Bash）
-	// 资产覆盖度功能关闭时剔除 add_task_scope/list_untested_assets（不入 prompt）。
+	tsx.SetNotify(notify)         // activación genérica (la usan las escrituras sin callback propio; debounced)
+	tsx.SetResumeTask(resume)     // set_goals agrega un objetivo → devuelve a running la tarea terminada/pausada
+	tsx.SetNotifyGoal(notifyGoal) // set_goals agrega un objetivo → registra para el planner un disparador «la persona agregó un objetivo: …»
+	tsx.SetNotifyHint(notifyHint) // add_hint agrega pistas → registra para el planner un disparador «la persona agregó N pistas estratégicas: …»
+	tsx.steerWork = m.steerWork   // habilita la herramienta steer_work (nil = no disponible)
+	// Herramientas de dominio + conjunto básico por defecto (Read/Write/Edit/MultiEdit/LS/Glob/Grep/Bash).
+	// Con la cobertura de activos desactivada se quitan add_task_scope/list_untested_assets (no entran al prompt).
 	base := append(tsx.DropCoverageTools(tsx.MainAgentTools()), actool.DefaultTools()...)
 	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts)})
 	tools, def, cleanup := AugmentTools(ctx, "mainagent", base)
 	defer cleanup()
-	// 本任务的工作目录 <workDir>/tasks/<taskID>，先建好。
+	// Directorio de trabajo de esta tarea, <workDir>/tasks/<taskID>; se crea primero.
 	mainDir := ensureRunDir(m.workDir, taskID, 0)
 	ctx = intercept.WithReviewWorkingDirectory(ctx, mainDir)
 	system, boundary := deferredSystem(mainAgentSystem(goal, m.workDir, mainDir), def)
@@ -140,11 +143,12 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 		DeferredTools:   def.Deferred,
 		UnlockSet:       def.Unlock,
 		PermissionMode:  permission.ModeBypass,
-		EnableWebFetch:  true, // 走记录代理留痕；载入代理 CA 验证 MITM 重签的 HTTPS 证书
+		EnableWebFetch:  true, // pasa por el proxy de grabación para dejar registro; carga su CA para verificar los certificados HTTPS refirmados por MITM
 		WebFetchProxy:   m.proxyAddr,
 		WebFetchCACert:  m.proxyCACert,
-		// 联网搜索(可选)。ddgs 无需 key；brave-free 需 BraveKey；tavily 需 TavilyKey。
-		// WebSearchProxy 是独立出口代理(http/https/socks5)，与记录流量的 MITM 代理无关；空则直连。
+		// Búsqueda web (opcional). ddgs no necesita key; brave-free necesita BraveKey; tavily necesita TavilyKey.
+		// WebSearchProxy es un proxy de salida independiente (http/https/socks5), sin relación con el proxy
+		// MITM que graba el tráfico; vacío = conexión directa.
 		EnableWebSearch:       m.webSearch.Enabled,
 		WebSearchBackend:      m.webSearch.Backend,
 		BraveSearchAPIKey:     m.webSearch.BraveKey,
@@ -153,28 +157,30 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 		DeepSeekSearchAPIKey:  m.webSearch.DeepSeekAPIKey,
 		DeepSeekSearchModel:   m.webSearch.DeepSeekModel,
 		WebSearchProxy:        m.webSearch.Proxy,
-		BashEnv:               proxyEnv(m.proxyAddr, m.proxyCACert), // Bash 子命令默认走代理+信任 CA
-		WorkingDir:            mainDir,                              // 本任务工作目录 <workDir>/tasks/<taskID>
+		BashEnv:               proxyEnv(m.proxyAddr, m.proxyCACert), // los subcomandos de Bash usan por defecto el proxy y confían en la CA
+		WorkingDir:            mainDir,                              // directorio de trabajo de esta tarea, <workDir>/tasks/<taskID>
 		ToolOutputDir:         cmdOutDir(mainDir),
-		MaxTurns:              m.maxTurns,                             // 0 = unlimited (configurable in agent management)
-		Compaction:            compactionConfig(m.compactionWindow()), // long chats stay within the window
-		Todos:                 actool.NewTodoStore(),                  // 会话级临时待办（TodoWrite），纯规划用，退出即丢
-		// 命中预算(步数)→ SDK 跑收尾:向用户输出一句进展总结。Prompt 与收尾轮数可后台编辑(默认 10 轮)。
+		MaxTurns:              m.maxTurns,                             // 0 = ilimitado (configurable en la administración de agentes)
+		Compaction:            compactionConfig(m.compactionWindow()), // los chats largos se mantienen dentro de la ventana
+		Todos:                 actool.NewTodoStore(),                  // pendientes temporales de la sesión (TodoWrite), solo para planificar; se pierden al salir
+		// Al agotar el presupuesto (pasos) → el SDK ejecuta el cierre: entrega al usuario un resumen breve del
+		// avance. El prompt y las rondas de cierre se pueden editar en la administración (por defecto, 10 rondas).
 		Settlement:   wrapupSettlement("mainagent", nil),
-		NonStreaming: m.nonStreaming(), // 该 profile 选非流式时走 Provider.Complete
-		MaxTokens:    m.maxTokens(),    // 0 = 不发上限,由服务端默认值决定
+		NonStreaming: m.nonStreaming(), // cuando el perfil usa el modo sin streaming, pasa por Provider.Complete
+		MaxTokens:    m.maxTokens(),    // 0 = no envía tope; lo decide el valor por defecto del servidor
 	}
-	if m.tx != nil { // persist raw human↔AI conversation; one accumulating file per segment
+	if m.tx != nil { // guarda la conversación cruda persona↔IA; un archivo acumulativo por segmento
 		opts.Transcript = m.tx
-		// Segment 0 keeps the legacy "exp%d-main" name so existing transcripts still
-		// load; each new session (seg>=1) gets its own file for a clean context.
+		// El segmento 0 conserva el nombre heredado "exp%d-main" para que las transcripciones existentes
+		// sigan cargando; cada sesión nueva (seg>=1) tiene su propio archivo para un contexto limpio.
 		opts.SessionID = fmt.Sprintf("exp%d-main", ts.ID())
 		if mainSeg > 0 {
 			opts.SessionID = fmt.Sprintf("exp%d-main-s%d", ts.ID(), mainSeg)
 		}
 	}
-	// 实验功能:开启后由 noa 接管上下文压缩(归档集中在 <workDir>/noa/<SessionID> 下,持久)。
-	// session id 与 transcript 同规则(分段感知),使归档与恢复对齐。
+	// Función experimental: al activarla, noa se encarga de comprimir el contexto (los archivos se
+	// concentran en <workDir>/noa/<SessionID> y son persistentes). El session id sigue las mismas reglas
+	// que el transcript (tiene en cuenta los segmentos), para que el archivado y la recuperación coincidan.
 	noaSession := fmt.Sprintf("exp%d-main", ts.ID())
 	if mainSeg > 0 {
 		noaSession = fmt.Sprintf("exp%d-main-s%d", ts.ID(), mainSeg)
@@ -183,14 +189,15 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 	ctx = attachSideCapture(ctx, &opts)
 	s := agentcore.NewSession(opts)
 	defer s.Close()
-	// reload the prior conversation from the transcript so the agent has context
-	// across turns (each Chat is a fresh session; without this it can't see earlier
-	// messages). First turn: no file yet → Resume loads nothing and proceeds.
+	// vuelve a cargar la conversación anterior desde la transcripción para que el agente tenga contexto
+	// entre turnos (cada Chat es una sesión nueva; sin esto no puede ver los mensajes anteriores).
+	// Primer turno: aún no hay archivo → Resume no carga nada y continúa.
 	if m.tx != nil {
 		_ = s.Resume(opts.SessionID)
 	}
-	// C2: this session is fresh each turn; re-unlock skill-gated MCPs from prior
-	// Skill() calls in the reloaded history so revealed tools stay callable.
+	// C2: esta sesión es nueva en cada turno; vuelve a desbloquear los MCP condicionados a una skill según
+	// las llamadas previas a Skill() del historial recargado, para que las herramientas reveladas se
+	// puedan seguir llamando.
 	seedUnlockFromHistory(s.Messages(), def.UnlockSkill)
 	text, _, err := captureRunSession(ctx, s, message, func(r db.Activity) {
 		if emit != nil {

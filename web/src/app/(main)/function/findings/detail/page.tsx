@@ -41,10 +41,10 @@ const FINDING_STATUSES: FindingStatus[] = [
 ];
 
 function fmtTime(ts: string) {
-  return new Date(ts).toLocaleString("zh-CN");
+  return new Date(ts).toLocaleString("es-419");
 }
 
-// FieldRow is one label/value line in the right-hand status panel.
+// FieldRow es una línea de etiqueta/valor en el panel de estado de la derecha.
 function FieldRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3 py-2.5">
@@ -85,10 +85,10 @@ function FindingDetailInner() {
       try {
         const updated = await api.setFindingSeverity(id, next);
         setFinding(updated);
-        toast.success(`Severity level changed to “${statusMeta("severity", next).label}”`);
+        toast.success(`Severidad cambiada a “${statusMeta("severity", next).label}”`);
       } catch (e) {
         setFinding((cur) => (cur ? { ...cur, severity: prev } : cur));
-        toast.error("Update failed: " + (e as Error).message);
+        toast.error("No se pudo actualizar: " + (e as Error).message);
       }
     },
     [finding, id],
@@ -102,10 +102,10 @@ function FindingDetailInner() {
       try {
         const updated = await api.setFindingStatus(id, next);
         setFinding(updated);
-        toast.success(`Status changed to “${statusMeta("finding", next).label}”`);
+        toast.success(`Estado cambiado a “${statusMeta("finding", next).label}”`);
       } catch (e) {
         setFinding((cur) => (cur ? { ...cur, status: prev } : cur));
-        toast.error("Update failed: " + (e as Error).message);
+        toast.error("No se pudo actualizar: " + (e as Error).message);
       }
     },
     [finding, id],
@@ -114,11 +114,11 @@ function FindingDetailInner() {
   if (!finding) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
-        <p className="text-muted-foreground">{loaded ? `No findings found ${id}` : "Loading...…"}</p>
+        <p className="text-muted-foreground">{loaded ? `No se encontró el hallazgo ${id}` : "Cargando…"}</p>
         {loaded && (
           <Button asChild variant="outline">
             <Link href="/function/findings">
-              <ArrowLeftIcon /> Return to findings list
+              <ArrowLeftIcon /> Volver a la lista de hallazgos
             </Link>
           </Button>
         )}
@@ -126,11 +126,11 @@ function FindingDetailInner() {
     );
   }
 
-  const title = finding.name || finding.vulnclass || "Uncategorized";
+  const title = finding.name || finding.vulnclass || "Sin categoría";
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col gap-0">
-      {/* Sticky header */}
+      {/* Encabezado fijo */}
       <header className="sticky top-0 z-10 flex flex-col gap-2 border-b bg-background/95 px-4 py-2.5 backdrop-blur lg:px-6">
         <div className="flex flex-wrap items-center gap-2">
           <SidebarTrigger className="-ml-1" />
@@ -148,34 +148,34 @@ function FindingDetailInner() {
           <StatusBadge domain="severity" value={finding.severity} dot />
           <StatusBadge domain="finding" value={finding.status} dot />
           {finding.inherited && finding.source_task_id && (
-            <Badge variant="outline">Source Task #{finding.source_task_id} · Read-only</Badge>
+            <Badge variant="outline">Tarea de origen #{finding.source_task_id} · Solo lectura</Badge>
           )}
         </div>
         <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="lineage">Link diagram</TabsTrigger>
+          <TabsTrigger value="overview">Resumen</TabsTrigger>
+          <TabsTrigger value="lineage">Diagrama de la cadena</TabsTrigger>
         </TabsList>
       </header>
 
-      {/* Tab content */}
+      {/* Contenido de la pestaña */}
       <div className="flex-1 p-4 lg:p-6">
-        {/* 概览：左（摘要 + 证据）/ 右（状态区） */}
+        {/* Resumen: izquierda (síntesis + evidencia) / derecha (área de estado) */}
         <TabsContent value="overview" className="mt-0">
           <div className="grid gap-4 lg:grid-cols-3">
-            {/* 左栏 */}
+            {/* Columna izquierda */}
             <div className="flex flex-col gap-4 lg:col-span-2">
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm">Summary</CardTitle>
+                  <CardTitle className="text-sm">Resumen</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-sm leading-relaxed whitespace-pre-wrap">{finding.summary || "(No summary)"}</p>
+                  <p className="text-sm leading-relaxed whitespace-pre-wrap">{finding.summary || "(Sin resumen)"}</p>
                 </CardContent>
               </Card>
               <FindingRetestPanel key={id} findingId={id} readOnly={finding.inherited} onCompleted={load} />
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm">Evidence / PoC</CardTitle>
+                  <CardTitle className="text-sm">Evidencia / PoC</CardTitle>
                 </CardHeader>
                 <CardContent>
                   {finding.evidence ? (
@@ -183,7 +183,7 @@ function FindingDetailInner() {
                       {finding.evidence}
                     </pre>
                   ) : (
-                    <p className="text-sm text-muted-foreground">(No evidence)</p>
+                    <p className="text-sm text-muted-foreground">(Sin evidencia)</p>
                   )}
                 </CardContent>
               </Card>
@@ -194,42 +194,44 @@ function FindingDetailInner() {
                 readOnly={finding.inherited}
                 onChanged={load}
               />
-              {/* 证据下方：详细报告(Markdown 渲染) */}
+              {/* Debajo de la evidencia: informe detallado (renderizado de Markdown) */}
               <Card>
                 <CardHeader className="flex-row items-center justify-between">
-                  <CardTitle className="text-sm">Detailed report</CardTitle>
-                  {finding.report && <CopyButton text={finding.report} successMessage="Detailed report copied" />}
+                  <CardTitle className="text-sm">Informe detallado</CardTitle>
+                  {finding.report && <CopyButton text={finding.report} successMessage="Informe detallado copiado" />}
                 </CardHeader>
                 <CardContent>
                   {finding.report_stale ? (
                     <Alert>
-                      <AlertDescription>Traffic evidence updated; detailed report pending update.</AlertDescription>
+                      <AlertDescription>
+                        Evidencia de tráfico actualizada; falta actualizar el informe detallado.
+                      </AlertDescription>
                     </Alert>
                   ) : null}
                   {finding.report ? (
                     <Markdown text={finding.report} />
                   ) : (
-                    <p className="text-sm text-muted-foreground">No detailed report.</p>
+                    <p className="text-sm text-muted-foreground">Sin informe detallado.</p>
                   )}
                 </CardContent>
               </Card>
             </div>
 
-            {/* 右栏：状态区 */}
+            {/* Columna derecha: área de estado */}
             <Card className="h-fit lg:sticky lg:top-24">
               <CardHeader>
-                <CardTitle className="text-sm">Status</CardTitle>
+                <CardTitle className="text-sm">Estado</CardTitle>
               </CardHeader>
               <CardContent className="divide-y">
-                {/* 漏洞 ID */}
-                <FieldRow label="Vulnerability ID">
+                {/* ID de la vulnerabilidad */}
+                <FieldRow label="ID de vulnerabilidad">
                   <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                     #{finding.id}
                   </code>
                 </FieldRow>
 
-                {/* 严重等级 */}
-                <FieldRow label="Severity Level">
+                {/* Severidad */}
+                <FieldRow label="Nivel de severidad">
                   {finding.inherited ? (
                     <StatusBadge domain="severity" value={finding.severity} dot />
                   ) : (
@@ -250,8 +252,8 @@ function FindingDetailInner() {
                   )}
                 </FieldRow>
 
-                {/* 处理状态 */}
-                <FieldRow label="Processing status">
+                {/* Estado de gestión */}
+                <FieldRow label="Estado de gestión">
                   {finding.inherited ? (
                     <StatusBadge domain="finding" value={finding.status} dot />
                   ) : (
@@ -272,8 +274,8 @@ function FindingDetailInner() {
                   )}
                 </FieldRow>
 
-                {/* 漏洞类型 */}
-                <FieldRow label="Vulnerability Type">
+                {/* Tipo de vulnerabilidad */}
+                <FieldRow label="Tipo de vulnerabilidad">
                   {finding.vulnclass ? (
                     <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{finding.vulnclass}</code>
                   ) : (
@@ -281,8 +283,8 @@ function FindingDetailInner() {
                   )}
                 </FieldRow>
 
-                {/* 涉及资产 */}
-                <FieldRow label="Related assets">
+                {/* Activos involucrados */}
+                <FieldRow label="Activos relacionados">
                   {finding.assets && finding.assets.length > 0 ? (
                     <div className="flex flex-wrap justify-end gap-1">
                       {finding.assets.map((a) => (
@@ -300,8 +302,8 @@ function FindingDetailInner() {
                   )}
                 </FieldRow>
 
-                {/* 所属任务 */}
-                <FieldRow label="Associated Task">
+                {/* Tarea a la que pertenece */}
+                <FieldRow label="Tarea asociada">
                   {finding.task_id ? (
                     <Link
                       href={`/function/tasks/detail?id=${finding.task_id}`}
@@ -312,12 +314,12 @@ function FindingDetailInner() {
                       <ArrowUpRightIcon className="size-3 shrink-0" />
                     </Link>
                   ) : (
-                    <span className="text-muted-foreground">- (Task Deleted)</span>
+                    <span className="text-muted-foreground">- (Tarea eliminada)</span>
                   )}
                 </FieldRow>
 
-                {/* 发现时间 */}
-                <FieldRow label="Discovery time">
+                {/* Fecha y hora del hallazgo */}
+                <FieldRow label="Fecha de detección">
                   <span className="tabular-nums">{fmtTime(finding.ts)}</span>
                 </FieldRow>
               </CardContent>
@@ -325,7 +327,7 @@ function FindingDetailInner() {
           </div>
         </TabsContent>
 
-        {/* 链路图：从任务初始节点回溯到本漏洞节点的攻击链路 */}
+        {/* Grafo de la cadena: cadena de ataque desde el nodo inicial de la tarea hasta el nodo de esta vulnerabilidad */}
         <TabsContent value="lineage" className="mt-0">
           <FindingLineageView findingId={finding.id} />
         </TabsContent>
@@ -334,7 +336,7 @@ function FindingDetailInner() {
   );
 }
 
-// useSearchParams must sit under a Suspense boundary for static export.
+// useSearchParams debe estar bajo un límite de Suspense para la exportación estática.
 export default function FindingDetailPage() {
   return (
     <React.Suspense fallback={null}>

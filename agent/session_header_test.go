@@ -10,7 +10,7 @@ import (
 	"github.com/Autumn-27/norma/transcript"
 )
 
-// fakeRT records the request it saw and returns a minimal 200 response.
+// fakeRT registra la solicitud que vio y devuelve una respuesta 200 mínima.
 type fakeRT struct{ seen *http.Request }
 
 func (f *fakeRT) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -41,13 +41,13 @@ func TestSessionHeaderInjectedFromContext(t *testing.T) {
 
 func TestSessionHeaderSkippedWhenKeyEmpty(t *testing.T) {
 	base := &fakeRT{}
-	rt := quotaAwareTransport{base: base} // no key configured
+	rt := quotaAwareTransport{base: base} // sin clave configurada
 	ctx := transcript.WithSessionID(context.Background(), "conv-42")
 	if _, err := rt.RoundTrip(newReq(ctx)); err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
-	// The header name is whatever the user would have set; with no key, nothing
-	// session-related is added. Assert the common key stays absent.
+	// El nombre del encabezado es el que el usuario haya definido; sin clave, no se agrega nada relacionado
+	// con la sesión. Comprueba que la clave habitual siga ausente.
 	if got := base.seen.Header.Get("x-session-id"); got != "" {
 		t.Fatalf("unexpected session header %q with empty key", got)
 	}
@@ -56,7 +56,7 @@ func TestSessionHeaderSkippedWhenKeyEmpty(t *testing.T) {
 func TestSessionHeaderSkippedWhenNoSessionID(t *testing.T) {
 	base := &fakeRT{}
 	rt := quotaAwareTransport{base: base, sessionHeaderKey: "x-session-id"}
-	// Context carries no session id (transcript persistence off).
+	// El contexto no lleva id de sesión (persistencia de la transcripción apagada).
 	if _, err := rt.RoundTrip(newReq(context.Background())); err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}

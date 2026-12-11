@@ -1,8 +1,8 @@
 package db
 
-// cold-digest §1/§2.3/§5: persistence for cold-node compression — the round
-// counter, cold_since_round stamps, content versions, digest nodes and the
-// covers edges that are the source of truth for "which digest folds node X".
+// cold-digest §1/§2.3/§5: persistencia de la compresión de nodos fríos: el contador de rondas, las
+// marcas cold_since_round, las versiones de contenido, los nodos de resumen y las aristas covers, que
+// son la fuente de verdad de «qué resumen pliega el nodo X».
 
 import (
 	"database/sql"
@@ -12,24 +12,24 @@ import (
 	"strings"
 )
 
-// BumpRound advances this exploration's planner-round counter and returns the
-// new value (§2.3). Called once per planner wake-up.
+// BumpRound incrementa el contador de rondas del planner de esta exploración y devuelve el valor nuevo
+// (§2.3). Se llama una vez cada vez que el planner se activa.
 func (s *ExplorationStore) BumpRound() (int64, error) {
 	var r int64
 	err := s.db.QueryRow(`UPDATE explorations SET round_no = round_no + 1 WHERE id=$1 RETURNING round_no`, s.expID).Scan(&r)
 	return r, err
 }
 
-// RoundNo returns the current planner-round counter.
+// RoundNo devuelve el contador actual de rondas del planner.
 func (s *ExplorationStore) RoundNo() (int64, error) {
 	var r int64
 	err := s.db.QueryRow(`SELECT round_no FROM explorations WHERE id=$1`, s.expID).Scan(&r)
 	return r, err
 }
 
-// ColdStamps returns cold_since_round for every foldable node (intent/fact):
-// id → *round (nil when the node is hot / unstamped). Used to compute the ≥R
-// debounce and to know which stamps to set/clear this round.
+// ColdStamps devuelve cold_since_round para cada nodo plegable (intención/hecho): id → *ronda (nil
+// cuando el nodo está caliente / sin marca). Se usa para calcular el debounce ≥R y para saber qué
+// marcas poner o quitar en esta ronda.
 func (s *ExplorationStore) ColdStamps() (map[int64]*int64, error) {
 	rows, err := s.db.Query(`SELECT id, cold_since_round FROM exploration_nodes
 		WHERE exploration_id=$1 AND kind IN ('intent','fact')`, s.expID)
@@ -54,14 +54,14 @@ func (s *ExplorationStore) ColdStamps() (map[int64]*int64, error) {
 	return out, rows.Err()
 }
 
-// StampOp is one cold_since_round change: Set stamps Round; !Set clears it.
+// StampOp es un cambio de cold_since_round: Set marca Round; !Set lo borra.
 type StampOp struct {
 	ID    int64
 	Set   bool
 	Round int64
 }
 
-// ApplyStampOps writes a batch of cold_since_round changes in one transaction.
+// ApplyStampOps escribe un lote de cambios de cold_since_round en una sola transacción.
 func (s *ExplorationStore) ApplyStampOps(ops []StampOp) error {
 	if len(ops) == 0 {
 		return nil
@@ -85,7 +85,7 @@ func (s *ExplorationStore) ApplyStampOps(ops []StampOp) error {
 	return tx.Commit()
 }
 
-// ContentVersions returns id → content_version for all nodes (§5.3 signature).
+// ContentVersions devuelve id → content_version para todos los nodos (firma de §5.3).
 func (s *ExplorationStore) ContentVersions() (map[int64]int, error) {
 	rows, err := s.db.Query(`SELECT id, content_version FROM exploration_nodes WHERE exploration_id=$1`, s.expID)
 	if err != nil {
@@ -104,8 +104,8 @@ func (s *ExplorationStore) ContentVersions() (map[int64]int, error) {
 	return out, rows.Err()
 }
 
-// ActiveDigests returns the exploration's live digest nodes (state='active'),
-// oldest first.
+// ActiveDigests devuelve los nodos de resumen vigentes de la exploración (state='active'), del más
+// antiguo al más nuevo.
 func (s *ExplorationStore) ActiveDigests() ([]*Node, error) {
 	rows, err := s.db.Query(`SELECT `+nodeCols+` FROM exploration_nodes
 		WHERE exploration_id=$1 AND kind=$2 AND state=$3 ORDER BY id`, s.expID, KindDigest, StateDigestActive)
@@ -116,9 +116,9 @@ func (s *ExplorationStore) ActiveDigests() ([]*Node, error) {
 	return scanNodes(rows)
 }
 
-// AddDigest writes one digest node and its covers edges (digest→member) in a
-// single transaction. payload is the digest body + member_ids + generation +
-// signature (see cold-digest §1). Returns the new digest id.
+// AddDigest escribe un nodo de resumen y sus aristas covers (resumen→miembro) en una sola transacción.
+// payload es el cuerpo del resumen + member_ids + generation + signature (ver cold-digest §1). Devuelve
+// el id del nuevo resumen.
 func (s *ExplorationStore) AddDigest(payload map[string]any, memberIDs []int64) (int64, error) {
 	raw, _ := json.Marshal(payload)
 	tx, err := s.db.Begin()
@@ -146,10 +146,10 @@ ON CONFLICT (exploration_id, src_id, rel, dst_id) DO NOTHING`, s.expID, id, RelC
 	return id, tx.Commit()
 }
 
-// CoveredMembers maps member id → covering digest id, for ACTIVE digests only
-// (§6.1 point 1). A node with no entry is not currently folded. Should a member
-// carry covers edges from two digests (a torn major write), the lowest digest id
-// wins deterministically — callers dedupe on this.
+// CoveredMembers asocia el id del miembro → el id del resumen que lo cubre, solo para resúmenes ACTIVOS
+// (§6.1 punto 1). Un nodo sin entrada no está plegado actualmente. Si un miembro tuviera aristas covers
+// de dos resúmenes (una escritura mayor incompleta), gana de forma determinista el id de resumen más
+// bajo; los llamadores deduplican con base en esto.
 func (s *ExplorationStore) CoveredMembers() (map[int64]int64, error) {
 	rows, err := s.db.Query(`
 SELECT e.dst_id, e.src_id
@@ -167,14 +167,14 @@ ORDER BY e.src_id`, s.expID, RelCovers, KindDigest, StateDigestActive)
 		if err := rows.Scan(&member, &digest); err != nil {
 			return nil, err
 		}
-		if _, seen := out[member]; !seen { // first (lowest digest id) wins
+		if _, seen := out[member]; !seen { // gana el primero (el id de resumen más bajo)
 			out[member] = digest
 		}
 	}
 	return out, rows.Err()
 }
 
-// DigestMembers returns the member ids a digest covers (covers edges), sorted.
+// DigestMembers devuelve los ids de los miembros que cubre un resumen (aristas covers), ordenados.
 func (s *ExplorationStore) DigestMembers(digestID int64) ([]int64, error) {
 	rows, err := s.db.Query(`SELECT dst_id FROM exploration_edges
 		WHERE exploration_id=$1 AND src_id=$2 AND rel=$3`, s.expID, digestID, RelCovers)
@@ -194,10 +194,10 @@ func (s *ExplorationStore) DigestMembers(digestID int64) ([]int64, error) {
 	return ids, rows.Err()
 }
 
-// SupersedeDigests retires digest nodes (state→superseded) AND removes their
-// covers edges, atomically, so the active-coverage set (CoveredMembers) never
-// double-counts a member during a major recompaction (§5.1). The digest node
-// itself is kept (node_detail can still resolve it).
+// SupersedeDigests retira nodos de resumen (state→superseded) Y elimina sus aristas covers, de forma
+// atómica, para que el conjunto de cobertura activa (CoveredMembers) nunca cuente dos veces un miembro
+// durante una recompactación mayor (§5.1). El nodo de resumen en sí se conserva (node_detail todavía
+// puede resolverlo).
 func (s *ExplorationStore) SupersedeDigests(ids []int64) error {
 	if len(ids) == 0 {
 		return nil
@@ -220,8 +220,8 @@ func (s *ExplorationStore) SupersedeDigests(ids []int64) error {
 	return tx.Commit()
 }
 
-// NodeAssets maps each of the given node ids → the asset ids it is anchored to
-// (exploration_anchors). Used to group cold digests by asset (§6.2 index).
+// NodeAssets asocia cada uno de los ids de nodo dados → los ids de los activos a los que está anclado
+// (exploration_anchors). Se usa para agrupar los resúmenes fríos por activo (índice de §6.2).
 func (s *ExplorationStore) NodeAssets(ids []int64) (map[int64][]int64, error) {
 	out := map[int64][]int64{}
 	if len(ids) == 0 {

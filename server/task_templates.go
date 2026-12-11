@@ -14,10 +14,10 @@ import (
 
 const maxTaskTemplateRequestBytes = 512 << 10
 
-// taskTemplateRequest uses pointers so PATCH can distinguish omitted fields from
-// explicit empty values. Empty values are still rejected by the DB validator.
-// category_id / intercept_rules presence is detected via the raw key set (see
-// decodeTaskTemplateRequest) so a PATCH can clear category to null.
+// taskTemplateRequest usa punteros para que PATCH pueda distinguir los campos omitidos de los
+// valores vacíos explícitos. El validador de la base de datos sigue rechazando los valores vacíos.
+// La presencia de category_id / intercept_rules se detecta con el conjunto de claves originales (consulta
+// decodeTaskTemplateRequest) para que un PATCH pueda dejar la categoría en null.
 type taskTemplateRequest struct {
 	Name           *string                `json:"name"`
 	Description    *string                `json:"description"`
@@ -26,15 +26,15 @@ type taskTemplateRequest struct {
 	InterceptRules []taskInterceptRuleReq `json:"intercept_rules"`
 }
 
-// decodeTaskTemplateRequest decodes the body into req and returns the set of
-// top-level keys present in the JSON (for PATCH presence detection).
+// decodeTaskTemplateRequest decodifica el cuerpo en req y devuelve el conjunto de claves
+// de primer nivel presentes en el JSON (para detectar su presencia en PATCH).
 func decodeTaskTemplateRequest(w http.ResponseWriter, r *http.Request, req *taskTemplateRequest) (map[string]struct{}, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxTaskTemplateRequestBytes)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+			writeErr(w, http.StatusRequestEntityTooLarge, "El cuerpo de la solicitud es demasiado grande")
 		} else {
 			writeErr(w, http.StatusBadRequest, err.Error())
 		}
@@ -75,7 +75,7 @@ func validateTaskTemplateRequest(req taskTemplateRequest) error {
 			value = strings.Join(strings.Fields(value), " ")
 		}
 		if utf8.RuneCountInString(value) > check.limit {
-			return fmt.Errorf("%s 最多 %d 个字符", check.name, check.limit)
+			return fmt.Errorf("%s admite %d caracteres como máximo", check.name, check.limit)
 		}
 	}
 	return nil
@@ -86,9 +86,9 @@ func writeTaskTemplateErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, db.ErrTaskTemplateInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, db.ErrTaskTemplateNameConflict):
-		writeErr(w, http.StatusConflict, "模板名称已存在")
+		writeErr(w, http.StatusConflict, "El nombre de la plantilla ya existe")
 	case errors.Is(err, db.ErrTaskTemplateNotFound):
-		writeErr(w, http.StatusNotFound, "task template not found")
+		writeErr(w, http.StatusNotFound, "La plantilla de tarea no existe")
 	default:
 		writeErr(w, http.StatusInternalServerError, err.Error())
 	}
@@ -122,7 +122,7 @@ func (s *Server) pgCreateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	rules, err := buildTaskInterceptRules(req.InterceptRules)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "拦截/允许规则无效："+err.Error())
+		writeErr(w, http.StatusBadRequest, "La regla para bloquear/permitir no es válida: "+err.Error())
 		return
 	}
 	template, err := pg.CreateTaskTemplate(db.TaskTemplateInput{
@@ -146,7 +146,7 @@ func (s *Server) pgUpdateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "bad task template id")
+		writeErr(w, http.StatusBadRequest, "El id de la plantilla no es válido")
 		return
 	}
 	var req taskTemplateRequest
@@ -161,7 +161,7 @@ func (s *Server) pgUpdateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 	_, catPresent := present["category_id"]
 	_, rulesPresent := present["intercept_rules"]
 	if req.Name == nil && req.Description == nil && req.Goal == nil && !catPresent && !rulesPresent {
-		writeErr(w, http.StatusBadRequest, "至少需要提供 name、description、goal、category_id 或 intercept_rules")
+		writeErr(w, http.StatusBadRequest, "Se debe indicar al menos name, description, goal, category_id o intercept_rules")
 		return
 	}
 	patch := db.TaskTemplatePatch{Name: req.Name, Description: req.Description, Goal: req.Goal}
@@ -172,7 +172,7 @@ func (s *Server) pgUpdateTaskTemplate(w http.ResponseWriter, r *http.Request) {
 	if rulesPresent {
 		rules, err := buildTaskInterceptRules(req.InterceptRules)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, "拦截/允许规则无效："+err.Error())
+			writeErr(w, http.StatusBadRequest, "La regla para bloquear/permitir no es válida: "+err.Error())
 			return
 		}
 		patch.SetInterceptRules = true
@@ -193,7 +193,7 @@ func (s *Server) pgDeleteTaskTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, http.StatusBadRequest, "bad task template id")
+		writeErr(w, http.StatusBadRequest, "El id de la plantilla no es válido")
 		return
 	}
 	deleted, err := pg.DeleteTaskTemplate(id)
@@ -202,7 +202,7 @@ func (s *Server) pgDeleteTaskTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !deleted {
-		writeErr(w, http.StatusNotFound, "task template not found")
+		writeErr(w, http.StatusNotFound, "La plantilla de tarea no existe")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})

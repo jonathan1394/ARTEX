@@ -38,7 +38,7 @@ import { cn } from "@/lib/utils";
 
 function fmtTime(value?: string) {
   if (!value) return "—";
-  return new Date(value).toLocaleString("zh-CN", {
+  return new Date(value).toLocaleString("es-419", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -50,18 +50,18 @@ function fmtTime(value?: string) {
 function source(row: InterceptApprovalRow) {
   if (row.decision_source) return row.decision_source;
   if (row.rule_id) return "rule";
-  return row.reason?.startsWith("[Model]") ? "model" : "unknown";
+  return row.reason?.startsWith("[Modelo]") || row.reason?.startsWith("[模型]") ? "model" : "unknown";
 }
 
 function originLabel(row: InterceptApprovalRow) {
   if (row.task_id) return row.task_id;
-  if (row.conversation_id) return `Conversation #${row.conversation_id}`;
+  if (row.conversation_id) return `Conversación #${row.conversation_id}`;
   return "—";
 }
 
 function ApprovalOrigin({ row, detail = false }: { row: InterceptApprovalRow; detail?: boolean }) {
   const [locating, setLocating] = React.useState(false);
-  const label = detail && row.task_id ? `Task ${row.task_id}` : originLabel(row);
+  const label = detail && row.task_id ? `Tarea ${row.task_id}` : originLabel(row);
   const query = new URLSearchParams({ approval: String(row.id) });
   let href: string | undefined;
   if (row.conversation_id) {
@@ -75,7 +75,7 @@ function ApprovalOrigin({ row, detail = false }: { row: InterceptApprovalRow; de
     <a
       href={href}
       className="text-primary underline-offset-4 hover:underline"
-      aria-label={`Locate Approval #${row.id} Source of: ${label}`}
+      aria-label={`Ubicar el origen de la aprobación #${row.id}: ${label}`}
       aria-busy={locating}
       onClick={async (e) => {
         e.stopPropagation();
@@ -87,7 +87,7 @@ function ApprovalOrigin({ row, detail = false }: { row: InterceptApprovalRow; de
           await api.interceptExecution(row.id, row.conversation_id ?? undefined);
           window.location.assign(href);
         } catch (error) {
-          toast.error((error as Error).message || "Unable to Locate Corresponding Execution");
+          toast.error((error as Error).message || "No se puede ubicar la ejecución correspondiente");
           setLocating(false);
         }
       }}
@@ -100,7 +100,12 @@ function ApprovalOrigin({ row, detail = false }: { row: InterceptApprovalRow; de
 }
 
 function StatusBadge({ status }: { status: string }) {
-  const labels: Record<string, string> = { pending: "Pending Approval", allowed: "Allowed", denied: "Rejected", timeout: "Timed out" };
+  const labels: Record<string, string> = {
+    pending: "Pendiente de aprobación",
+    allowed: "Permitida",
+    denied: "Rechazada",
+    timeout: "Tiempo agotado",
+  };
   let variant: "default" | "destructive" | "secondary" | "outline" = "outline";
   if (status === "allowed") variant = "default";
   if (status === "denied") variant = "destructive";
@@ -115,14 +120,14 @@ function MatchCell({ row, showReason = true }: { row: InterceptApprovalRow; show
       {source(row) === "model" ? (
         <Badge variant="outline">
           <BotIcon />
-          Model Determination
+          Decisión del modelo
         </Badge>
       ) : (
-        <span className="truncate">{row.rule_name || "Rule Not Recorded or Deleted"}</span>
+        <span className="truncate">{row.rule_name || "Regla no registrada o eliminada"}</span>
       )}
       {showReason ? (
         <p className="truncate text-muted-foreground text-xs" title={reason}>
-          {reason || "Reason Not Recorded"}
+          {reason || "Motivo no registrado"}
         </p>
       ) : null}
     </div>
@@ -133,9 +138,9 @@ function CodeBlock({ label, text, truncated = false }: { label: string; text: st
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success("Copied");
+      toast.success("Copiado");
     } catch {
-      toast.error("Copy failed; please manually select the content to copy");
+      toast.error("No se pudo copiar; selecciona el contenido manualmente");
     }
   }
   return (
@@ -143,106 +148,155 @@ function CodeBlock({ label, text, truncated = false }: { label: string; text: st
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-medium text-muted-foreground text-xs">{label}</h3>
         {text ? (
-          <Button variant="ghost" size="icon-xs" aria-label={`Copy${label}`} onClick={() => void copy()}>
+          <Button variant="ghost" size="icon-xs" aria-label={`Copiar ${label}`} onClick={() => void copy()}>
             <CopyIcon />
           </Button>
         ) : null}
       </div>
       <pre className="max-h-80 min-w-0 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/60 p-3 font-mono text-xs leading-6 [overflow-wrap:anywhere]">
-        {text || "Not Recorded"}
+        {text || "Sin registrar"}
       </pre>
-      {truncated ? <p className="text-muted-foreground text-xs">Content truncated; above is the saved segment.</p> : null}
+      {truncated ? (
+        <p className="text-muted-foreground text-xs">Contenido recortado; arriba está la parte guardada.</p>
+      ) : null}
     </section>
   );
 }
 
 const contextLabels: Record<string, string> = {
-  user: "User Message",
-  assistant: "Agent Message",
-  text: "Agent Message",
-  tool_use: "Tool Request",
-  tool_result: "Tool Output",
+  user: "Mensaje del usuario",
+  assistant: "Mensaje del agente",
+  text: "Mensaje del agente",
+  tool_use: "Solicitud de herramienta",
+  tool_result: "Salida de la herramienta",
 };
 
-const actionLabels: Record<string, string> = { allow: "Allow", ask: "Escalate to manual approval", deny: "Reject" };
+const actionLabels: Record<string, string> = {
+  allow: "Permitir",
+  ask: "Derivar a aprobación manual",
+  deny: "Rechazar",
+};
 const executionLabels: Record<InterceptAudit["execution_status"], string> = {
-  not_started: "Not Executed Yet",
-  not_executed: "Not Executed",
-  awaiting_result: "Allowed, awaiting execution result",
-  succeeded: "Execution Successful",
-  failed: "Execution Failed",
-  unknown: "Execution Result Unknown",
+  not_started: "Aún no ejecutada",
+  not_executed: "No ejecutada",
+  awaiting_result: "Permitida, esperando el resultado",
+  succeeded: "Ejecución correcta",
+  failed: "Ejecución fallida",
+  unknown: "Resultado desconocido",
 };
 
 function ModelReviewContext({ input }: { input: InterceptReviewInput }) {
   return (
-    <section className="flex min-w-0 flex-col gap-4" aria-label="Model Review Context">
+    <section className="flex min-w-0 flex-col gap-4" aria-label="Contexto revisado por el modelo">
       <div className="flex flex-col gap-2">
-        <h3 className="font-medium text-sm">Model Review Context</h3>
+        <h3 className="font-medium text-sm">Contexto revisado por el modelo</h3>
         <p className="text-muted-foreground text-xs">
-          Below is the snapshot of input actually sent to the review model. Background is for context only; judgment is based on review policy.
-          {input.version < 4 ? "This record uses legacy input, preserving content as originally sent." : null}
+          Esta es la entrada que realmente recibió el modelo de revisión. El contexto es solo de referencia; la decisión
+          se basa en la política de revisión.
+          {input.version < 4
+            ? "Este registro usa el formato anterior y conserva el contenido tal como se envió."
+            : null}
         </p>
       </div>
       <CodeBlock
-        label="Current Pending Review Call"
+        label="Llamada pendiente de revisión"
         text={JSON.stringify({ tool_name: input.tool_name, arguments: input.arguments }, null, 2)}
       />
       {input.version >= 2 ? (
         input.background ? (
           <div className="flex min-w-0 flex-col gap-2">
             <CodeBlock
-              label={input.background.source === "user_message" ? "Background · User Message" : "Background · Worker Intent Summary (Legacy)"}
+              label={
+                input.background.source === "user_message"
+                  ? "Contexto · Mensaje del usuario"
+                  : "Contexto · Resumen de la intención del worker (formato anterior)"
+              }
               text={input.background.text}
               truncated={input.background.truncated}
             />
             <p className="text-muted-foreground text-xs">
               {input.background.source === "user_message"
-                ? "Derived from Current User Message."
-                : "This is the legacy Worker intent summary; newer Worker reviews no longer send this."}
+                ? "Proviene del mensaje actual del usuario."
+                : "Es el resumen de intención del formato anterior; las revisiones nuevas de workers ya no lo envían."}
             </p>
           </div>
         ) : (
-          <p className="text-muted-foreground text-xs">No Background Message Attached to This Review.</p>
+          <p className="text-muted-foreground text-xs">Esta revisión no incluyó mensajes de contexto.</p>
         )
       ) : (
         <>
           {input.turn_input ? (
-            <CodeBlock label="Current Round Input (Legacy)" text={input.turn_input} truncated={input.background_truncated} />
+            <CodeBlock
+              label="Entrada de la ronda actual (formato anterior)"
+              text={input.turn_input}
+              truncated={input.background_truncated}
+            />
           ) : null}
           {input.task ? (
             <>
-              <CodeBlock label="Task Description (Legacy)" text={input.task.description} truncated={input.task.truncated} />
-              <CodeBlock label="Task Goal (Legacy)" text={input.task.goal} truncated={input.task.truncated} />
-              <CodeBlock label="Task Operation Constraints (Legacy)" text={JSON.stringify(input.task.constraints, null, 2)} />
+              <CodeBlock
+                label="Descripción de la tarea (formato anterior)"
+                text={input.task.description}
+                truncated={input.task.truncated}
+              />
+              <CodeBlock
+                label="Objetivo de la tarea (formato anterior)"
+                text={input.task.goal}
+                truncated={input.task.truncated}
+              />
+              <CodeBlock
+                label="Restricciones de la tarea (formato anterior)"
+                text={JSON.stringify(input.task.constraints, null, 2)}
+              />
             </>
           ) : null}
           {input.worker_intent ? (
-            <CodeBlock label="Worker Intent (Legacy)" text={input.worker_intent} truncated={input.background_truncated} />
+            <CodeBlock
+              label="Intención del worker (formato anterior)"
+              text={input.worker_intent}
+              truncated={input.background_truncated}
+            />
           ) : null}
         </>
       )}
-      {input.working_directory ? <CodeBlock label="Working Directory" text={input.working_directory} /> : null}
+      {input.working_directory ? <CodeBlock label="Directorio de trabajo" text={input.working_directory} /> : null}
       {input.version >= 3 ? (
-        <p className="text-muted-foreground text-xs">No Historical Calls or Execution Results Sent for This Review.</p>
+        <p className="text-muted-foreground text-xs">
+          En esta revisión no se enviaron llamadas anteriores ni sus resultados.
+        </p>
       ) : (
         <div className="flex min-w-0 flex-col gap-3">
-          <h4 className="font-medium text-muted-foreground text-xs">Historical Calls Provided to Model (Legacy)</h4>
+          <h4 className="font-medium text-muted-foreground text-xs">
+            Llamadas anteriores enviadas al modelo (formato anterior)
+          </h4>
           {input.history?.length ? (
             input.history.map((entry) => (
               <div key={entry.tool_use_id} className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
                 <p className="break-words font-medium text-xs">
-                  {entry.tool} · {entry.status === "succeeded" ? "Success" : "Failed (May Have Partial Side Effects)"}
+                  {entry.tool} ·{" "}
+                  {entry.status === "succeeded" ? "Correcta" : "Fallida (puede haber tenido efectos parciales)"}
                 </p>
-                <CodeBlock label="Historical Call Parameters" text={entry.arguments_preview} truncated={entry.truncated} />
-                <CodeBlock label="Historical Execution Results" text={entry.result} truncated={entry.truncated} />
+                <CodeBlock
+                  label="Parámetros de la llamada anterior"
+                  text={entry.arguments_preview}
+                  truncated={entry.truncated}
+                />
+                <CodeBlock
+                  label="Resultados de la ejecución anterior"
+                  text={entry.result}
+                  truncated={entry.truncated}
+                />
               </div>
             ))
           ) : (
-            <p className="text-muted-foreground text-xs">No Pairable Historical Tool Execution Records Provided This Time.</p>
+            <p className="text-muted-foreground text-xs">
+              Esta vez no se enviaron ejecuciones anteriores que se puedan emparejar.
+            </p>
           )}
           {input.history_truncated ? (
-            <p className="text-muted-foreground text-xs">History is a Limited Window; Some Content Truncated.</p>
+            <p className="text-muted-foreground text-xs">
+              El historial es una ventana limitada; parte del contenido está recortado.
+            </p>
           ) : null}
         </div>
       )}
@@ -251,11 +305,11 @@ function ModelReviewContext({ input }: { input: InterceptReviewInput }) {
         <CollapsibleTrigger asChild>
           <Button variant="outline" size="sm" className="self-start">
             <ChevronDownIcon data-icon="inline-start" />
-            View Full Model Review Input JSON
+            Ver el JSON completo enviado al modelo
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="pt-3">
-          <CodeBlock label="Model Review Input" text={JSON.stringify(input, null, 2)} />
+          <CodeBlock label="Entrada enviada al modelo" text={JSON.stringify(input, null, 2)} />
         </CollapsibleContent>
       </Collapsible>
     </section>
@@ -270,11 +324,11 @@ function DecisionActions({ row, busy, decide }: { row: InterceptApprovalRow; bus
     <div className="flex flex-wrap gap-2">
       <Button size="sm" disabled={busy} onClick={() => void decide(row.id, "allowed")}>
         <CheckIcon data-icon="inline-start" />
-        Allow
+        Permitir
       </Button>
       <Button size="sm" variant="destructive" disabled={busy} onClick={() => void decide(row.id, "denied")}>
         <XIcon data-icon="inline-start" />
-        Reject
+        Rechazar
       </Button>
     </div>
   );
@@ -316,7 +370,7 @@ export function ApprovalDetail({
         if (next.status === "pending" || next.audit?.execution_status === "awaiting_result")
           timer = setTimeout(() => void load(), 5000);
       } catch (e) {
-        if (!cancelled) setError((e as Error).message || "Details Load Failed");
+        if (!cancelled) setError((e as Error).message || "No se pudieron cargar los detalles");
       }
     }
     void load();
@@ -326,22 +380,23 @@ export function ApprovalDetail({
     };
   }, [row.id, row.status, revision, retry, onResolved]);
 
-  // Row updates are authoritative until the lazy detail has caught up.
+  // Las actualizaciones de la fila mandan hasta que el detalle diferido se ponga al día.
   const current = detail?.status === row.status ? detail : row;
   const audit = detail?.audit;
-  let execution = audit ? executionLabels[audit.execution_status] : "Not Recorded";
-  if (row.status === "pending") execution = "Not Executed Yet";
-  if (audit && audit.correlation !== "exact" && audit.effective_action === "allow") execution = "No Associated Execution Result";
+  let execution = audit ? executionLabels[audit.execution_status] : "Sin registrar";
+  if (row.status === "pending") execution = "Aún no ejecutada";
+  if (audit && audit.correlation !== "exact" && audit.effective_action === "allow")
+    execution = "Sin resultado de ejecución asociado";
   const command = typeof row.tool_input?.command === "string" ? row.tool_input.command : undefined;
-  let initialLabel = source(row) === "model" ? "Model Preliminary Judgment" : "Rule Preliminary Judgment";
-  if (audit?.model_fallback) initialLabel = "Model Exception Fallback";
+  let initialLabel = source(row) === "model" ? "Decisión inicial del modelo" : "Decisión inicial de la regla";
+  if (audit?.model_fallback) initialLabel = "Respaldo por error del modelo";
 
   return (
     <div className="flex min-w-0 flex-col gap-4 p-3 sm:p-5">
       <div className="grid min-w-0 gap-5 rounded-xl border bg-muted/20 p-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-3">
           <CodeBlock
-            label={`${current.agent_name || current.conv_agent_key || "Agent"} · Tool Request`}
+            label={`${current.agent_name || current.conv_agent_key || "Agente"} · Solicitud de herramienta`}
             text={JSON.stringify(row.tool_input ?? {}, null, 2)}
           />
           {command ? (
@@ -349,49 +404,51 @@ export function ApprovalDetail({
               <CollapsibleTrigger asChild>
                 <Button variant="ghost" size="sm">
                   <ChevronDownIcon data-icon="inline-start" />
-                  View Command Content
+                  Ver contenido del comando
                 </Button>
               </CollapsibleTrigger>
               <CollapsibleContent className="pt-2">
-                <CodeBlock label="Command Content" text={command} />
+                <CodeBlock label="Contenido del comando" text={command} />
               </CollapsibleContent>
             </Collapsible>
           ) : null}
           <p className="text-muted-foreground text-xs">
-            Execution Result: <span className="text-foreground">{detail ? execution : "Loading…"}</span>
+            Resultado de la ejecución: <span className="text-foreground">{detail ? execution : "Cargando…"}</span>
           </p>
         </div>
         <div className="flex min-w-0 flex-col gap-4 lg:border-l lg:pl-5">
           <h3 className="font-medium text-muted-foreground text-xs">
-            {current.status === "pending" ? "Review Status" : "Approval Decision"}
+            {current.status === "pending" ? "Estado de la revisión" : "Decisión de aprobación"}
           </h3>
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={current.status} />
             <MatchCell row={current} showReason={false} />
           </div>
           <p className="whitespace-pre-wrap break-words text-sm leading-7 [overflow-wrap:anywhere]">
-            {current.reason?.replace(/^\[Model\]\s*/, "") || "Approval Reason Not Recorded"}
+            {current.reason?.replace(/^\[Model\]\s*/, "") || "Motivo de la aprobación no registrado"}
           </p>
           {audit?.decision_reason ? <p className="text-sm">{audit.decision_reason}</p> : null}
-          {audit?.effective_action ? <p className="text-sm">Final Action: {actionLabels[audit.effective_action]}</p> : null}
+          {audit?.effective_action ? (
+            <p className="text-sm">Acción final: {actionLabels[audit.effective_action]}</p>
+          ) : null}
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-xs">
-            <dt className="text-muted-foreground">Source</dt>
+            <dt className="text-muted-foreground">Origen</dt>
             <dd className="break-words">
               <ApprovalOrigin row={current} detail />
             </dd>
-            <dt className="text-muted-foreground">Request Time</dt>
+            <dt className="text-muted-foreground">Hora de la solicitud</dt>
             <dd>{fmtTime(row.created_at)}</dd>
-            <dt className="text-muted-foreground">Decision Time</dt>
+            <dt className="text-muted-foreground">Hora de la decisión</dt>
             <dd>{fmtTime(current.decided_at)}</dd>
             {audit?.rule_name ? (
               <>
-                <dt className="text-muted-foreground">Rule Snapshot</dt>
+                <dt className="text-muted-foreground">Copia de la regla</dt>
                 <dd>{audit.rule_name}</dd>
               </>
             ) : null}
             {audit?.profile_id ? (
               <>
-                <dt className="text-muted-foreground">Approval Model Configuration</dt>
+                <dt className="text-muted-foreground">Configuración del modelo de aprobación</dt>
                 <dd>#{audit.profile_id}</dd>
               </>
             ) : null}
@@ -403,9 +460,9 @@ export function ApprovalDetail({
         <Alert variant="destructive">
           <AlertDescription>
             <div className="flex flex-wrap items-center gap-2">
-              <span>Details Load failed: {error}</span>
+              <span>No se pudieron cargar los detalles: {error}</span>
               <Button variant="outline" size="sm" onClick={() => setRetry((v) => v + 1)}>
-                Retry details
+                Reintentar
               </Button>
             </div>
           </AlertDescription>
@@ -414,7 +471,10 @@ export function ApprovalDetail({
       {!detail && !error ? <Skeleton className="h-8 w-60" /> : null}
       {detail && !audit ? (
         <Alert>
-          <AlertDescription>This record does not have a saved approval detail snapshot; context, initial model judgment, and execution output cannot be restored.</AlertDescription>
+          <AlertDescription>
+            Este registro no guardó el detalle de la aprobación; no se pueden recuperar el contexto, la decisión inicial
+            del modelo ni la salida.
+          </AlertDescription>
         </Alert>
       ) : null}
       {audit ? (
@@ -422,7 +482,7 @@ export function ApprovalDetail({
           <CollapsibleTrigger asChild>
             <Button variant="ghost" size="sm">
               <ChevronDownIcon data-icon="inline-start" className={cn(more && "rotate-180")} />
-              {more ? "Collapse Context" : "View Context and Execution Result"}
+              {more ? "Ocultar contexto" : "Ver contexto y resultado de la ejecución"}
             </Button>
           </CollapsibleTrigger>
           <CollapsibleContent className="pt-4">
@@ -433,8 +493,8 @@ export function ApprovalDetail({
                 <Alert>
                   <AlertDescription>
                     {audit.model_input_digest
-                      ? "This history only stores a fingerprint of the review input, not the original text, so the context sent to the model cannot be reconstructed. This does not mean there was no context; new model decisions will retain an input snapshot."
-                      : "This record lacks saved model review input; it may be from a rule-based decision, a pre-model-call error, or an older version."}
+                      ? "Este registro solo guardó una huella de la entrada revisada, no el texto original, así que no se puede reconstruir el contexto enviado al modelo. Eso no significa que no lo hubiera; las decisiones nuevas sí guardan una copia de la entrada."
+                      : "Este registro no tiene guardada la entrada del modelo; puede venir de una decisión por regla, de un error previo a la llamada o de una versión anterior."}
                   </AlertDescription>
                 </Alert>
               )}
@@ -444,26 +504,29 @@ export function ApprovalDetail({
                     <Button variant="ghost" size="sm">
                       <ChevronDownIcon data-icon="inline-start" />
                       {audit.model_input && audit.model_input.version >= 3
-                        ? "View session audit snippet (not sent to model)"
-                        : "View session audit snippet"}
+                        ? "Ver fragmento de auditoría de la sesión (no enviado al modelo)"
+                        : "Ver fragmento de auditoría de la sesión"}
                     </Button>
                   </CollapsibleTrigger>
                   <CollapsibleContent className="pt-3">
                     <div className="flex min-w-0 flex-col gap-3">
                       {audit.user_message ? (
                         <CodeBlock
-                          label="Current session round input (audit snippet)"
+                          label="Entrada de la ronda actual (fragmento de auditoría)"
                           text={audit.user_message}
                           truncated={audit.user_truncated}
                         />
                       ) : null}
                       <section className="flex min-w-0 flex-col gap-3">
-                        <h3 className="font-medium text-muted-foreground text-xs">Visible session context</h3>
+                        <h3 className="font-medium text-muted-foreground text-xs">Contexto visible de la sesión</h3>
                         <p className="text-muted-foreground text-xs">
-                          Saved at {fmtTime(audit.captured_at)} session record fragment. The actual content used by the model is based on “Model Review Input”.
+                          Fragmento de la sesión guardado el {fmtTime(audit.captured_at)}. Lo que realmente usó el
+                          modelo está en “Entrada enviada al modelo”.
                         </p>
                         {audit.context_truncated ? (
-                          <p className="text-muted-foreground text-xs">Only recent context saved; some content truncated.</p>
+                          <p className="text-muted-foreground text-xs">
+                            Solo se guardó el contexto reciente; parte del contenido está recortado.
+                          </p>
                         ) : null}
                         {audit.context?.length ? (
                           audit.context.map((entry, index) => (
@@ -475,7 +538,7 @@ export function ApprovalDetail({
                             />
                           ))
                         ) : (
-                          <p className="text-muted-foreground text-sm">No associated context recorded</p>
+                          <p className="text-muted-foreground text-sm">No se registró contexto asociado</p>
                         )}
                       </section>
                     </div>
@@ -483,29 +546,36 @@ export function ApprovalDetail({
                 </Collapsible>
               ) : null}
               <CodeBlock
-                label={`${initialLabel}：${actionLabels[audit.initial_action] ?? audit.initial_action}`}
+                label={`${initialLabel}: ${actionLabels[audit.initial_action] ?? audit.initial_action}`}
                 text={audit.initial_reason.replace(/^\[Model\]\s*/, "")}
               />
               <CodeBlock
-                label="Execution Output"
-                text={audit.output ?? (audit.execution_status === "not_executed" ? "Tool Not Executed." : "No Execution Output Yet")}
+                label="Salida de la ejecución"
+                text={
+                  audit.output ??
+                  (audit.execution_status === "not_executed" ? "La herramienta no se ejecutó." : "Aún no hay salida")
+                }
                 truncated={audit.output_truncated}
               />
               {audit.correlation !== "exact" ? (
                 <Alert>
                   <AlertDescription>
                     {audit.correlation === "ambiguous"
-                      ? "Concurrent calls with identical parameters exist; unable to uniquely link tool invocation. This record does not display inferred execution results."
-                      : "No uniquely linked tool invocation recorded ID."}
+                      ? "Hubo llamadas simultáneas con los mismos parámetros y no se puede identificar cuál corresponde. Este registro no muestra resultados supuestos."
+                      : "No se registró un ID de llamada único."}
                   </AlertDescription>
                 </Alert>
               ) : null}
               <dl className="grid gap-2 text-muted-foreground text-xs [overflow-wrap:anywhere]">
-                <div>Tool Invocation ID: {audit.tool_use_id || "Not Recorded"}</div>
-                <div>Parameter Summary SHA-256: {audit.input_digest}</div>
-                <div>Review Configuration Fingerprint SHA-256: {audit.config_digest || "Not Recorded"}</div>
-                {audit.model_input_digest ? <div>Model Review Input SHA-256: {audit.model_input_digest}</div> : null}
-                {audit.execution_ended_at ? <div>Result Record Time: {fmtTime(audit.execution_ended_at)}</div> : null}
+                <div>ID de la llamada: {audit.tool_use_id || "Sin registrar"}</div>
+                <div>SHA-256 de los parámetros: {audit.input_digest}</div>
+                <div>SHA-256 de la configuración de revisión: {audit.config_digest || "Sin registrar"}</div>
+                {audit.model_input_digest ? (
+                  <div>SHA-256 de la entrada del modelo: {audit.model_input_digest}</div>
+                ) : null}
+                {audit.execution_ended_at ? (
+                  <div>Hora de registro del resultado: {fmtTime(audit.execution_ended_at)}</div>
+                ) : null}
               </dl>
             </div>
           </CollapsibleContent>
@@ -515,8 +585,8 @@ export function ApprovalDetail({
   );
 }
 
-// Hidden cells do not occupy table columns. Keep the detail span in sync so
-// expansion cannot create empty columns and leave a gap in the selected row.
+// Las celdas ocultas no ocupan columnas de la tabla. Mantén sincronizado el span del detalle para
+// que al expandir no se creen columnas vacías ni quede un hueco en la fila seleccionada.
 const approvalBreakpoints = ["(min-width: 40rem)", "(min-width: 48rem)", "(min-width: 64rem)", "(min-width: 80rem)"];
 function subscribeColumns(onChange: () => void) {
   const queries = approvalBreakpoints.map((query) => window.matchMedia(query));
@@ -562,16 +632,16 @@ function ApprovalTable({
       <TableHeader>
         <TableRow>
           <TableHead className="w-10">
-            <span className="sr-only">Expand Details</span>
+            <span className="sr-only">Ver detalles</span>
           </TableHead>
           <TableHead className="hidden w-14 sm:table-cell">#</TableHead>
-          <TableHead className="w-28">Tool</TableHead>
-          <TableHead className="hidden md:table-cell">Source</TableHead>
-          <TableHead className="hidden lg:table-cell">Matched Rule</TableHead>
-          <TableHead className="hidden xl:table-cell">Parameter</TableHead>
-          <TableHead className="w-24">Status</TableHead>
-          <TableHead className="hidden w-36 lg:table-cell">Request Time</TableHead>
-          <TableHead className="hidden w-36 xl:table-cell">Decision Time</TableHead>
+          <TableHead className="w-28">Herramienta</TableHead>
+          <TableHead className="hidden md:table-cell">Origen</TableHead>
+          <TableHead className="hidden lg:table-cell">Regla aplicada</TableHead>
+          <TableHead className="hidden xl:table-cell">Parámetro</TableHead>
+          <TableHead className="w-24">Estado</TableHead>
+          <TableHead className="hidden w-36 lg:table-cell">Hora de la solicitud</TableHead>
+          <TableHead className="hidden w-36 xl:table-cell">Hora de la decisión</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -589,7 +659,7 @@ function ApprovalTable({
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`${open ? "Collapse" : "Expand"}Approval #${row.id}`}
+                    aria-label={`${open ? "Contraer" : "Expandir"}Aprobación #${row.id}`}
                     aria-expanded={open}
                     aria-controls={open ? panelID : undefined}
                     onClick={(e) => {
@@ -633,7 +703,7 @@ function ApprovalTable({
               {open ? (
                 <TableRow className="hover:bg-transparent has-aria-expanded:bg-transparent">
                   <TableCell colSpan={columns} className="whitespace-normal p-0">
-                    <section id={panelID} aria-label={`Approval Details #${row.id}`}>
+                    <section id={panelID} aria-label={`Detalles de la aprobación #${row.id}`}>
                       <ApprovalDetail row={row} busy={busy} decide={decide} revision={revision} />
                     </section>
                   </TableCell>
@@ -665,8 +735,8 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
   const filterID = React.useId();
   const filtered = Boolean(filter.status || filter.decision_source);
 
-  // A task can stay mounted while the user switches between task details.
-  // Reset the cursor so the new scope always starts at its newest records.
+  // Una tarea puede seguir montada mientras el usuario cambia entre detalles de tareas.
+  // Reinicia el cursor para que el nuevo alcance empiece siempre por sus registros más recientes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: taskId intentionally resets pagination when scope changes.
   React.useEffect(() => {
     setPage(1);
@@ -677,11 +747,13 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
       const id = ++request.current;
       if (manual) setRefreshing(true);
       try {
-        // The approval queue is independent of the current history page and its
-        // filter. Older requests must remain actionable even when newer decisions
-        // fill the page or a filter would hide them.
+        // La cola de aprobaciones es independiente de la página actual del historial y de su
+        // filtro. Las solicitudes antiguas deben seguir siendo accionables aunque decisiones más
+        // nuevas llenen la página o un filtro las oculte.
         const [history, pending] = await Promise.allSettled([
-          taskId ? api.interceptTaskPage(taskId, page, pageSize, filter) : api.interceptHistoryPage(page, pageSize, filter),
+          taskId
+            ? api.interceptTaskPage(taskId, page, pageSize, filter)
+            : api.interceptHistoryPage(page, pageSize, filter),
           api.interceptPending(),
         ]);
         if (id !== request.current) return;
@@ -690,17 +762,17 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
           setTotal(history.value.total);
           setError("");
         } else {
-          setError((history.reason as Error).message || "Load Failed");
+          setError((history.reason as Error).message || "No se pudo cargar");
         }
         if (pending.status === "fulfilled") {
           setPendingRows(pending.value);
           setPendingError("");
         } else {
-          setPendingError((pending.reason as Error).message || "Load Failed");
+          setPendingError((pending.reason as Error).message || "No se pudo cargar");
         }
         if (manual) setRevision((v) => v + 1);
       } catch (e) {
-        if (id === request.current) setError((e as Error).message || "Load Failed");
+        if (id === request.current) setError((e as Error).message || "No se pudo cargar");
       } finally {
         if (id === request.current) {
           setLoading(false);
@@ -728,7 +800,7 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
   };
 
   const changeFilter = (next: InterceptApprovalFilter) => {
-    // An in-flight response for the old filter must not repopulate the table.
+    // Una respuesta en curso del filtro anterior no debe volver a llenar la tabla.
     request.current++;
     setFilter(next);
     setPage(1);
@@ -744,17 +816,17 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
     setDeciding(true);
     try {
       await api.interceptDecide(id, decision);
-      // Invalidate a list request started before this decision.
+      // Invalida una petición de lista iniciada antes de esta decisión.
       request.current++;
-      // Optimistically drop the decided item from the independent pending queue
-      // for instant feedback; the re-fetch below reconciles with server truth.
+      // Quita de forma optimista el elemento decidido de la cola independiente de pendientes para dar
+      // respuesta inmediata; la recarga de abajo lo concilia con el estado real del servidor.
       setRows((prev) =>
         prev.map((row) => (row.id === id ? { ...row, status: decision, decided_at: new Date().toISOString() } : row)),
       );
       setPendingRows((prev) => prev.filter((row) => row.id !== id));
       setRevision((v) => v + 1);
-      toast.success(decision === "allowed" ? "Execution allowed" : "Execution denied");
-      // Re-fetch counts and rows: a decided item may no longer match the filter.
+      toast.success(decision === "allowed" ? "Ejecución permitida" : "Ejecución rechazada");
+      // Recarga contadores y filas: un elemento ya decidido puede dejar de coincidir con el filtro.
       await latestLoad.current(true);
     } catch (e) {
       toast.error((e as Error).message);
@@ -771,28 +843,30 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
     .map((row) => ({
       conv_title: "",
       conv_agent_key: "",
-      rule_name: row.rule_id ? `Rule #${row.rule_id}` : "",
+      rule_name: row.rule_id ? `Regla #${row.rule_id}` : "",
       ...historyById.get(row.id),
       ...row,
     }));
-  const title = taskId ? "Block approval" : "Approval Records";
+  const title = taskId ? "Aprobación de intercepciones" : "Aprobaciones";
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <ClipboardListIcon className="size-5 text-muted-foreground" />
           <h1 className="font-semibold text-xl">{title}</h1>
-          {pending.length ? <Badge variant="secondary">{pending.length} Pending Approval</Badge> : null}
+          {pending.length ? <Badge variant="secondary">{pending.length} pendientes de aprobación</Badge> : null}
         </div>
         <Button variant="outline" size="sm" onClick={() => void load(true)} disabled={loading || refreshing}>
           <RefreshCwIcon data-icon="inline-start" className={cn(refreshing && "animate-spin")} />
-          Refresh
+          Actualizar
         </Button>
       </div>
-      <p className="text-muted-foreground text-sm">Expand record to view tool request, approval decision, and the context and execution result at that time.</p>
-      <FieldGroup className="flex-row flex-wrap items-end gap-3" aria-label="Filter Approval Records">
+      <p className="text-muted-foreground text-sm">
+        Abre un registro para ver la solicitud, la decisión y el contexto y resultado de ese momento.
+      </p>
+      <FieldGroup className="flex-row flex-wrap items-end gap-3" aria-label="Filtrar aprobaciones">
         <Field className="w-full sm:w-40">
-          <FieldLabel htmlFor={`${filterID}-status`}>Approval Status</FieldLabel>
+          <FieldLabel htmlFor={`${filterID}-status`}>Estado de la aprobación</FieldLabel>
           <Select
             value={filter.status ?? "all"}
             onValueChange={(value) =>
@@ -807,17 +881,17 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value="all">All statuses</SelectItem>
-                <SelectItem value="denied">Rejected</SelectItem>
-                <SelectItem value="pending">Pending Approval</SelectItem>
-                <SelectItem value="allowed">Allowed</SelectItem>
-                <SelectItem value="timeout">Timed out</SelectItem>
+                <SelectItem value="all">Todos los estados</SelectItem>
+                <SelectItem value="denied">Rechazada</SelectItem>
+                <SelectItem value="pending">Pendiente de aprobación</SelectItem>
+                <SelectItem value="allowed">Permitida</SelectItem>
+                <SelectItem value="timeout">Tiempo agotado</SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>
         </Field>
         <Field className="w-full sm:w-40">
-          <FieldLabel htmlFor={`${filterID}-source`}>Decision Source</FieldLabel>
+          <FieldLabel htmlFor={`${filterID}-source`}>Origen de la decisión</FieldLabel>
           <Select
             value={filter.decision_source ?? "all"}
             onValueChange={(value) =>
@@ -832,42 +906,53 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value="all">All Sources</SelectItem>
-                <SelectItem value="model">Model Determination</SelectItem>
-                <SelectItem value="rule">Rule Determination</SelectItem>
-                <SelectItem value="unknown">Source Unknown</SelectItem>
+                <SelectItem value="all">Todos los orígenes</SelectItem>
+                <SelectItem value="model">Decisión del modelo</SelectItem>
+                <SelectItem value="rule">Decisión por regla</SelectItem>
+                <SelectItem value="unknown">Origen desconocido</SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>
         </Field>
         {filtered ? (
           <Button variant="ghost" size="sm" onClick={() => changeFilter({})}>
-            Clear Filters
+            Limpiar filtros
           </Button>
         ) : null}
       </FieldGroup>
       {error ? (
         <Alert variant="destructive">
-          <AlertDescription>Failed to Load Record: {error}. Click Refresh to Retry.</AlertDescription>
+          <AlertDescription>
+            No se pudieron cargar los registros: {error}. Haz clic en Actualizar para reintentar.
+          </AlertDescription>
         </Alert>
       ) : null}
       {pendingError ? (
         <Alert variant="destructive">
-          <AlertDescription>Failed to Load Pending Approvals: {pendingError}. Click Refresh to Retry.</AlertDescription>
+          <AlertDescription>
+            No se pudieron cargar las aprobaciones pendientes: {pendingError}. Haz clic en Actualizar para reintentar.
+          </AlertDescription>
         </Alert>
       ) : null}
       {pending.length ? (
         <section className="overflow-hidden rounded-xl border">
           <div className="flex items-center gap-2 border-b bg-muted/40 px-4 py-3 font-medium text-sm">
             <ShieldAlertIcon className="size-4" />
-            Pending ({pending.length})<span className="text-muted-foreground text-xs">Allow or Deny After Expanding</span>
+            Pendientes ({pending.length})
+            <span className="text-muted-foreground text-xs">Ábrelas para permitir o rechazar</span>
           </div>
-          <ApprovalTable rows={pending} busy={deciding} decide={decide} revision={revision} label="Pending Approvals" />
+          <ApprovalTable
+            rows={pending}
+            busy={deciding}
+            decide={decide}
+            revision={revision}
+            label="Aprobaciones pendientes"
+          />
         </section>
       ) : null}
       <section className="overflow-hidden rounded-xl border">
         <div className="border-b px-4 py-3 font-medium text-sm">
-          {filtered ? "Filter Results" : "All Records"} ({total})
+          {filtered ? "Resultados del filtro" : "Todos los registros"} ({total})
         </div>
         {loading ? (
           <div className="flex flex-col gap-3 p-4">
@@ -882,17 +967,25 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
               <EmptyMedia variant="icon">
                 <ClipboardListIcon />
               </EmptyMedia>
-              <EmptyTitle>{filtered ? "No approval records match the filter criteria" : "No Approval Records Yet"}</EmptyTitle>
+              <EmptyTitle>
+                {filtered ? "Ningún registro coincide con los filtros" : "Aún no hay aprobaciones"}
+              </EmptyTitle>
               <EmptyDescription>
                 {filtered
-                  ? "Adjust approval status or decision source, or clear the filter to view all records."
-                  : "Records appear here after a rule or model makes an approval decision."}
+                  ? "Cambia el estado o el origen de la decisión, o limpia los filtros para ver todo."
+                  : "Los registros aparecen aquí cuando una regla o el modelo toma una decisión."}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : null}
         {rows.length ? (
-          <ApprovalTable rows={rows} busy={deciding} decide={decide} revision={revision} label="Approval Record List" />
+          <ApprovalTable
+            rows={rows}
+            busy={deciding}
+            decide={decide}
+            revision={revision}
+            label="Lista de aprobaciones"
+          />
         ) : null}
         {!loading && !error ? (
           <TablePagination

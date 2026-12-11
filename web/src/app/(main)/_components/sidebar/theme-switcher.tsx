@@ -21,14 +21,14 @@ export function ThemeSwitcher() {
   };
 
   return (
-    <Button size="icon" onClick={cycleTheme} aria-label={`Current theme: ${themeMode}. Click to cycle themes`}>
-      {/* SYSTEM */}
+    <Button size="icon" onClick={cycleTheme} aria-label={`Tema actual: ${themeMode}. Haz clic para cambiarlo`}>
+      {/* SISTEMA */}
       <Monitor className="hidden [html[data-theme-mode=system]_&]:block" />
 
-      {/* DARK (resolved) */}
+      {/* OSCURO (resuelto) */}
       <Sun className="hidden dark:block [html[data-theme-mode=system]_&]:hidden" />
 
-      {/* LIGHT (resolved) */}
+      {/* CLARO (resuelto) */}
       <Moon className="block dark:hidden [html[data-theme-mode=system]_&]:hidden" />
     </Button>
   );

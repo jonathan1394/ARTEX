@@ -174,11 +174,11 @@ func TestDeepenFindingCreatesAuditedIntentAndRevivesTask(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // admission is exercised without starting background planner/worker work
+	cancel() // la admisión se prueba sin iniciar trabajo de planner/worker en segundo plano
 	s := &Server{m: m, engine: NewEngine(m), ctx: ctx}
 	live, unsubscribe := s.engine.Broadcaster().Subscribe(task.ID)
 	defer unsubscribe()
-	body := bytes.NewBufferString(`{"description":"验证完整利用链并保留可复现证据"}`)
+	body := bytes.NewBufferString(`{"description":"Verificar la cadena de explotación completa y conservar evidencia reproducible"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/exploration/findings/1/deepen", body)
 	req.SetPathValue("id", strconv.FormatInt(findingID, 10))
 	rec := httptest.NewRecorder()
@@ -216,7 +216,7 @@ func TestDeepenFindingCreatesAuditedIntentAndRevivesTask(t *testing.T) {
 	var persistedAudit db.Activity
 	auditCount := 0
 	for _, item := range activity {
-		if item.Worker == "system" && strings.Contains(item.Summary, "人工提交漏洞深入利用意图") {
+		if item.Worker == "system" && strings.Contains(item.Summary, "Intención de explotación en profundidad enviada manualmente") {
 			persistedAudit = item
 			auditCount++
 		}
@@ -239,8 +239,8 @@ func TestDeepenFindingCreatesAuditedIntentAndRevivesTask(t *testing.T) {
 	default:
 	}
 
-	// The retained finding can no longer be deepened after its task and node are
-	// deleted; this must be a conflict rather than silently creating orphan work.
+	// El hallazgo conservado ya no se puede profundizar después de eliminar su tarea y su nodo;
+	// debe ser un conflicto en vez de crear en silencio trabajo huérfano.
 	if err := m.pg.DeleteTask(taskID); err != nil {
 		t.Fatal(err)
 	}
@@ -309,8 +309,8 @@ func TestDeepenAdmissionFailureDiscardsFollowUpIntent(t *testing.T) {
 	if err := m.SetTaskStatus(task.ID, "done"); err != nil {
 		t.Fatal(err)
 	}
-	// Keep the in-memory handle and graph available while forcing the atomic
-	// admission UPDATE to reject this soft-deleted row.
+	// Mantiene disponibles el manejador en memoria y el grafo mientras fuerza al
+	// UPDATE atómico de admisión a rechazar esta fila con borrado lógico.
 	if _, err := m.pg.Exec(`UPDATE tasks SET deleted_at=now() WHERE id=$1`, taskID); err != nil {
 		t.Fatal(err)
 	}

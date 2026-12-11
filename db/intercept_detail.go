@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// InterceptContextEntry is a bounded, recorded session event, not model reasoning.
+// InterceptContextEntry es un evento de sesión registrado y acotado, no razonamiento del modelo.
 type InterceptContextEntry struct {
 	Kind      string `json:"kind"`
 	Tool      string `json:"tool,omitempty"`
@@ -16,8 +16,8 @@ type InterceptContextEntry struct {
 	Truncated bool   `json:"truncated,omitempty"`
 }
 
-// InterceptAudit is captured at review time. It is deliberately excluded from
-// polling/list responses; old rows have no audit instead of reconstructed data.
+// InterceptAudit se captura en el momento de la revisión. Se excluye a propósito de las respuestas
+// de sondeo/listado; las filas antiguas no tienen auditoría en lugar de datos reconstruidos.
 type InterceptAudit struct {
 	RunID            string                  `json:"run_id,omitempty"`
 	ToolUseID        string                  `json:"tool_use_id,omitempty"`
@@ -71,8 +71,9 @@ func (d *DB) GetInterceptDetail(id int64) (*InterceptDetail, error) {
 	return &out, nil
 }
 
-// ResolveIntercept atomically settles a pending request. A timeout cannot
-// overwrite a human decision and repeat decisions cannot rewrite history.
+// ResolveIntercept resuelve de forma atómica una solicitud pendiente. Un vencimiento de tiempo
+// límite no puede sobrescribir una decisión humana y las decisiones repetidas no pueden reescribir
+// el historial.
 func (d *DB) ResolveIntercept(id int64, status, action, reason string) (bool, error) {
 	execution := "not_executed"
 	if action == "allow" {
@@ -96,8 +97,8 @@ func (d *DB) ResolveIntercept(id int64, status, action, reason string) (bool, er
 	return n == 1, err
 }
 
-// CompleteIntercept only updates the exact recorded call after it was allowed.
-// A blocked tool_result must never be presented as a failed execution.
+// CompleteIntercept solo actualiza la llamada exacta registrada, después de que se permitió.
+// Un tool_result bloqueado nunca debe presentarse como una ejecución fallida.
 func (d *DB) CompleteIntercept(id int64, runID, toolUseID, status, output string, truncated bool) error {
 	patch, err := json.Marshal(map[string]any{
 		"execution_status": status, "output": output, "output_truncated": truncated,

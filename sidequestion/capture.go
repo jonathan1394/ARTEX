@@ -1,5 +1,5 @@
-// Package sidequestion captures immutable main-agent checkpoints. It never owns
-// an agent session or a tool executor.
+// Package sidequestion captura checkpoints inmutables del agente principal. Nunca es dueño de
+// una sesión de agente ni de un ejecutor de herramientas.
 package sidequestion
 
 import (
@@ -32,7 +32,7 @@ func (p Parent) Key() string {
 	return fmt.Sprintf("task-%d-exp-%d-main", p.TaskID, p.ExplorationID)
 }
 
-// Model contains only configuration identity, never credentials or proxy URLs.
+// Model contiene solo la identidad de la configuración, nunca credenciales ni URL de proxy.
 type Model struct {
 	ProfileID    int64  `json:"profile_id"`
 	Name         string `json:"name"`
@@ -80,8 +80,8 @@ type Capture struct {
 	last    *Snapshot
 }
 
-// Attach uses QueryDeps rather than a global provider hook so compaction and
-// other auxiliary completions cannot replace the main conversation checkpoint.
+// Attach usa QueryDeps en lugar de un hook global del proveedor para que compaction y otras
+// completions auxiliares no puedan reemplazar el checkpoint de la conversación principal.
 func Attach(ctx context.Context, parent Parent, deps harness.QueryDeps, provider llm.Provider) (context.Context, harness.QueryDeps) {
 	publish, _ := ctx.Value(publisherKey{}).(Publisher)
 	if publish == nil {
@@ -108,7 +108,7 @@ func (c *Capture) save(req llm.CompletionRequest, model Model) {
 	copy, err := CloneRequest(req)
 	if err != nil {
 		return
-	} // Observability must not break the main run.
+	} // La observabilidad no debe romper la ejecución principal.
 	c.mu.Lock()
 	c.version++
 	s := Snapshot{Parent: c.parent, RunID: c.runID, Version: c.version, CapturedAt: time.Now().UTC(), Model: model, Request: copy}
@@ -117,8 +117,9 @@ func (c *Capture) save(req llm.CompletionRequest, model Model) {
 	c.publish(s)
 }
 
-// Finish adds tool results that landed after the final model request. Norma's
-// first API message is its host reminder, absent from Terminal.Messages.
+// Finish agrega los resultados de herramientas que llegaron después de la última petición al
+// modelo. El primer mensaje de API de Norma es su recordatorio del host, que no está en
+// Terminal.Messages.
 func Finish(ctx context.Context, messages []llm.Message) {
 	c, _ := ctx.Value(captureKey{}).(*Capture)
 	if c == nil {
@@ -144,7 +145,8 @@ type boundProvider struct {
 	model Model
 }
 
-// Bind belongs immediately around a concrete provider, inside any routing pool.
+// Bind va inmediatamente alrededor de un proveedor concreto, dentro de cualquier pool de
+// enrutamiento.
 func Bind(inner llm.Provider, model Model) llm.Provider { return &boundProvider{inner, model} }
 
 func (p *boundProvider) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {

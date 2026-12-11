@@ -12,47 +12,29 @@ import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
 import type { Agent, Tool } from "@/lib/types";
 
-// Traffic tools are host tools gated by the global 流量捕获 switch: bindable, but
-// only usable when capture is on. Keep in sync with traffic.SeedToolMetas.
+// Las herramientas de tráfico son herramientas del host controladas por el interruptor global «Captura de
+// tráfico»: se pueden vincular, pero solo se pueden usar con la captura activada. Mantenlo sincronizado con traffic.SeedToolMetas.
 const TRAFFIC_TOOL_KEYS = new Set(["traffic_search", "traffic_get"]);
 
-// paramRows flattens schema.properties into an ordered row list for editing.
-// name/type/required are read-only (welded to the Go handler); description/default
-// are editable. Non-scalar params (array/object) can't carry an editable default.
-// parentKey is set for rows that live inside an array param's items.properties.
+// paramRows aplana schema.properties en una lista ordenada de filas para editar.
+// name/type/required son de solo lectura (están ligados al manejador de Go); description/default
+// se pueden editar. Los parámetros no escalares (array/object) no pueden llevar un default editable.
+// parentKey se define en las filas que están dentro de items.properties de un parámetro array.
 type ParamRow = {
   name: string;
   type: string;
   required: boolean;
   description: string;
-  defaultStr: string; // "" = no default declared
+  defaultStr: string; // "" = sin default declarado
   scalar: boolean;
-  parentKey?: string; // set when this is a sub-field of an array param's items
+  parentKey?: string; // definido cuando es un subcampo de items en un parámetro array
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -64,13 +46,14 @@ function toRows(schema: Record<string, any>): ParamRow[] {
     const type = String(p?.type ?? "");
     const hasDefault = p != null && "default" in p && (p as Record<string, unknown>).default != null;
     rows.push({
-      name, type,
+      name,
+      type,
       required: required.has(name),
       description: String(p?.description ?? ""),
       defaultStr: hasDefault ? String((p as Record<string, unknown>).default) : "",
       scalar: ["string", "integer", "number", "boolean"].includes(type),
     });
-    // Expand items.properties for array params so sub-fields are editable.
+    // Expande items.properties en los parámetros array para que los subcampos se puedan editar.
     if (type === "array") {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const itemProps = (p as any)?.items?.properties as Record<string, Record<string, unknown>> | undefined;
@@ -81,7 +64,8 @@ function toRows(schema: Record<string, any>): ParamRow[] {
           const subType = String((subP as Record<string, unknown>)?.type ?? "");
           const subHasDefault = subP != null && "default" in subP && subP.default != null;
           rows.push({
-            name: subName, type: subType,
+            name: subName,
+            type: subType,
             required: itemRequired.has(subName),
             description: String(subP?.description ?? ""),
             defaultStr: subHasDefault ? String(subP.default) : "",
@@ -95,8 +79,8 @@ function toRows(schema: Record<string, any>): ParamRow[] {
   return rows;
 }
 
-// coerceDefault turns the edited default string back into a typed JSON value, or
-// undefined to drop the "default" key entirely.
+// coerceDefault convierte la cadena default editada otra vez en un valor JSON con tipo, o en
+// undefined para quitar por completo la clave "default".
 function coerceDefault(type: string, raw: string): unknown {
   const s = raw.trim();
   if (s === "") return undefined;
@@ -108,14 +92,14 @@ function coerceDefault(type: string, raw: string): unknown {
   return raw;
 }
 
-// applyRows writes edited rows back into a deep-copied schema (structure untouched).
+// applyRows escribe las filas editadas en una copia profunda del schema (sin tocar la estructura).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function applyRows(schema: Record<string, any>, rows: ParamRow[]): Record<string, any> {
   const next = structuredClone(schema ?? {});
   const props = (next.properties ?? {}) as Record<string, Record<string, unknown>>;
   for (const r of rows) {
     if (r.parentKey) {
-      // Sub-field of an array param's items.properties
+      // Subcampo de items.properties en un parámetro array
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const parent = props[r.parentKey] as any;
       const subP = parent?.items?.properties?.[r.name] as Record<string, unknown> | undefined;
@@ -140,7 +124,7 @@ function applyRows(schema: Record<string, any>, rows: ParamRow[]): Record<string
   return next;
 }
 
-// ToolEditor is the full edit form for one tool, rendered inside the drawer.
+// ToolEditor es el formulario completo de edición de una herramienta; se muestra dentro del panel lateral.
 function ToolEditor({
   tool,
   agents,
@@ -154,7 +138,7 @@ function ToolEditor({
   onSaved: () => void;
   onClose: () => void;
 }) {
-  // traffic tools can't be bound/enabled until the global 流量捕获 switch is on.
+  // las herramientas de tráfico no se pueden vincular/activar hasta encender el interruptor global «Captura de tráfico».
   const trafficGated = TRAFFIC_TOOL_KEYS.has(tool.key) && !captureOn;
   const [description, setDescription] = React.useState(tool.description);
   const [bound, setBound] = React.useState<string[]>(tool.agents);
@@ -164,8 +148,7 @@ function ToolEditor({
 
   const setRow = (i: number, patch: Partial<ParamRow>) =>
     setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  const toggleAgent = (k: string) =>
-    setBound((b) => (b.includes(k) ? b.filter((x) => x !== k) : [...b, k]));
+  const toggleAgent = (k: string) => setBound((b) => (b.includes(k) ? b.filter((x) => x !== k) : [...b, k]));
 
   async function save() {
     setSaving(true);
@@ -176,11 +159,11 @@ function ToolEditor({
         agents: bound,
         enabled,
       });
-      toast.success(`Saved tool “${tool.key}”`);
+      toast.success(`Herramienta “${tool.key}” guardada`);
       onSaved();
       onClose();
     } catch (e) {
-      toast.error("Save failed: " + (e as Error).message);
+      toast.error("No se pudo guardar: " + (e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -188,11 +171,11 @@ function ToolEditor({
   async function reset() {
     try {
       await api.resetTool(tool.key);
-      toast.success(`Restored “${tool.key}” to the code default`);
+      toast.success(`“${tool.key}” volvió a los valores del código`);
       onSaved();
       onClose();
     } catch (e) {
-      toast.error("Restore failed: " + (e as Error).message);
+      toast.error("No se pudo restaurar: " + (e as Error).message);
     }
   }
 
@@ -201,13 +184,16 @@ function ToolEditor({
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4">
         {trafficGated && (
           <div className="border-amber-500/40 bg-amber-500/10 text-muted-foreground rounded-md border px-3 py-2 text-xs">
-            This tool depends on <b>traffic capture</b>. Please enable traffic capture in “System Settings” first, then bind it to an Agent and enable it.
+            Esta herramienta depende de la <b>captura de tráfico</b>. Primero actívala en “Ajustes del sistema” y luego
+            vincula la herramienta a un agente y habilítala.
           </div>
         )}
-        {/* binding + switch */}
+        {/* vinculación + interruptor */}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <div className="grid gap-1.5">
-            <Label className="text-muted-foreground text-xs">Bind Agent (determines which agents receive this tool) Agent)</Label>
+            <Label className="text-muted-foreground text-xs">
+              Agentes vinculados (definen qué agentes reciben esta herramienta)
+            </Label>
             <div className="flex flex-wrap gap-3">
               {agents.map((ag) => (
                 <label key={ag.key} className="flex items-center gap-2 text-sm">
@@ -220,20 +206,20 @@ function ToolEditor({
                   <span className="text-muted-foreground font-mono text-xs">{ag.key}</span>
                 </label>
               ))}
-              {agents.length === 0 && <span className="text-muted-foreground text-xs">(None Agent)</span>}
+              {agents.length === 0 && <span className="text-muted-foreground text-xs">(Sin agentes)</span>}
             </div>
           </div>
           <div className="flex items-center gap-2">
             <Switch checked={enabled} onCheckedChange={setEnabled} id={`en-${tool.key}`} />
             <Label htmlFor={`en-${tool.key}`} className="text-sm">
-              Enable
+              Activar
             </Label>
           </div>
         </div>
 
-        {/* description */}
+        {/* descripción */}
         <div className="grid gap-1.5">
-          <Label className="text-muted-foreground text-xs">Tool description (sent to model)</Label>
+          <Label className="text-muted-foreground text-xs">Descripción de la herramienta (se envía al modelo)</Label>
           <Textarea
             className="font-mono text-xs"
             rows={6}
@@ -242,18 +228,18 @@ function ToolEditor({
           />
         </div>
 
-        {/* params */}
+        {/* parámetros */}
         <div className="grid gap-2">
           <Label className="text-muted-foreground text-xs">
-            Parameters (name/type/required/read-only; description and default value editable)
+            Parámetros (nombre/tipo/obligatorio son de solo lectura; descripción y valor predeterminado se pueden
+            editar)
           </Label>
-          {rows.length === 0 && <span className="text-muted-foreground text-xs">(No parameters)</span>}
+          {rows.length === 0 && <span className="text-muted-foreground text-xs">(Sin parámetros)</span>}
           {rows.map((r, i) => (
             <div
               key={(r.parentKey ?? "") + "." + r.name}
-              className={r.parentKey
-                ? "border-l-2 border-muted ml-3 pl-3 grid gap-2 py-2"
-                : "grid gap-2 rounded-md border p-3"
+              className={
+                r.parentKey ? "border-l-2 border-muted ml-3 pl-3 grid gap-2 py-2" : "grid gap-2 rounded-md border p-3"
               }
             >
               <div className="flex flex-wrap items-center gap-2">
@@ -264,16 +250,14 @@ function ToolEditor({
                 </Badge>
                 {r.required && (
                   <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-                    Required
+                    Obligatorio
                   </Badge>
                 )}
-                {r.parentKey && (
-                  <span className="text-muted-foreground text-[10px]">items Subfield</span>
-                )}
+                {r.parentKey && <span className="text-muted-foreground text-[10px]">subcampo de items</span>}
               </div>
               <div className="grid gap-2">
                 <div className="grid gap-1">
-                  <Label className="text-muted-foreground text-[11px]">Description</Label>
+                  <Label className="text-muted-foreground text-[11px]">Descripción</Label>
                   <Input
                     className="text-xs"
                     value={r.description}
@@ -281,10 +265,14 @@ function ToolEditor({
                   />
                 </div>
                 <div className="grid gap-1">
-                  <Label className="text-muted-foreground text-[11px]">Default value</Label>
+                  <Label className="text-muted-foreground text-[11px]">Valor predeterminado</Label>
                   <Input
                     className="text-xs"
-                    placeholder={r.scalar ? "(Empty = no default) : Scalar-only support)" : "Scalar only supported"}
+                    placeholder={
+                      r.scalar
+                        ? "(Vacío = sin valor predeterminado; solo admite valores escalares)"
+                        : "Solo admite valores escalares"
+                    }
                     disabled={!r.scalar}
                     value={r.defaultStr}
                     onChange={(e) => setRow(i, { defaultStr: e.target.value })}
@@ -299,17 +287,17 @@ function ToolEditor({
       <Separator className="mt-4" />
       <div className="flex flex-wrap gap-2 p-4">
         <Button size="sm" onClick={save} disabled={saving}>
-          <SaveIcon /> Save
+          <SaveIcon /> Guardar
         </Button>
         <Button size="sm" variant="outline" onClick={reset}>
-          <RotateCcwIcon /> Reset to default
+          <RotateCcwIcon /> Restaurar predeterminado
         </Button>
       </div>
     </div>
   );
 }
 
-// ToolGridCard is one clickable tile in the catalog grid.
+// ToolGridCard es una tarjeta con clic en la cuadrícula del catálogo.
 function ToolGridCard({ tool, onClick }: { tool: Tool; onClick: () => void }) {
   return (
     <button
@@ -321,11 +309,11 @@ function ToolGridCard({ tool, onClick }: { tool: Tool; onClick: () => void }) {
         <span className="font-mono text-sm font-medium">{tool.key}</span>
         {tool.system ? (
           <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-            System
+            Sistema
           </Badge>
         ) : (
           <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-            Custom · {tool.kind}
+            Personalizada · {tool.kind}
           </Badge>
         )}
         {tool.deferred && (
@@ -335,23 +323,21 @@ function ToolGridCard({ tool, onClick }: { tool: Tool; onClick: () => void }) {
         )}
         {!tool.enabled && (
           <Badge variant="outline" className="text-destructive px-1.5 py-0 text-[10px]">
-            Disabled
+            Desactivado
           </Badge>
         )}
         <Badge
           variant="secondary"
           className="ml-auto px-1.5 py-0 text-[10px] tabular-nums"
-          title={`Total calls ${tool.calls ?? 0} times`}
+          title={`${tool.calls ?? 0} llamadas en total`}
         >
-          Invocation {tool.calls ?? 0}
+          Llamadas {tool.calls ?? 0}
         </Badge>
       </div>
-      <p className="text-muted-foreground line-clamp-1 h-4 text-xs">
-        {tool.description || "(No description)"}
-      </p>
+      <p className="text-muted-foreground line-clamp-1 h-4 text-xs">{tool.description || "(Sin descripción)"}</p>
       <div className="mt-auto flex flex-wrap gap-1 pt-1">
         {tool.agents.length === 0 && (
-          <span className="text-muted-foreground text-[10px]">(Unbound Agent)</span>
+          <span className="text-muted-foreground text-[10px]">(Sin agentes vinculados)</span>
         )}
         {tool.agents.map((a) => (
           <Badge key={a} variant="outline" className="px-1.5 py-0 text-[10px]">
@@ -371,45 +357,59 @@ export default function ToolsPage() {
   const [customEdit, setCustomEdit] = React.useState<Tool | "new" | null>(null);
 
   const reload = React.useCallback(() => {
-    api.tools().then(setTools).catch(() => setTools([]));
+    api
+      .tools()
+      .then(setTools)
+      .catch(() => setTools([]));
   }, []);
   React.useEffect(() => {
     reload();
-    api.agents().then(setAgents).catch(() => {});
-    api.settings().then((s) => setCaptureOn(!!s.traffic_capture)).catch(() => {});
+    api
+      .agents()
+      .then(setAgents)
+      .catch(() => {});
+    api
+      .settings()
+      .then((s) => setCaptureOn(!!s.traffic_capture))
+      .catch(() => {});
   }, [reload]);
 
   const [query, setQuery] = React.useState("");
 
   const selected = tools.find((t) => t.key === selectedKey) ?? null;
-  const matchTool = React.useCallback((t: Tool) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      t.key.toLowerCase().includes(q) ||
-      t.description.toLowerCase().includes(q) ||
-      t.agents.some((a) => a.toLowerCase().includes(q))
-    );
-  }, [query]);
+  const matchTool = React.useCallback(
+    (t: Tool) => {
+      const q = query.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        t.key.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q) ||
+        t.agents.some((a) => a.toLowerCase().includes(q))
+      );
+    },
+    [query],
+  );
   const systemTools = tools.filter((t) => t.system && matchTool(t));
   const customTools = tools.filter((t) => !t.system && matchTool(t));
   const allSystemCount = tools.filter((t) => t.system).length;
   const allCustomCount = tools.filter((t) => !t.system).length;
-  // clicking a built-in tool opens the binding drawer; a custom tool opens its full editor.
+  // al hacer clic en una herramienta integrada se abre el panel de vinculación; una personalizada abre su editor completo.
   const openTool = (t: Tool) => (t.system ? setSelectedKey(t.key) : setCustomEdit(t));
 
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Tool</h1>
-          <p className="text-muted-foreground text-sm">Description/binding of system tools and custom tools(command/script/http)</p>
+          <h1 className="text-xl font-semibold tracking-tight">Herramienta</h1>
+          <p className="text-muted-foreground text-sm">
+            Descripción y vinculación de las herramientas del sistema y personalizadas (command/script/http)
+          </p>
         </div>
         <div className="relative w-64">
           <SearchIcon className="text-muted-foreground absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2" />
           <Input
             className="h-8 pl-8 text-sm"
-            placeholder="Search tool name, description, Agent…"
+            placeholder="Buscar nombre, descripción, agente…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -418,24 +418,26 @@ export default function ToolsPage() {
 
       <Tabs defaultValue="system">
         <TabsList>
-          <TabsTrigger value="system">System tool</TabsTrigger>
-          <TabsTrigger value="custom">Custom tool</TabsTrigger>
+          <TabsTrigger value="system">Herramientas del sistema</TabsTrigger>
+          <TabsTrigger value="custom">Herramientas personalizadas</TabsTrigger>
         </TabsList>
 
         <TabsContent value="system">
           <Card>
             <CardHeader>
-              <CardTitle>System tool</CardTitle>
+              <CardTitle>Herramientas del sistema</CardTitle>
               <CardDescription>
                 {query.trim()
-                  ? `${systemTools.length} / ${allSystemCount} matches, click card to edit description, default parameters, and bind to Agent`
-                  : `Total ${allSystemCount} items, click card to edit description, default parameters, and bind to Agent`}
+                  ? `${systemTools.length} / ${allSystemCount} coincidencias; haz clic en una tarjeta para editar la descripción, los parámetros y los agentes`
+                  : `${allSystemCount} en total; haz clic en una tarjeta para editar la descripción, los parámetros y los agentes`}
               </CardDescription>
             </CardHeader>
             <CardContent>
               {systemTools.length === 0 ? (
                 <p className="text-muted-foreground py-6 text-center text-sm">
-                  {query.trim() ? "No matching system tool" : "(No system tools available yet, waiting for backend seed)"}
+                  {query.trim()
+                    ? "Ninguna herramienta del sistema coincide"
+                    : "(Aún no hay herramientas del sistema; esperando la carga inicial del servidor)"}
                 </p>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -453,22 +455,24 @@ export default function ToolsPage() {
             <CardHeader>
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <CardTitle>Custom tool</CardTitle>
+                  <CardTitle>Herramientas personalizadas</CardTitle>
                   <CardDescription>
                     {query.trim()
-                      ? `shell/command/script/http: ${customTools.length} / ${allCustomCount} matches, click card to edit`
-                      : `shell(bash Declaration / command (command) / script (Python) / http (API), total $allCustomCount}, click the card to edit ${allCustomCount} items, click card to edit`}
+                      ? `shell/command/script/http: ${customTools.length} / ${allCustomCount} coincidencias; haz clic en una tarjeta para editarla`
+                      : `shell (declaración bash) / command (comando) / script (Python) / http (API): ${allCustomCount} en total; haz clic en una tarjeta para editarla`}
                   </CardDescription>
                 </div>
                 <Button size="sm" onClick={() => setCustomEdit("new")}>
-                  <PlusIcon /> Create custom tool
+                  <PlusIcon /> Crear herramienta personalizada
                 </Button>
               </div>
             </CardHeader>
             <CardContent>
               {customTools.length === 0 ? (
                 <p className="text-muted-foreground py-6 text-center text-sm">
-                  {query.trim() ? "No matching custom tool" : "(No custom tools yet, click “Create custom tool” in the top-right)"}
+                  {query.trim()
+                    ? "Ninguna herramienta personalizada coincide"
+                    : "(Aún no hay herramientas personalizadas; haz clic en “Crear herramienta personalizada” arriba a la derecha)"}
                 </p>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -483,15 +487,14 @@ export default function ToolsPage() {
       </Tabs>
 
       <Sheet open={!!selected} onOpenChange={(o) => !o && setSelectedKey(null)}>
-        <SheetContent
-          side="right"
-          className="gap-0 p-0 data-[side=right]:w-[30vw] data-[side=right]:sm:max-w-[30vw]"
-        >
+        <SheetContent side="right" className="gap-0 p-0 data-[side=right]:w-[30vw] data-[side=right]:sm:max-w-[30vw]">
           {selected && (
             <>
               <SheetHeader className="px-4">
                 <SheetTitle className="font-mono">{selected.key}</SheetTitle>
-                <SheetDescription>Edit description, default parameters, and bind to Agent</SheetDescription>
+                <SheetDescription>
+                  Edita la descripción, los parámetros predeterminados y los agentes vinculados
+                </SheetDescription>
               </SheetHeader>
               <ToolEditor
                 key={selected.key}
@@ -519,7 +522,7 @@ export default function ToolsPage() {
   );
 }
 
-// ---- 自定义工具编辑器 ----
+// ---- Editor de herramientas personalizadas ----
 
 type ExecState = {
   command: string;
@@ -550,7 +553,15 @@ function CustomToolDialog({
   const [description, setDescription] = React.useState("");
   const [kind, setKind] = React.useState<"shell" | "command" | "script" | "http">("shell");
   const [ex, setEx] = React.useState<ExecState>({
-    command: "", code: "", method: "GET", url: "", headers: "", body: "", timeout_ms: "", proxy: "", use_recording_proxy: false,
+    command: "",
+    code: "",
+    method: "GET",
+    url: "",
+    headers: "",
+    body: "",
+    timeout_ms: "",
+    proxy: "",
+    use_recording_proxy: false,
   });
   const [schemaText, setSchemaText] = React.useState("");
   const [bound, setBound] = React.useState<string[]>([]);
@@ -561,14 +572,30 @@ function CustomToolDialog({
   const [testing, setTesting] = React.useState(false);
   const [testResult, setTestResult] = React.useState<{ output: string; is_error: boolean } | null>(null);
 
-  // (re)load form state when opening.
+  // (vuelve a) cargar el estado del formulario al abrir.
   React.useEffect(() => {
     if (!edit) return;
-    setParamsText(""); setTestResult(null);
+    setParamsText("");
+    setTestResult(null);
     if (edit === "new") {
-      setKey(""); setDescription(""); setKind("shell");
-      setEx({ command: "", code: "", method: "GET", url: "", headers: "", body: "", timeout_ms: "", proxy: "", use_recording_proxy: false });
-      setSchemaText(""); setBound([]); setDeferred(false); setEnabled(true);
+      setKey("");
+      setDescription("");
+      setKind("shell");
+      setEx({
+        command: "",
+        code: "",
+        method: "GET",
+        url: "",
+        headers: "",
+        body: "",
+        timeout_ms: "",
+        proxy: "",
+        use_recording_proxy: false,
+      });
+      setSchemaText("");
+      setBound([]);
+      setDeferred(false);
+      setEnabled(true);
       return;
     }
     const t = edit;
@@ -602,39 +629,69 @@ function CustomToolDialog({
     if (kind === "script") return { code: ex.code, timeout_ms: t };
     let headers: Record<string, string> = {};
     if (ex.headers.trim()) {
-      try { headers = JSON.parse(ex.headers); } catch { /* validated on save */ }
+      try {
+        headers = JSON.parse(ex.headers);
+      } catch {
+        /* se valida al guardar */
+      }
     }
-    return { method: ex.method, url: ex.url, headers, body: ex.body, timeout_ms: t, proxy: ex.proxy, use_recording_proxy: ex.use_recording_proxy };
+    return {
+      method: ex.method,
+      url: ex.url,
+      headers,
+      body: ex.body,
+      timeout_ms: t,
+      proxy: ex.proxy,
+      use_recording_proxy: ex.use_recording_proxy,
+    };
   }
 
   async function save() {
     if (isNew && !/^[a-z][a-z0-9_]*$/.test(key.trim())) {
-      toast.error("key Must start with a lowercase letter; only lowercase letters, numbers, or underscores allowed");
+      toast.error("La clave debe empezar con minúscula y solo contener minúsculas, números o guiones bajos");
       return;
     }
     let schema: Record<string, unknown> = {};
     if (schemaText.trim()) {
-      try { schema = JSON.parse(schemaText); } catch { toast.error("Parameter JSON Schema format error"); return; }
+      try {
+        schema = JSON.parse(schemaText);
+      } catch {
+        toast.error("Error de formato en el JSON Schema de parámetros");
+        return;
+      }
     }
     if (kind === "http" && ex.headers.trim()) {
-      try { JSON.parse(ex.headers); } catch { toast.error("headers JSON Format error"); return; }
+      try {
+        JSON.parse(ex.headers);
+      } catch {
+        toast.error("Error de formato JSON en headers");
+        return;
+      }
     }
     if (kind === "http") {
       const props = (schema as { properties?: Record<string, unknown> }).properties;
       if (!props || Object.keys(props).length === 0) {
-        toast.error("http Tool must provide parameter JSON Schema (including properties, cannot be empty)");
+        toast.error("Las herramientas http requieren un JSON Schema de parámetros (con properties, no vacío)");
         return;
       }
     }
     setSaving(true);
-    const payload = { description, schema: kind === "shell" ? {} : schema, agents: bound, enabled, kind, exec: buildExec(), deferred: kind === "shell" ? false : deferred };
+    const payload = {
+      description,
+      schema: kind === "shell" ? {} : schema,
+      agents: bound,
+      enabled,
+      kind,
+      exec: buildExec(),
+      deferred: kind === "shell" ? false : deferred,
+    };
     try {
       if (isNew) await api.createCustomTool({ key: key.trim(), ...payload });
       else await api.updateCustomTool(tool!.key, payload);
-      toast.success(isNew ? "Custom tool created" : "Saved");
+      toast.success(isNew ? "Herramienta personalizada creada" : "Guardado");
       onSaved();
     } catch (e) {
-      toast.error("Save failed: " + (e as Error).message);
+      toast.error("No se pudo guardar: " + (e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -643,21 +700,31 @@ function CustomToolDialog({
     if (!tool) return;
     try {
       await api.deleteCustomTool(tool.key);
-      toast.success("Deleted");
+      toast.success("Eliminada");
       onSaved();
     } catch (e) {
-      toast.error("Delete failed: " + (e as Error).message);
+      toast.error("No se pudo eliminar: " + (e as Error).message);
     }
   }
-  // runTest dry-runs the CURRENT form (unsaved) with the sample params, so a
-  // template/script/request can be debugged before saving.
+  // runTest ejecuta una prueba con el formulario ACTUAL (sin guardar) y los parámetros de ejemplo, para
+  // poder depurar una plantilla/script/solicitud antes de guardar.
   async function runTest() {
     let params: Record<string, unknown> = {};
     if (paramsText.trim()) {
-      try { params = JSON.parse(paramsText); } catch { toast.error("Test parameter JSON format error"); return; }
+      try {
+        params = JSON.parse(paramsText);
+      } catch {
+        toast.error("Error de formato JSON en los parámetros de prueba");
+        return;
+      }
     }
     if (kind === "http" && ex.headers.trim()) {
-      try { JSON.parse(ex.headers); } catch { toast.error("headers JSON Format error"); return; }
+      try {
+        JSON.parse(ex.headers);
+      } catch {
+        toast.error("Error de formato JSON en headers");
+        return;
+      }
     }
     setTesting(true);
     setTestResult(null);
@@ -678,81 +745,130 @@ function CustomToolDialog({
         className="flex flex-col gap-0 p-0 data-[side=right]:w-[45vw] data-[side=right]:sm:max-w-[45vw] data-[side=right]:min-w-[480px]"
       >
         <SheetHeader className="px-4">
-          <SheetTitle>{isNew ? "Create custom tool" : `Edit ${tool?.key}`}</SheetTitle>
-          <SheetDescription>shell = bash environment declaration (name + description only; tells the model it can be called in bash); command/script/http require execution specifications.</SheetDescription>
+          <SheetTitle>{isNew ? "Crear herramienta personalizada" : `Editar ${tool?.key}`}</SheetTitle>
+          <SheetDescription>
+            shell = declaración del entorno bash (solo nombre y descripción; indica al modelo que puede usarla en bash);
+            command/script/http requieren definir cómo se ejecutan.
+          </SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
           <div className="grid gap-1.5">
-            <Label className="text-xs">Key</Label>
-            <Input className="font-mono" placeholder="e.g. nmap_scan" value={key} disabled={!isNew}
-              onChange={(e) => setKey(e.target.value)} />
+            <Label className="text-xs">Clave</Label>
+            <Input
+              className="font-mono"
+              placeholder="p. ej., nmap_scan"
+              value={key}
+              disabled={!isNew}
+              onChange={(e) => setKey(e.target.value)}
+            />
           </div>
           <div className="grid gap-1.5">
-            <Label className="text-xs">Description (sent to model))</Label>
+            <Label className="text-xs">Descripción (se envía al modelo)</Label>
             <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
 
           <div className="grid gap-1.5">
-            <Label className="text-xs">Type</Label>
+            <Label className="text-xs">Tipo</Label>
             <Select value={kind} onValueChange={(v) => setKind(v as "shell" | "command" | "script" | "http")}>
-              <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-56">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
-                <SelectItem value="shell">shell (bash Environment declaration)</SelectItem>
-                <SelectItem value="command">command (shell Command template)</SelectItem>
-                <SelectItem value="script">script (Python Script)</SelectItem>
-                <SelectItem value="http">http (API Request)</SelectItem>
+                <SelectItem value="shell">shell (declaración del entorno bash)</SelectItem>
+                <SelectItem value="command">command (plantilla de comando de shell)</SelectItem>
+                <SelectItem value="script">script (script de Python)</SelectItem>
+                <SelectItem value="http">http (solicitud a una API)</SelectItem>
               </SelectContent>
             </Select>
             {kind === "shell" && (
-              <p className="text-muted-foreground text-xs">Suitable for well-known tools like nmap, sqlmap and ffuf: the model already knows their usage; just declare "can be called in bash". Name and description will be appended to the Bash tool description.</p>
+              <p className="text-muted-foreground text-xs">
+                Ideal para herramientas conocidas como nmap, sqlmap y ffuf: el modelo ya sabe usarlas, basta con
+                declarar que están disponibles en bash. El nombre y la descripción se agregan a la descripción de la
+                herramienta Bash.
+              </p>
             )}
           </div>
 
           {kind === "command" && (
             <div className="grid gap-1.5">
-              <Label className="text-xs">Command template (placeholder {"{param}"}, e.g. nmap -p {"{ports}"} {"{target}"})</Label>
-              <Textarea className="font-mono text-xs" rows={2} value={ex.command}
-                onChange={(e) => setEx({ ...ex, command: e.target.value })} />
+              <Label className="text-xs">
+                Plantilla del comando (marcador {"{param}"}, p. ej., nmap -p {"{ports}"} {"{target}"})
+              </Label>
+              <Textarea
+                className="font-mono text-xs"
+                rows={2}
+                value={ex.command}
+                onChange={(e) => setEx({ ...ex, command: e.target.value })}
+              />
             </div>
           )}
           {kind === "script" && (
             <div className="grid gap-1.5">
-              <Label className="text-xs">Python Body (parameters) stdin JSON / os.environ["TOOL_X"])</Label>
-              <Textarea className="font-mono text-xs" rows={10} value={ex.code}
-                placeholder={'import json,sys\nargs=json.load(sys.stdin)\nprint(...)'}
-                onChange={(e) => setEx({ ...ex, code: e.target.value })} />
+              <Label className="text-xs">Código Python (parámetros: JSON por stdin / os.environ["TOOL_X"])</Label>
+              <Textarea
+                className="font-mono text-xs"
+                rows={10}
+                value={ex.code}
+                placeholder={"import json,sys\nargs=json.load(sys.stdin)\nprint(...)"}
+                onChange={(e) => setEx({ ...ex, code: e.target.value })}
+              />
             </div>
           )}
           {kind === "http" && (
             <div className="grid gap-2">
               <div className="flex gap-2">
                 <div className="grid gap-1.5">
-                  <Label className="text-xs">Method</Label>
-                  <Input className="w-24" value={ex.method} onChange={(e) => setEx({ ...ex, method: e.target.value })} />
+                  <Label className="text-xs">Método</Label>
+                  <Input
+                    className="w-24"
+                    value={ex.method}
+                    onChange={(e) => setEx({ ...ex, method: e.target.value })}
+                  />
                 </div>
                 <div className="grid flex-1 gap-1.5">
-                  <Label className="text-xs">URL (Can contain {"{param}"})</Label>
-                  <Input className="font-mono text-xs" value={ex.url} onChange={(e) => setEx({ ...ex, url: e.target.value })} />
+                  <Label className="text-xs">URL (puede incluir {"{param}"})</Label>
+                  <Input
+                    className="font-mono text-xs"
+                    value={ex.url}
+                    onChange={(e) => setEx({ ...ex, url: e.target.value })}
+                  />
                 </div>
               </div>
               <div className="grid gap-1.5">
-                <Label className="text-xs">Headers (JSON, Can contain {"{param}"})</Label>
-                <Textarea className="font-mono text-xs" rows={2} value={ex.headers}
-                  placeholder={'{"Authorization": "Bearer {token}"}'} onChange={(e) => setEx({ ...ex, headers: e.target.value })} />
+                <Label className="text-xs">Headers (JSON, puede incluir {"{param}"})</Label>
+                <Textarea
+                  className="font-mono text-xs"
+                  rows={2}
+                  value={ex.headers}
+                  placeholder={'{"Authorization": "Bearer {token}"}'}
+                  onChange={(e) => setEx({ ...ex, headers: e.target.value })}
+                />
               </div>
               <div className="grid gap-1.5">
-                <Label className="text-xs">Body (Can contain {"{param}"})</Label>
-                <Textarea className="font-mono text-xs" rows={2} value={ex.body} onChange={(e) => setEx({ ...ex, body: e.target.value })} />
+                <Label className="text-xs">Body (puede incluir {"{param}"})</Label>
+                <Textarea
+                  className="font-mono text-xs"
+                  rows={2}
+                  value={ex.body}
+                  onChange={(e) => setEx({ ...ex, body: e.target.value })}
+                />
               </div>
               <div className="flex items-center gap-4">
                 <div className="grid gap-1.5">
-                  <Label className="text-xs">Proxy URL (empty = direct)</Label>
-                  <Input className="font-mono text-xs w-56" value={ex.proxy} onChange={(e) => setEx({ ...ex, proxy: e.target.value })} />
+                  <Label className="text-xs">URL del proxy (vacío = conexión directa)</Label>
+                  <Input
+                    className="font-mono text-xs w-56"
+                    value={ex.proxy}
+                    onChange={(e) => setEx({ ...ex, proxy: e.target.value })}
+                  />
                 </div>
                 <label className="mt-4 flex items-center gap-2 text-sm">
-                  <Checkbox checked={ex.use_recording_proxy} onCheckedChange={(v) => setEx({ ...ex, use_recording_proxy: !!v })} />
-                  Run log proxy
+                  <Checkbox
+                    checked={ex.use_recording_proxy}
+                    onCheckedChange={(v) => setEx({ ...ex, use_recording_proxy: !!v })}
+                  />
+                  Usar el proxy de grabación
                 </label>
               </div>
             </div>
@@ -761,8 +877,13 @@ function CustomToolDialog({
           {kind !== "shell" && (
             <div className="flex items-center gap-3">
               <div className="grid gap-1.5">
-                <Label className="text-xs">Timeout (ms, empty = default))</Label>
-                <Input type="number" className="w-32" value={ex.timeout_ms} onChange={(e) => setEx({ ...ex, timeout_ms: e.target.value })} />
+                <Label className="text-xs">Tiempo límite (ms, vacío = predeterminado)</Label>
+                <Input
+                  type="number"
+                  className="w-32"
+                  value={ex.timeout_ms}
+                  onChange={(e) => setEx({ ...ex, timeout_ms: e.target.value })}
+                />
               </div>
             </div>
           )}
@@ -770,21 +891,29 @@ function CustomToolDialog({
           {kind !== "shell" && (
             <div className="grid gap-1.5">
               <Label className="text-xs">
-                Parameter JSON Schema{kind === "http" ? "(http Tool required, must include properties)" : "(Parameter JSON Schema (http tools: required with properties; otherwise leave empty for auto-generated {args} wrapper) {args} Thin shell)"}
+                JSON Schema de parámetros
+                {kind === "http"
+                  ? "(obligatorio en herramientas http, debe incluir properties)"
+                  : "(vacío = se genera automáticamente una envoltura mínima {args})"}
               </Label>
-              <Textarea className="font-mono text-xs" rows={4} value={schemaText}
+              <Textarea
+                className="font-mono text-xs"
+                rows={4}
+                value={schemaText}
                 placeholder={'{"type":"object","properties":{"target":{"type":"string"}},"required":["target"]}'}
-                onChange={(e) => setSchemaText(e.target.value)} />
+                onChange={(e) => setSchemaText(e.target.value)}
+              />
             </div>
           )}
 
           <div className="grid gap-1.5">
-            <Label className="text-muted-foreground text-xs">Bind Agent</Label>
+            <Label className="text-muted-foreground text-xs">Vincular agentes</Label>
             <div className="flex flex-wrap gap-3">
               {agents.map((a) => (
                 <label key={a.key} className="flex items-center gap-2 text-sm">
                   <Checkbox checked={bound.includes(a.key)} onCheckedChange={() => toggleAgent(a.key)} />
-                  {a.name}<span className="text-muted-foreground font-mono text-xs">{a.key}</span>
+                  {a.name}
+                  <span className="text-muted-foreground font-mono text-xs">{a.key}</span>
                 </label>
               ))}
             </div>
@@ -792,24 +921,29 @@ function CustomToolDialog({
 
           <div className="flex items-center gap-6">
             <label className="flex items-center gap-2 text-sm">
-              <Switch checked={enabled} onCheckedChange={setEnabled} /> Enable
+              <Switch checked={enabled} onCheckedChange={setEnabled} /> Activar
             </label>
             {kind !== "shell" && (
               <label className="flex items-center gap-2 text-sm">
-                <Switch checked={deferred} onCheckedChange={setDeferred} /> deferred (Enable for many rarely used tools)
+                <Switch checked={deferred} onCheckedChange={setDeferred} /> deferred (actívalo si hay muchas
+                herramientas de poco uso)
               </label>
             )}
           </div>
 
           {kind !== "shell" && (
             <div className="grid gap-1.5 rounded-md border p-3">
-              <Label className="text-xs font-medium">Test run (use current form, won't save)</Label>
-              <Textarea className="font-mono text-xs" rows={2} value={paramsText}
-                placeholder={'Example parameter JSON, e.g. {"target":"example.com"}'}
-                onChange={(e) => setParamsText(e.target.value)} />
+              <Label className="text-xs font-medium">Prueba (usa el formulario actual, no guarda)</Label>
+              <Textarea
+                className="font-mono text-xs"
+                rows={2}
+                value={paramsText}
+                placeholder={'JSON de parámetros de ejemplo, p. ej., {"target":"example.com"}'}
+                onChange={(e) => setParamsText(e.target.value)}
+              />
               <div>
                 <Button size="sm" variant="outline" onClick={runTest} disabled={testing}>
-                  <PlayIcon /> {testing ? "In progress…" : "Test run"}
+                  <PlayIcon /> {testing ? "En ejecución…" : "Probar"}
                 </Button>
               </div>
               {testResult && (
@@ -819,7 +953,7 @@ function CustomToolDialog({
                     (testResult.is_error ? "text-destructive" : "")
                   }
                 >
-                  {testResult.output || "(No output)"}
+                  {testResult.output || "(Sin salida)"}
                 </pre>
               )}
             </div>
@@ -829,11 +963,11 @@ function CustomToolDialog({
         <Separator />
         <div className="flex items-center gap-2 p-4">
           <Button size="sm" onClick={save} disabled={saving}>
-            <SaveIcon /> {isNew ? "Create" : "Save"}
+            <SaveIcon /> {isNew ? "Crear" : "Guardar"}
           </Button>
           {!isNew && (
             <Button size="sm" variant="outline" className="text-destructive" onClick={del}>
-              <Trash2Icon /> Delete
+              <Trash2Icon /> Eliminar
             </Button>
           )}
         </div>

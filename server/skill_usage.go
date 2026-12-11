@@ -14,15 +14,15 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// maxLedgerSkillName caps the skill name stored for a MISS — that string comes
-// straight from the model and is otherwise unbounded.
+// maxLedgerSkillName limita el nombre de skill que se guarda en un FALLO DE BÚSQUEDA: esa cadena viene
+// directamente del modelo y de otro modo no tendría límite.
 const maxLedgerSkillName = 128
 
-// meteredSkill wraps the Skill meta-tool to append one skill_usage row per call.
-// The metering lives here rather than in Registry.OnInvoke because OnInvoke only
-// receives the resolved Skill: it never fires for an unknown skill name (norma
-// returns a tool error before the hook) and it cannot see the caller's args. Both
-// matter — a miss tells you which procedure the agents wished existed.
+// meteredSkill envuelve la metaherramienta Skill para agregar una fila a skill_usage por cada llamada.
+// La medición está aquí y no en Registry.OnInvoke porque OnInvoke solo recibe el Skill ya resuelto:
+// nunca se activa con un nombre de skill desconocido (norma devuelve un error de herramienta antes del
+// hook) y no puede ver los argumentos de quien llama. Ambas cosas importan: un fallo de búsqueda indica
+// qué procedimiento les hubiera gustado a los agentes que existiera.
 type meteredSkill struct {
 	actool.CoreTool
 	pg       *db.DB
@@ -31,7 +31,7 @@ type meteredSkill struct {
 	ri       agent.RunInfo
 }
 
-// meterSkillTool returns t unchanged when there is no DB to meter into.
+// meterSkillTool devuelve t sin cambios cuando no hay una base de datos donde medir.
 func meterSkillTool(t actool.CoreTool, pg *db.DB, reg *skill.Registry, agentKey string, ri agent.RunInfo) actool.CoreTool {
 	if pg == nil {
 		return t
@@ -44,22 +44,24 @@ func (m *meteredSkill) Call(ctx context.Context, input json.RawMessage, tc *acto
 	return m.CoreTool.Call(ctx, input, tc)
 }
 
-// record appends the ledger row. Best-effort by design: a metering failure must
-// never turn into a failed skill invocation, so every error path just logs.
+// record agrega la fila al registro. Es de mejor esfuerzo por diseño: un fallo de medición nunca debe
+// convertirse en una invocación de skill fallida, así que todas las rutas de error solo escriben en el
+// log.
 func (m *meteredSkill) record(input json.RawMessage) {
 	var in struct {
 		Name string `json:"name"`
 		Args string `json:"args"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
-		return // malformed call; norma will reject it too
+		return // llamada mal formada; norma también la rechazará
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		return
 	}
-	// Resolve to the directory name so the ledger keys match agent_skill_visibility
-	// and the skills page (a skill's display Name can differ from its directory).
+	// Se resuelve al nombre del directorio para que las claves del registro coincidan con
+	// agent_skill_visibility y con la página de skills (el Name visible de un skill puede diferir de su
+	// directorio).
 	found := false
 	if m.reg != nil {
 		if s, ok := m.reg.Get(name); ok {

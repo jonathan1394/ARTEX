@@ -25,7 +25,7 @@ func writeFindingsEvidenceZip(out io.Writer, findings []*db.DBFinding, stage str
 }
 
 func writeFindingsZipEntries(zw *zip.Writer, findings []*db.DBFinding, stage string, now time.Time) error {
-	store := evidence.New(nil, nil, stage) // private export copy; not subject to GC
+	store := evidence.New(nil, nil, stage) // copia privada para exportar; no está sujeta al GC
 	used := map[string]int{}
 	for _, f := range findings {
 		base := report.FindingFilename(f)
@@ -100,8 +100,8 @@ func buildFindingsEvidenceZip(path string, findings []*db.DBFinding, stage strin
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return err
 	}
-	// Re-read every compressed entry to validate the finished ZIP, including CRCs,
-	// before the caller starts an HTTP download response.
+	// Vuelve a leer cada entrada comprimida para validar el ZIP terminado, incluidos los CRC, antes de que
+	// quien llama inicie una respuesta HTTP de descarga.
 	archive, err := zip.OpenReader(path)
 	if err != nil {
 		return err

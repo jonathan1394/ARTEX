@@ -6,22 +6,22 @@ import (
 	"time"
 )
 
-// TestChatNowVarRenders verifies the universal {{.Now}} runtime variable: a custom
-// (chat) agent prompt referencing it renders the live server time each turn, rather
-// than failing template execution and falling back to DefaultAssistantPrompt.
+// TestChatNowVarRenders verifica la variable universal de ejecución {{.Now}}: un prompt de agente
+// personalizado (chat) que la referencia renderiza la hora actual del servidor en cada turno, en lugar
+// de fallar al ejecutar la plantilla y recurrir a DefaultAssistantPrompt.
 func TestChatNowVarRenders(t *testing.T) {
 	prev := PromptOverride
 	defer func() { PromptOverride = prev }()
 
 	PromptOverride = func(key string) (string, bool) {
 		if key == "tec_benchmark" {
-			return "当前时间：{{.Now}}", true
+			return "Hora actual: {{.Now}}", true
 		}
 		return "", false
 	}
 
 	out := chatSystem("tec_benchmark", "/app/data", "/tmp/x")
-	if !strings.Contains(out, "当前时间：") {
+	if !strings.Contains(out, "Hora actual: ") {
 		t.Fatalf("custom prompt body missing, likely fell back to default: %q", out)
 	}
 	year := time.Now().Format("2006")
@@ -30,35 +30,35 @@ func TestChatNowVarRenders(t *testing.T) {
 	}
 }
 
-// TestChatDataDirVarRenders verifies the universal {{.DataDir}} runtime variable:
-// a custom prompt referencing it renders the server data root (s.m.dir), rather
-// than failing template execution and falling back to DefaultAssistantPrompt.
+// TestChatDataDirVarRenders verifica la variable universal de ejecución {{.DataDir}}: un prompt
+// personalizado que la referencia renderiza la raíz de datos del servidor (s.m.dir), en lugar de fallar
+// al ejecutar la plantilla y recurrir a DefaultAssistantPrompt.
 func TestChatDataDirVarRenders(t *testing.T) {
 	prev := PromptOverride
 	defer func() { PromptOverride = prev }()
 
 	PromptOverride = func(key string) (string, bool) {
-		return "数据根目录：{{.DataDir}}", true
+		return "Directorio raíz de datos: {{.DataDir}}", true
 	}
 
 	out := chatSystem("tec_benchmark", "/app/data", "/tmp/x")
-	if !strings.Contains(out, "数据根目录：/app/data") {
+	if !strings.Contains(out, "Directorio raíz de datos: /app/data") {
 		t.Fatalf("{{.DataDir}} did not render the data root: %q", out)
 	}
 }
 
-// TestChatUnknownVarFallsBack verifies an out-of-catalog {{.X}} still degrades
-// safely to the default assistant prompt (never a half-rendered prompt).
+// TestChatUnknownVarFallsBack verifica que una {{.X}} fuera del catálogo siga degradándose de forma
+// segura al prompt predeterminado del asistente (nunca un prompt renderizado a medias).
 func TestChatUnknownVarFallsBack(t *testing.T) {
 	prev := PromptOverride
 	defer func() { PromptOverride = prev }()
 
 	PromptOverride = func(key string) (string, bool) {
-		return "引用了不存在的变量：{{.Bogus}}", true
+		return "Referencia a una variable inexistente: {{.Bogus}}", true
 	}
 
 	out := chatSystem("whatever", "/app/data", "/tmp/x")
-	if strings.Contains(out, "引用了不存在的变量") {
+	if strings.Contains(out, "Referencia a una variable inexistente") {
 		t.Fatalf("broken template should have fallen back, got custom body: %q", out)
 	}
 	if !strings.Contains(out, DefaultAssistantPrompt) {

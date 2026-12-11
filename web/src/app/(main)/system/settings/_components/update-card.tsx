@@ -19,8 +19,8 @@ import { Progress } from "@/components/ui/progress";
 import { api, sseUrl } from "@/lib/api";
 import type { UpdateCheck, UpdateProgress } from "@/lib/types";
 
-/** Maximum wait time for a new version to appear. An upgrade requires three process launches (temporary → Reload → New),
- *  each taking seconds; three minutes is sufficient to cover slow disks and Docker container rebuilds. */
+/** Tiempo máximo de espera para que aparezca una versión nueva. Una actualización requiere tres arranques del proceso (temporal → Reload → nueva),
+ *  de unos segundos cada uno; tres minutos alcanzan para cubrir discos lentos y la reconstrucción de contenedores Docker. */
 const RESTART_TIMEOUT_MS = 180_000;
 
 function humanSize(n?: number): string {
@@ -41,12 +41,13 @@ export function UpdateCard() {
   const [info, setInfo] = React.useState<UpdateCheck | null>(null);
   const [checking, setChecking] = React.useState(true);
   const [progress, setProgress] = React.useState<UpdateProgress | null>(null);
-  // 与 progress 分开：暂存完成后进程就没了，SSE 会断，此时要切到轮询 /api/health。
+  // Separado de progress: al terminar la preparación el proceso ya no existe y el SSE se corta; en ese momento hay que pasar a sondear /api/health.
   const [restarting, setRestarting] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
-  // quiet 同时决定要不要绕过后端缓存：进页面时的自动检查用缓存（顶栏刚查过），
-  // 用户手动点「检查更新」则强制回源，否则刚发布的版本要等缓存过期才看得到。
+  // quiet decide también si se omite la caché del backend: la comprobación automática al entrar a la página usa
+  // la caché (la barra superior acaba de consultar); si el usuario hace clic en «Buscar actualizaciones», se
+  // fuerza la consulta al origen, porque si no, una versión recién publicada no se vería hasta que venza la caché.
   const check = React.useCallback((quiet = false) => {
     setChecking(true);
     api
@@ -54,13 +55,13 @@ export function UpdateCard() {
       .then((r) => {
         setInfo(r);
         if (!quiet) {
-          if (r.error) toast.error("Failed to check for updates: " + r.error);
-          else if (r.has_update) toast.success(`New version found ${r.latest}`);
-          else if (r.comparable) toast.success("You are already on the latest version");
+          if (r.error) toast.error("No se pudo buscar actualizaciones: " + r.error);
+          else if (r.has_update) toast.success(`Nueva versión ${r.latest} disponible`);
+          else if (r.comparable) toast.success("Ya tienes la versión más reciente");
         }
       })
       .catch((e) => {
-        if (!quiet) toast.error("Failed to check for updates: " + (e as Error).message);
+        if (!quiet) toast.error("No se pudo buscar actualizaciones: " + (e as Error).message);
       })
       .finally(() => setChecking(false));
   }, []);
@@ -69,10 +70,11 @@ export function UpdateCard() {
     check(true);
   }, [check]);
 
-  // 轮询 /api/health 直到版本号变化。
+  // Sondea /api/health hasta que cambie el número de versión.
   //
-  // 判据必须是"版本变了"而不是"能连上了"：换装过程中旧版本会短暂地重新起来一次
-  // （那一次只负责把 artex.new 换上去然后立刻退出），只看连通性会误判成功。
+  // El criterio debe ser «la versión cambió» y no «se puede conectar»: durante el reemplazo la versión anterior
+  // vuelve a arrancar por un momento (esa vez solo pone artex.new en su lugar y sale enseguida), y mirar solo
+  // la conectividad daría un éxito falso.
   const waitForNewVersion = React.useCallback(async (fromVersion: string) => {
     setRestarting(true);
     const deadline = Date.now() + RESTART_TIMEOUT_MS;
@@ -83,21 +85,23 @@ export function UpdateCard() {
         if (r.ok) {
           const j = (await r.json()) as { version?: string };
           if (j.version && j.version !== fromVersion) {
-            toast.success(`Updated to ${j.version}, Reloading page`);
+            toast.success(`Actualizado a ${j.version}, recargando la página`);
             await sleep(800);
             window.location.reload();
             return;
           }
         }
       } catch {
-        // 重启窗口内连不上是预期的，继续轮询。
+        // Durante la ventana de reinicio es normal no poder conectar; se sigue sondeando.
       }
     }
     setRestarting(false);
-    toast.error("Service restart timed out. Check backend logs or confirm artex is started via start.sh / start.bat.");
+    toast.error(
+      "El servicio tardó demasiado en reiniciarse. Revisa los registros del servidor o confirma que artex se inició con start.sh / start.bat.",
+    );
   }, []);
 
-  // 订阅更新进度。SSE 不走 Next 的 /api 重写（那层会缓冲，事件推不出来）。
+  // Se suscribe al progreso de la actualización. El SSE no pasa por la reescritura /api de Next (esa capa usa búfer y los eventos no llegan a salir).
   const openStream = React.useCallback(
     (fromVersion: string) => {
       const es = new EventSource(sseUrl("/api/update/stream"));
@@ -112,7 +116,7 @@ export function UpdateCard() {
         if (p.phase === "failed") {
           es.close();
           setBusy(false);
-          toast.error("Update failed: " + (p.error || p.message));
+          toast.error("No se pudo actualizar: " + (p.error || p.message));
           return;
         }
         if (p.phase === "staged") {
@@ -121,8 +125,8 @@ export function UpdateCard() {
         }
       };
       es.onerror = () => {
-        // 进程退出时 SSE 必然断开。如果已经进入等待重启，这属于正常现象，
-        // 交给 /api/health 轮询继续判定即可。
+        // Cuando el proceso sale, el SSE se corta sin falta. Si ya se está esperando el reinicio, es algo normal
+        // y basta con dejar que el sondeo de /api/health siga decidiendo.
         es.close();
       };
       return es;
@@ -134,23 +138,25 @@ export function UpdateCard() {
     if (!info) return;
     const from = info.current;
     const ok = window.confirm(
-      `Confirm update to ${info.latest}?\n\n` +
-        "Update will restart the program; running tasks will be interrupted.\n" +
+      `¿Actualizar a ${info.latest}?
+
+` +
+        "La actualización reinicia el programa; las tareas en ejecución se interrumpirán.\n" +
         (info.mode === "docker"
-          ? "\nNote: In-container updates only replace the program itself; they do not update toolchains like playwright / nmap in the image; " +
-            "If the new version depends on new tools, switch to docker compose pull."
+          ? "\nNota: la actualización dentro del contenedor solo reemplaza el programa; no actualiza herramientas como playwright / nmap de la imagen; " +
+            "si la nueva versión depende de herramientas nuevas, usa docker compose pull."
           : ""),
     );
     if (!ok) return;
 
     setBusy(true);
-    setProgress({ phase: "downloading", percent: 0, message: "Preparing…" });
+    setProgress({ phase: "downloading", percent: 0, message: "Preparando…" });
     const es = openStream(from);
     api.applyUpdate().catch((e) => {
       es.close();
       setBusy(false);
       setProgress(null);
-      toast.error("Failed to start update: " + (e as Error).message);
+      toast.error("No se pudo iniciar la actualización: " + (e as Error).message);
     });
   };
 
@@ -158,7 +164,7 @@ export function UpdateCard() {
     if (!info) return;
     if (
       !window.confirm(
-        "Rollback to previous version?\n\nProgram will restart; running tasks will be interrupted.\nNote: Database schema will not revert; older versions may not recognize data written by newer versions.",
+        "¿Volver a la versión anterior?\n\nEl programa se reiniciará y las tareas en ejecución se interrumpirán.\nNota: el esquema de la base de datos no se revierte; una versión anterior puede no reconocer datos escritos por la nueva.",
       )
     )
       return;
@@ -167,35 +173,39 @@ export function UpdateCard() {
     api
       .rollbackUpdate()
       .then(() => {
-        toast.success("Switched to previous version, restarting…");
+        toast.success("Se volvió a la versión anterior, reiniciando…");
         void waitForNewVersion(from);
       })
       .catch((e) => {
         setBusy(false);
-        toast.error("Rollback failed: " + (e as Error).message);
+        toast.error("No se pudo volver a la versión anterior: " + (e as Error).message);
       });
   };
 
   const phase = progress?.phase;
   const showProgress = busy || restarting;
-  // 只有下载阶段拿得到真实百分比（按 Content-Length 算）。校验/解压/等待重启都是
-  // 时长不可知的阶段，进度条填满并加个脉冲动画表示"在忙但说不准还要多久"。
+  // Solo la etapa de descarga tiene un porcentaje real (calculado con Content-Length). Verificar/descomprimir/
+  // esperar el reinicio son etapas de duración desconocida: la barra se muestra llena y con una animación de
+  // pulso para indicar «ocupado, pero sin saber cuánto falta».
   const downloading = !restarting && phase === "downloading";
   const pct = downloading ? Math.max(progress?.percent ?? 0, 0) : 100;
 
   return (
-    // 设置页是多列瀑布流布局，卡片自己负责行间距并禁止跨列断开（见 page.tsx 的注释）。
+    // La página de ajustes usa un diseño en cascada de varias columnas; cada tarjeta se encarga de su espacio entre filas y evita cortarse entre columnas (ver el comentario de page.tsx).
     <Card className="mb-4 break-inside-avoid md:mb-6">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <DownloadIcon className="size-4" />
-          Version and updates
+          Versión y actualizaciones
         </CardTitle>
-        <CardDescription>Check GitHub and install new version. Update will restart the program; running tasks will be interrupted.</CardDescription>
+        <CardDescription>
+          Consulta GitHub e instala la nueva versión. La actualización reinicia el programa; las tareas en ejecución se
+          interrumpirán.
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-muted-foreground">Current version</span>
+          <span className="text-muted-foreground">Versión actual</span>
           <Badge variant="secondary" className="font-mono">
             {info?.current ?? "…"}
           </Badge>
@@ -204,12 +214,12 @@ export function UpdateCard() {
               <Badge variant="outline" className="font-mono">
                 {info.os}/{info.arch}
               </Badge>
-              <Badge variant="outline">{info.mode === "docker" ? "Docker" : "Standalone program"}</Badge>
+              <Badge variant="outline">{info.mode === "docker" ? "Docker" : "Programa independiente"}</Badge>
             </>
           )}
           {info?.latest && (
             <>
-              <span className="text-muted-foreground">Latest version</span>
+              <span className="text-muted-foreground">Versión más reciente</span>
               <Badge variant={info.has_update ? "default" : "secondary"} className="font-mono">
                 {info.latest}
               </Badge>
@@ -222,7 +232,7 @@ export function UpdateCard() {
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:underline"
             >
-              Changelog <ExternalLinkIcon className="size-3" />
+              Novedades <ExternalLinkIcon className="size-3" />
             </a>
           )}
         </div>
@@ -237,8 +247,7 @@ export function UpdateCard() {
         {info?.error && (
           <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
             <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-            Unable to connect GitHub: {info.error}
-            {" "}Retry after configuring a global proxy above.
+            No se pudo conectar con GitHub: {info.error}. Configura un proxy global arriba y vuelve a intentarlo.
           </p>
         )}
 
@@ -247,30 +256,32 @@ export function UpdateCard() {
         {info?.has_update && info.asset_available === false && (
           <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
             <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-            {info.latest} Not provided {info.os}/{info.arch} release package (missing {info.asset}), Automatic update failed.
+            {info.latest} no ofrece un paquete para {info.os}/{info.arch} (falta {info.asset}), por lo que no se puede
+            actualizar automáticamente.
           </p>
         )}
 
         {info?.has_update && info.asset_available !== false && (
           <p className="text-xs text-muted-foreground">
-            Will download <span className="font-mono">{info.asset}</span>
-            {info.size ? ` (${humanSize(info.size)}) ` : ""}, Replace after verifying SHA256 and smoke testing; on failure, keep current version automatically.
+            Se descargará <span className="font-mono">{info.asset}</span>
+            {info.size ? ` (${humanSize(info.size)}) ` : ""} y se instalará tras verificar el SHA256 y pasar una prueba
+            básica; si falla, se conserva la versión actual.
           </p>
         )}
 
         {info && !info.has_update && info.comparable && !info.error && (
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <CheckCircle2Icon className="size-3.5 text-emerald-600" />
-            You are already on the latest version.
+            Ya tienes la versión más reciente.
           </p>
         )}
 
         {info?.mode === "docker" && info.has_update && (
           <p className="text-xs text-muted-foreground">
-            Docker Only replaces the program itself, does not update toolchains such as playwright / nmap in the image, and
-            <span className="font-mono"> docker compose up -d </span>
-            Rebuilding the container reverts to the image's default version. To upgrade the image together, please execute
-            <span className="font-mono"> docker compose pull artex &amp;&amp; docker compose up -d artex</span>。
+            En Docker solo se reemplaza el programa; no se actualizan herramientas como playwright / nmap de la imagen,
+            y <span className="font-mono"> docker compose up -d </span>al recrear el contenedor se vuelve a la versión
+            de la imagen. Para actualizar también la imagen, ejecuta{" "}
+            <span className="font-mono"> docker compose pull artex &amp;&amp; docker compose up -d artex</span>.
           </p>
         )}
 
@@ -278,7 +289,9 @@ export function UpdateCard() {
           <div className="space-y-1.5">
             <Progress value={pct} className={downloading ? undefined : "animate-pulse"} />
             <p className="text-xs text-muted-foreground">
-              {restarting ? "Restarting and applying new version, please wait (page will refresh automatically)…" : progress?.message}
+              {restarting
+                ? "Reiniciando para aplicar la nueva versión; espera un momento (la página se actualizará sola)…"
+                : progress?.message}
             </p>
           </div>
         )}
@@ -286,7 +299,7 @@ export function UpdateCard() {
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => check(false)} disabled={checking || busy || restarting}>
             <RefreshCwIcon className={checking ? "size-4 animate-spin" : "size-4"} />
-            Check for updates
+            Buscar actualizaciones
           </Button>
           <Button
             size="sm"
@@ -294,19 +307,20 @@ export function UpdateCard() {
             disabled={busy || restarting || !info?.has_update || info?.asset_available === false}
           >
             <DownloadIcon className="size-4" />
-            {info?.has_update ? `Update to ${info.latest}` : "Update now"}
+            {info?.has_update ? `Actualizar a ${info.latest}` : "Actualizar ahora"}
           </Button>
           {info?.has_backup && (
             <Button variant="ghost" size="sm" onClick={doRollback} disabled={busy || restarting}>
               <RotateCcwIcon className="size-4" />
-              Rollback to previous version
+              Volver a la versión anterior
             </Button>
           )}
         </div>
 
         <p className="text-xs text-muted-foreground">
-          One-click update dependencies; daemon script restarts the program. Please use <span className="font-mono">start.sh</span>(Windows For
-          <span className="font-mono"> start.bat</span>) Start ARTEX; when running the artex binary directly, the program won’t be automatically respawned after exit.
+          La actualización con un clic depende del script que reinicia el programa. Inicia ARTEX con{" "}
+          <span className="font-mono">start.sh</span> (en Windows, <span className="font-mono"> start.bat</span>); si
+          ejecutas directamente el binario artex, no volverá a arrancar solo al cerrarse.
         </p>
       </CardContent>
     </Card>

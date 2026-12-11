@@ -15,8 +15,8 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// TestCoreTaskLifecyclePG exercises the migrated core (tasks/exploration on PG)
-// through the real HTTP mux: create → goal nodes seeded → list → delete cascade.
+// TestCoreTaskLifecyclePG recorre el núcleo migrado (tareas/exploración en PG)
+// con el mux HTTP real: crear → nodos de objetivo generados → listar → borrado en cascada.
 func TestCoreTaskLifecyclePG(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
@@ -47,7 +47,7 @@ func TestCoreTaskLifecyclePG(t *testing.T) {
 		return rec.Code, out
 	}
 
-	// doRetry retries on 5xx (transient DB conflicts from parallel test packages).
+	// doRetry reintenta ante un 5xx (conflictos transitorios de la base de datos por paquetes de prueba en paralelo).
 	doRetry := func(method, path string, body any) (int, map[string]any) {
 		var code int
 		var out map[string]any
@@ -61,8 +61,8 @@ func TestCoreTaskLifecyclePG(t *testing.T) {
 		return code, out
 	}
 
-	// create a task → 201, returns PG task (string id + exploration_id)
-	code, out := doRetry("POST", "/api/tasks", map[string]string{"description": "smoke", "goal": "测试 SQLi/XSS"})
+	// crear una tarea → 201, devuelve la tarea de PG (id de texto + exploration_id)
+	code, out := doRetry("POST", "/api/tasks", map[string]string{"description": "smoke", "goal": "Probar SQLi/XSS"})
 	if code != 201 {
 		t.Fatalf("create task: %d (%v)", code, out)
 	}
@@ -72,7 +72,7 @@ func TestCoreTaskLifecyclePG(t *testing.T) {
 		t.Fatalf("bad task payload: %v", out)
 	}
 
-	// the exploration owns goal node(s) — goal seeding is async, poll briefly
+	// la exploración contiene los nodos de objetivo; se generan de forma asíncrona, así que se consulta un momento
 	var goals []*db.Node
 	for i := 0; i < 30; i++ {
 		goals, err = m.pg.Exploration(expID).ListByKind("goal", 10)
@@ -88,14 +88,14 @@ func TestCoreTaskLifecyclePG(t *testing.T) {
 		t.Fatalf("expected goal nodes seeded, got %d", len(goals))
 	}
 
-	// it shows in the task list
+	// aparece en la lista de tareas
 	code, out = doRetry("GET", "/api/tasks", nil)
 	if code != 200 {
 		t.Fatalf("list tasks: %d", code)
 	}
 
-	// The task detail header consumes the top-level engine mode while some clients
-	// read the active-task snapshot. Keep both representations in sync.
+	// El encabezado del detalle de la tarea usa el modo del motor de primer nivel, mientras que algunos clientes
+	// leen la copia de la tarea activa. Ambas representaciones deben mantenerse sincronizadas.
 	code, out = doRetry("GET", "/api/stats?task="+id, nil)
 	if code != 200 {
 		t.Fatalf("task stats: %d (%v)", code, out)
@@ -105,7 +105,7 @@ func TestCoreTaskLifecyclePG(t *testing.T) {
 		t.Fatalf("engine mode mismatch: top=%v active_task=%v", out["engine_mode"], activeTask)
 	}
 
-	// delete → cascade removes the exploration subgraph and selected related data
+	// eliminar → la cascada quita el subgrafo de exploración y los datos relacionados seleccionados
 	taskDir := filepath.Join(m.dir, "tasks", id)
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -136,8 +136,8 @@ func TestCoreTaskLifecyclePG(t *testing.T) {
 	if err := m.pg.InsertLLMRecord(&db.LLMRecord{TaskID: id, SessionID: "delete-test", Status: "ok", RequestBody: "secret"}); err != nil {
 		t.Fatal(err)
 	}
-	// A non-canonical path still resolves to the one canonical task key for the
-	// barrier, workspace, in-memory registry and DB delete.
+	// Una ruta no canónica igualmente se resuelve a la única clave canónica de la tarea para la
+	// barrera, el espacio de trabajo, el registro en memoria y el borrado en la base de datos.
 	code, out = doRetry("DELETE", "/api/tasks/000"+id, map[string]bool{
 		"delete_files":       true,
 		"delete_findings":    true,

@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// A configured soft-trip threshold replaces the default: two transient failures
-// are enough, and the fixed cooldown replaces the 1/5/30min ladder.
+// Un umbral configurado para fallos transitorios reemplaza el valor por defecto: bastan dos
+// fallos transitorios, y el enfriamiento fijo reemplaza la escalera 1/5/30min.
 func TestSetPolicyOverridesThresholdAndCooldown(t *testing.T) {
 	reg := NewRegistry(nil, nil)
 	reg.SetPolicy(2, 90*time.Second)
@@ -20,7 +20,7 @@ func TestSetPolicyOverridesThresholdAndCooldown(t *testing.T) {
 	if d := time.Until(st.OpenUntil); d < 80*time.Second || d > 90*time.Second {
 		t.Fatalf("cooldown=%v, want ~90s", d)
 	}
-	// Every later trip keeps the same fixed window instead of climbing the ladder.
+	// Cada disparo posterior mantiene la misma ventana fija en lugar de subir por la escalera.
 	reg.Trip(1, "429", true)
 	st = reg.Get(1)
 	if d := time.Until(st.OpenUntil); d < 80*time.Second || d > 90*time.Second {
@@ -28,8 +28,8 @@ func TestSetPolicyOverridesThresholdAndCooldown(t *testing.T) {
 	}
 }
 
-// A negative threshold turns off soft tripping entirely: transient failures never
-// open the breaker, deterministic ones still do immediately.
+// Un umbral negativo desactiva por completo el disparo por fallos transitorios: estos nunca
+// abren el cortacircuitos, y los deterministas lo siguen abriendo de inmediato.
 func TestSetPolicyDisablesSoftTrip(t *testing.T) {
 	reg := NewRegistry(nil, nil)
 	reg.SetPolicy(-1, 0)
@@ -49,7 +49,8 @@ func TestSetPolicyDisablesSoftTrip(t *testing.T) {
 	}
 }
 
-// The zero policy is the historical behaviour: 3 transient failures, ladder cooldown.
+// La política cero es el comportamiento histórico: 3 fallos transitorios, enfriamiento por
+// escalera.
 func TestZeroPolicyKeepsDefaults(t *testing.T) {
 	reg := NewRegistry(nil, nil)
 	reg.SetPolicy(0, 0)

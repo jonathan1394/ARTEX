@@ -18,20 +18,20 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// judgeWorkerLane is the usage-ledger "worker" label for intercept fallback-judge
-// calls, so judge spend can be queried apart from the worker/planner/main lanes.
+// judgeWorkerLane es la etiqueta "worker" del registro de consumo para las llamadas del juez de respaldo
+// de intercepción, de modo que su gasto se pueda consultar aparte de los carriles worker/planner/main.
 const judgeWorkerLane = "judge"
 
-// chatGuard returns a guard wired with the manager's interceptor, used for chat
-// conversations. Called once per applyLLM so a new LLM config always gets a fresh guard.
+// chatGuard devuelve un guard conectado al interceptor del manager, que se usa en las conversaciones de
+// chat. Se llama una vez por cada applyLLM, para que una configuración de LLM nueva siempre reciba un guard nuevo.
 func (s *Server) chatGuard() *guard.Guard {
 	return guard.NewWithInterceptor(s.m.interceptor)
 }
 
-// wireInterceptReviewer installs the LLM fallback judge into the interceptor. The
-// judge runs only on tool calls that matched no rule (see intercept.Judge). It
-// resolves the configured judge profile (0 → active/default), builds a provider,
-// runs a one-shot JSON classification with an explanation for every verdict.
+// wireInterceptReviewer instala el juez de respaldo con LLM en el interceptor. El juez corre solo en las
+// llamadas a herramientas que no coincidieron con ninguna regla (ver intercept.Judge). Resuelve el perfil
+// configurado para el juez (0 → activo/predeterminado), construye un proveedor y ejecuta una clasificación
+// JSON de un solo intento con una explicación para cada veredicto.
 func (s *Server) wireInterceptReviewer() {
 	s.m.interceptor.SetReviewer(func(ctx context.Context, profileID int64, prompt string, input intercept.ReviewInput) (intercept.Decision, error) {
 		if profileID == 0 {
@@ -40,14 +40,14 @@ func (s *Server) wireInterceptReviewer() {
 			}
 		}
 		if profileID == 0 {
-			return intercept.Decision{}, fmt.Errorf("未配置可用的裁判模型")
+			return intercept.Decision{}, fmt.Errorf("No hay un modelo juez disponible configurado")
 		}
 		prov, _, ok := s.providerForProfile(profileID)
 		if !ok {
-			return intercept.Decision{ProfileID: profileID}, fmt.Errorf("裁判模型 profile %d 不可用", profileID)
+			return intercept.Decision{ProfileID: profileID}, fmt.Errorf("El profile %d del modelo juez no está disponible", profileID)
 		}
-		// Tag this call's usage as the "judge" lane so the config page can report
-		// how much the fallback approval has spent, separate from model profiles.
+		// Etiqueta el consumo de esta llamada con el carril "judge" para que la página de configuración pueda
+		// informar cuánto gastó la aprobación de respaldo, separado de los perfiles de modelo.
 		ctx = llmrec.WithWorker(ctx, judgeWorkerLane)
 		text, err := reviewCompletion(ctx, prov, prompt, input)
 		if err != nil {
@@ -55,7 +55,7 @@ func (s *Server) wireInterceptReviewer() {
 		}
 		v := intercept.ParseVerdict(text)
 		if v.Action == "" {
-			return intercept.Decision{ProfileID: profileID}, fmt.Errorf("模型裁决格式无效，必须包含裁决、实际操作、成功后的后果和命中规则")
+			return intercept.Decision{ProfileID: profileID}, fmt.Errorf("El formato de la decisión del modelo no es válido; debe incluir la decisión, la acción real, la consecuencia si tiene éxito y la regla aplicada")
 		}
 		return intercept.Decision{Action: v.Action, Message: v.Reason, ProfileID: profileID}, nil
 	})
@@ -69,9 +69,9 @@ func reviewCompletion(ctx context.Context, prov llm.Provider, prompt string, inp
 	return streamCollectText(ctx, prov, prompt, string(user))
 }
 
-// streamCollectText runs a single non-streaming-style completion (thinking off,
-// low temperature, bounded output) and returns the concatenated text. The
-// budget includes the explanation and complete closing JSON delimiters.
+// streamCollectText ejecuta una única generación al estilo sin streaming (thinking desactivado, temperatura
+// baja, salida acotada) y devuelve el texto concatenado. El presupuesto incluye la explicación y los
+// delimitadores de cierre completos del JSON.
 func streamCollectText(ctx context.Context, prov llm.Provider, system, user string) (string, error) {
 	temp := 0.0
 	req := llm.CompletionRequest{
@@ -93,7 +93,7 @@ func streamCollectText(ctx context.Context, prov llm.Provider, system, user stri
 	return sb.String(), nil
 }
 
-// --- intercept rule CRUD ---
+// --- CRUD de reglas de intercepción ---
 
 func (s *Server) interceptListRules(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
@@ -141,7 +141,7 @@ func (s *Server) interceptUpdateRule(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "bad rule id")
+		writeErr(w, 400, "El id de la regla no es válido")
 		return
 	}
 	var req interceptRuleReq
@@ -169,7 +169,7 @@ func (s *Server) interceptDeleteRule(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "bad rule id")
+		writeErr(w, 400, "El id de la regla no es válido")
 		return
 	}
 	if err := pg.DeleteInterceptRule(id); err != nil {
@@ -187,7 +187,7 @@ func (s *Server) interceptToggleRule(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "bad rule id")
+		writeErr(w, 400, "El id de la regla no es válido")
 		return
 	}
 	var req struct {
@@ -205,7 +205,7 @@ func (s *Server) interceptToggleRule(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "enabled": req.Enabled})
 }
 
-// --- pending (ask) ---
+// --- pendientes (ask) ---
 
 func (s *Server) interceptListPending(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
@@ -230,7 +230,7 @@ func (s *Server) interceptGetOne(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "bad pending id")
+		writeErr(w, 400, "El id de la aprobación pendiente no es válido")
 		return
 	}
 	p, err := pg.GetInterceptPending(id)
@@ -239,7 +239,7 @@ func (s *Server) interceptGetOne(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p == nil {
-		writeErr(w, 404, "not found")
+		writeErr(w, 404, "No encontrado")
 		return
 	}
 	writeJSON(w, 200, p)
@@ -252,7 +252,7 @@ func (s *Server) interceptListTaskItems(w http.ResponseWriter, r *http.Request) 
 	}
 	taskID := r.PathValue("taskID")
 	if taskID == "" {
-		writeErr(w, 400, "bad task id")
+		writeErr(w, 400, "El id de la tarea no es válido")
 		return
 	}
 	q := r.URL.Query()
@@ -325,12 +325,12 @@ func interceptFilterParams(q url.Values) (db.InterceptApprovalFilter, error) {
 	switch filter.Status {
 	case "", "pending", "allowed", "denied", "timeout":
 	default:
-		return filter, fmt.Errorf("status 必须是 pending、allowed、denied 或 timeout")
+		return filter, fmt.Errorf("status debe ser pending, allowed, denied o timeout")
 	}
 	switch filter.DecisionSource {
 	case "", "model", "rule", "unknown":
 	default:
-		return filter, fmt.Errorf("decision_source 必须是 model、rule 或 unknown")
+		return filter, fmt.Errorf("decision_source debe ser model, rule o unknown")
 	}
 	return filter, nil
 }
@@ -353,7 +353,7 @@ func interceptPageParams(q url.Values) (int, int) {
 func (s *Server) interceptDecide(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "bad pending id")
+		writeErr(w, 400, "El id de la aprobación pendiente no es válido")
 		return
 	}
 	var req struct {
@@ -364,7 +364,7 @@ func (s *Server) interceptDecide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Decision != "allowed" && req.Decision != "denied" {
-		writeErr(w, 400, "decision 必须是 allowed 或 denied")
+		writeErr(w, 400, "decision debe ser allowed o denied")
 		return
 	}
 	if err := s.m.interceptor.Decide(id, req.Decision == "allowed"); err != nil {
@@ -378,10 +378,10 @@ func (s *Server) interceptDecide(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// --- tool-config (全局工具拦截范围) ---
+// --- tool-config (alcance global de intercepción de herramientas) ---
 
-// interceptGetToolConfig returns the list of tool names that are currently
-// configured to enter the intercept rule system.
+// interceptGetToolConfig devuelve la lista de nombres de herramientas configuradas actualmente para
+// entrar al sistema de reglas de intercepción.
 func (s *Server) interceptGetToolConfig(w http.ResponseWriter, r *http.Request) {
 	tools, err := s.m.interceptor.GetEnabledTools()
 	if err != nil {
@@ -391,8 +391,8 @@ func (s *Server) interceptGetToolConfig(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, 200, map[string]any{"enabled_tools": tools})
 }
 
-// interceptSetToolConfig replaces the list of tool names that should enter
-// the intercept rule system.
+// interceptSetToolConfig reemplaza la lista de nombres de herramientas que deben entrar al sistema de
+// reglas de intercepción.
 func (s *Server) interceptSetToolConfig(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		EnabledTools []string `json:"enabled_tools"`
@@ -411,15 +411,15 @@ func (s *Server) interceptSetToolConfig(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// --- LLM fallback judge config (全局模型兜底) ---
+// --- configuración del juez de respaldo con LLM (modelo de respaldo global) ---
 
-// interceptGetJudgeConfig returns the resolved judge configuration. Prompt is the
-// effective prompt (built-in template when unset), so the UI can prefill it.
+// interceptGetJudgeConfig devuelve la configuración resuelta del juez. Prompt es el prompt efectivo (la
+// plantilla integrada si no se definió otro), para que la interfaz pueda mostrarlo ya cargado.
 func (s *Server) interceptGetJudgeConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.m.interceptor.GetJudgeConfig())
 }
 
-// interceptSetJudgeConfig persists the judge configuration.
+// interceptSetJudgeConfig guarda la configuración del juez.
 func (s *Server) interceptSetJudgeConfig(w http.ResponseWriter, r *http.Request) {
 	var req intercept.JudgeConfig
 	if err := decode(r, &req); err != nil {
@@ -429,13 +429,13 @@ func (s *Server) interceptSetJudgeConfig(w http.ResponseWriter, r *http.Request)
 	switch req.FailAction {
 	case "allow", "ask", "deny":
 	default:
-		writeErr(w, 400, "fail_action 必须是 allow、ask 或 deny")
+		writeErr(w, 400, "fail_action debe ser allow, ask o deny")
 		return
 	}
 	switch req.AskTimeoutAction {
 	case "allow", "deny":
 	default:
-		writeErr(w, 400, "ask_timeout_action 必须是 allow 或 deny")
+		writeErr(w, 400, "ask_timeout_action debe ser allow o deny")
 		return
 	}
 	if err := s.m.interceptor.SetJudgeConfig(req); err != nil {
@@ -445,8 +445,8 @@ func (s *Server) interceptSetJudgeConfig(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-// interceptJudgeUsage returns the fallback judge's cumulative token spend plus a
-// recent daily series, for the config page. ?days bounds the daily series (default 30).
+// interceptJudgeUsage devuelve el gasto acumulado de tokens del juez de respaldo más una serie diaria
+// reciente, para la página de configuración. ?days acota la serie diaria (30 de forma predeterminada).
 func (s *Server) interceptJudgeUsage(w http.ResponseWriter, r *http.Request) {
 	pg := s.m.PG()
 	if pg == nil {
@@ -462,7 +462,7 @@ func (s *Server) interceptJudgeUsage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, usage)
 }
 
-// --- helpers ---
+// --- funciones auxiliares ---
 
 type interceptRuleReq struct {
 	Name           string `json:"name"`
@@ -480,29 +480,29 @@ type interceptRuleReq struct {
 
 func validateInterceptRuleReq(req interceptRuleReq) error {
 	if req.Name == "" {
-		return fmt.Errorf("name 不能为空")
+		return fmt.Errorf("name no puede estar vacío")
 	}
 	switch req.MatchTarget {
 	case "tool_name", "tool_input":
 	default:
-		return fmt.Errorf("match_target 必须是 tool_name 或 tool_input")
+		return fmt.Errorf("match_target debe ser tool_name o tool_input")
 	}
 	switch req.MatchType {
 	case "string", "regex":
 	default:
-		return fmt.Errorf("match_type 必须是 string 或 regex")
+		return fmt.Errorf("match_type debe ser string o regex")
 	}
 	if req.Pattern == "" {
-		return fmt.Errorf("pattern 不能为空")
+		return fmt.Errorf("pattern no puede estar vacío")
 	}
 	switch req.Action {
 	case "allow", "deny", "ask":
 	default:
-		return fmt.Errorf("action 必须是 allow、deny 或 ask")
+		return fmt.Errorf("action debe ser allow, deny o ask")
 	}
 	if req.MatchType == "regex" {
 		if _, err := regexp.Compile(req.Pattern); err != nil {
-			return fmt.Errorf("pattern 不是有效正则：%w", err)
+			return fmt.Errorf("pattern no es una expresión regular válida: %w", err)
 		}
 	}
 	return nil
@@ -515,7 +515,7 @@ func (s *Server) interceptDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := pathInt(r, "id")
 	if !ok || id <= 0 {
-		writeErr(w, 400, "bad approval id")
+		writeErr(w, 400, "El id de la aprobación no es válido")
 		return
 	}
 	detail, err := pg.GetInterceptDetail(id)
@@ -524,13 +524,13 @@ func (s *Server) interceptDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if detail == nil {
-		writeErr(w, 404, "not found")
+		writeErr(w, 404, "No encontrado")
 		return
 	}
 	writeJSON(w, 200, detail)
 }
 
-// The navigation endpoint returns only the original call and its paired result.
+// El endpoint de navegación devuelve solo la llamada original y su resultado emparejado.
 func (s *Server) interceptExecution(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -538,7 +538,7 @@ func (s *Server) interceptExecution(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := pathInt(r, "id")
 	if !ok || id <= 0 {
-		writeErr(w, 400, "bad approval id")
+		writeErr(w, 400, "El id de la aprobación no es válido")
 		return
 	}
 	target, err := pg.GetInterceptExecution(id)
@@ -555,9 +555,9 @@ func (s *Server) interceptExecution(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if target == nil {
-		// Conversation deletion cascades approval rows. A stale source link still
-		// carries its conversation ID, allowing a precise message without retaining
-		// deleted conversations or changing their deletion semantics.
+		// Borrar una conversación borra en cascada las filas de aprobación. Un enlace de origen obsoleto todavía
+		// lleva su ID de conversación, lo que permite un mensaje preciso sin conservar conversaciones borradas ni
+		// cambiar la semántica de su borrado.
 		if convID, parseErr := strconv.ParseInt(r.URL.Query().Get("conversation"), 10, 64); parseErr == nil && convID > 0 {
 			conv, getErr := pg.GetConversation(convID)
 			if getErr != nil {
@@ -565,11 +565,11 @@ func (s *Server) interceptExecution(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if conv == nil {
-				writeErr(w, http.StatusGone, "对话已被删除")
+				writeErr(w, http.StatusGone, "La conversación se eliminó")
 				return
 			}
 		}
-		writeErr(w, 404, "审批记录已被删除或不存在")
+		writeErr(w, 404, "El registro de aprobación se eliminó o no existe")
 		return
 	}
 	writeJSON(w, 200, map[string]any{"conversation_id": target.ConversationID, "task_id": target.TaskID, "session": target.Session, "seq": target.Seq, "items": activityDTOs(target.Items)})

@@ -26,24 +26,24 @@ func validWorkerMessageRequestID(id string) bool {
 	return true
 }
 
-// sendWorkerMessage continues a paused Worker intent with a human-authored message.
-// The message is injected as the next turn's input through the same
-// resume-from-transcript path the worker uses on a normal resume (ExecuteWithMessage),
-// so this reuses the existing pause/resume machinery rather than a bespoke protocol.
-// The run happens in a dedicated goroutine outside the worker pool (runDetachedIntent),
-// so the message is picked up immediately even when every pool slot is busy — the same
-// way the main-agent chat handler starts its run directly. In-memory only: a process
-// restart re-runs the intent from its transcript without the message, which is
-// acceptable for this rare interrupt-then-continue action.
+// sendWorkerMessage continúa una intención de Worker en pausa con un mensaje escrito por una persona.
+// El mensaje se inyecta como entrada del turno siguiente por el mismo camino de reanudación desde la
+// transcripción que usa el worker en una reanudación normal (ExecuteWithMessage), así que reutiliza el
+// mecanismo existente de pausa y reanudación en lugar de un protocolo a medida.
+// La ejecución ocurre en una goroutine dedicada fuera del pool de workers (runDetachedIntent), de modo que
+// el mensaje se atiende de inmediato aunque todos los lugares del pool estén ocupados, igual que el
+// manejador de chat del agente principal inicia su ejecución directamente. Solo en memoria: si el proceso
+// se reinicia, la intención se vuelve a ejecutar desde su transcripción sin el mensaje, lo cual es
+// aceptable para esta acción poco frecuente de interrumpir y continuar.
 func (s *Server) sendWorkerMessage(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
-		writeErr(w, http.StatusNotFound, "task not found")
+		writeErr(w, http.StatusNotFound, "La tarea no existe")
 		return
 	}
 	iid, err := strconv.ParseInt(r.PathValue("iid"), 10, 64)
 	if err != nil || iid <= 0 {
-		writeErr(w, http.StatusBadRequest, "bad intent id")
+		writeErr(w, http.StatusBadRequest, "El id de la intención no es válido")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxWorkerMessageBytes)
@@ -54,47 +54,47 @@ func (s *Server) sendWorkerMessage(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求体过大")
+			writeErr(w, http.StatusRequestEntityTooLarge, "El cuerpo de la solicitud es demasiado grande")
 			return
 		}
-		writeErr(w, http.StatusBadRequest, "bad json: "+err.Error())
+		writeErr(w, http.StatusBadRequest, "JSON no válido: "+err.Error())
 		return
 	}
 	message := strings.TrimSpace(req.Message)
 	requestID := strings.TrimSpace(req.RequestID)
 	if message == "" {
-		writeErr(w, http.StatusBadRequest, "消息不能为空")
+		writeErr(w, http.StatusBadRequest, "El mensaje no puede estar vacío")
 		return
 	}
 	if len([]rune(message)) > 4000 {
-		writeErr(w, http.StatusBadRequest, "消息不能超过 4000 个字符")
+		writeErr(w, http.StatusBadRequest, "El mensaje no puede superar los 4000 caracteres")
 		return
 	}
 	if !validWorkerMessageRequestID(requestID) {
-		writeErr(w, http.StatusBadRequest, "request_id 必须是 1-128 位字母、数字、-、_、. 或 :")
+		writeErr(w, http.StatusBadRequest, "request_id debe tener entre 1 y 128 letras, números, -, _, . o :")
 		return
 	}
 
-	// Reject non-runnable task lifecycles up front so the caller gets a clear reason
-	// instead of a silent no-op. The intent itself must be paused: the UI flow is
-	// interrupt (pause) first, then send.
+	// Rechaza de entrada los estados de la tarea que no permiten ejecutar, para que quien llama reciba un
+	// motivo claro en lugar de una operación que no hace nada en silencio. La propia intención debe estar en
+	// pausa: el flujo de la interfaz es primero interrumpir (pausar) y después enviar.
 	if s.engine.IsDeleting(t.ID) {
-		writeErr(w, http.StatusConflict, "任务正在删除，无法向 Worker 发送消息")
+		writeErr(w, http.StatusConflict, "La tarea se está eliminando; no se pueden enviar mensajes al Worker")
 		return
 	}
 	lifecycle := t.lifecycleSnapshot()
 	switch {
 	case lifecycle.Paused || s.engine.IsPaused(t.ID):
-		writeErr(w, http.StatusConflict, "任务已暂停，请先恢复任务再向 Worker 发送消息")
+		writeErr(w, http.StatusConflict, "La tarea está en pausa; reanúdala antes de enviar mensajes al Worker")
 		return
 	case lifecycle.Queued:
-		writeErr(w, http.StatusConflict, "排队中的任务无法向 Worker 发送消息")
+		writeErr(w, http.StatusConflict, "No se pueden enviar mensajes al Worker de una tarea en cola")
 		return
 	case isTerminalStatus(lifecycle.Status):
-		writeErr(w, http.StatusConflict, "终态任务无法向 Worker 发送消息")
+		writeErr(w, http.StatusConflict, "No se pueden enviar mensajes al Worker de una tarea en estado final")
 		return
 	case s.engine.isSettling(t.ID):
-		writeErr(w, http.StatusConflict, "任务正在收尾，无法向 Worker 发送消息")
+		writeErr(w, http.StatusConflict, "La tarea está en la fase de cierre; no se pueden enviar mensajes al Worker")
 		return
 	}
 
@@ -105,18 +105,18 @@ func (s *Server) sendWorkerMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	if node == nil {
 		if inherited, sourceErr := t.Store.GetNodeWithSources(iid); sourceErr == nil && inherited != nil && inherited.Inherited {
-			writeErr(w, http.StatusConflict, "继承意图为只读，不能发送 Worker 消息")
+			writeErr(w, http.StatusConflict, "La intención heredada es de solo lectura; no se pueden enviar mensajes al Worker")
 			return
 		}
-		writeErr(w, http.StatusNotFound, "intent not found")
+		writeErr(w, http.StatusNotFound, "La intención no existe")
 		return
 	}
 	if node.Kind != db.KindIntent {
-		writeErr(w, http.StatusConflict, "node is not an intent")
+		writeErr(w, http.StatusConflict, "El nodo no es una intención")
 		return
 	}
 	if node.State != "paused" {
-		writeErr(w, http.StatusConflict, "仅已暂停的 Worker 可以发送消息，请先暂停")
+		writeErr(w, http.StatusConflict, "Solo se pueden enviar mensajes a un Worker en pausa; páusalo primero")
 		return
 	}
 	agentMessage, ok := s.prepareChatMentionMessage(w, message)
@@ -124,9 +124,9 @@ func (s *Server) sendWorkerMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// runDetachedIntent transitions paused->running, emits the user turn and starts a
-	// dedicated run. Root the run at s.ctx so a disconnected browser cannot strand it
-	// while task pause/delete/shutdown still stop it.
+	// runDetachedIntent hace la transición paused->running, emite el turno del usuario e inicia una ejecución
+	// dedicada. La ejecución cuelga de s.ctx para que un navegador desconectado no pueda dejarla varada,
+	// mientras que pausar o borrar la tarea o apagar el servidor sí la detienen.
 	if err := s.engine.runDetachedIntent(s.ctx, t, iid, requestID, message, agentMessage); err != nil {
 		switch {
 		case errors.Is(err, db.ErrIntentStateConflict):

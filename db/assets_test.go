@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// testSetup opens a DB and returns both stores. Skips if no PG.
+// testSetup abre una BD y devuelve ambos almacenes. Se omite si no hay PG.
 func testSetup(t *testing.T) (*DB, *AssetStore, *CompanyStore) {
 	t.Helper()
 	d, err := Open(testDSN(t))
@@ -19,7 +19,7 @@ func testSetup(t *testing.T) (*DB, *AssetStore, *CompanyStore) {
 	return d, d.Assets(), d.Companies()
 }
 
-// deleteAsset removes one v2 asset by id.
+// deleteAsset elimina un activo v2 por id.
 func deleteAsset(d *DB, id int64) {
 	d.Exec(`DELETE FROM assets WHERE id = $1`, id)
 }
@@ -41,7 +41,7 @@ func TestUpsertRootDomain(t *testing.T) {
 		t.Fatal("expected non-zero id")
 	}
 
-	// upsert again — same id (dedup), ICP preserved
+	// upsert de nuevo: mismo id (deduplicación), se conserva el ICP
 	id2, err := av2.UpsertRootDomain(UpsertRootDomainReq{Domain: "roottest.io", TaskID: 2})
 	if err != nil {
 		t.Fatal(err)
@@ -50,11 +50,11 @@ func TestUpsertRootDomain(t *testing.T) {
 		t.Errorf("dedup failed: %d != %d", id2, id1)
 	}
 
-	// task_ids should now contain both 1 and 2
+	// task_ids ahora debe contener tanto 1 como 2
 	var taskIDs []byte
 	d.QueryRow(`SELECT task_ids FROM assets WHERE id = $1`, id1).Scan(&taskIDs)
 
-	// ICP should still be set (COALESCE keeps existing)
+	// El ICP debe seguir definido (COALESCE conserva el existente)
 	var icp *string
 	d.QueryRow(`SELECT icp FROM assets WHERE id = $1`, id1).Scan(&icp)
 	if icp == nil || *icp != "A12345" {
@@ -90,14 +90,14 @@ func TestUpsertIP(t *testing.T) {
 	}
 	defer deleteAsset(d, id1)
 
-	// c_segment should be 192.168.10.0/24
+	// c_segment debe ser 192.168.10.0/24
 	var cseg *string
 	d.QueryRow(`SELECT c_segment::text FROM assets WHERE id = $1`, id1).Scan(&cseg)
 	if cseg == nil || *cseg != "192.168.10.0/24" {
 		t.Errorf("c_segment: want 192.168.10.0/24, got %v", cseg)
 	}
 
-	// append another port via UpsertIP (merge)
+	// agregar otro puerto mediante UpsertIP (combinación)
 	id2, err := av2.UpsertIP(UpsertIPReq{
 		IP:        "192.168.10.5",
 		OpenPorts: []PortService{{Port: 443, Service: "https"}},
@@ -110,7 +110,7 @@ func TestUpsertIP(t *testing.T) {
 		t.Errorf("dedup failed: %d != %d", id2, id1)
 	}
 
-	// verify all 3 ports present
+	// verificar que los 3 puertos estén presentes
 	var cnt int
 	d.QueryRow(`SELECT cardinality(open_ports) FROM assets WHERE id = $1`, id1).Scan(&cnt)
 	if cnt != 3 {
@@ -131,7 +131,7 @@ func TestUpsertIPBoundDomains(t *testing.T) {
 	}
 	defer deleteAsset(d, id)
 
-	// append a second domain
+	// agregar un segundo dominio
 	id2, err := av2.UpsertIP(UpsertIPReq{
 		IP:           "10.1.2.3",
 		BoundDomains: []string{"b.example.com"},
@@ -198,21 +198,21 @@ func TestUpsertSubdomain(t *testing.T) {
 		t.Fatal("expected non-zero id")
 	}
 
-	// verify root_domain auto-populated
+	// verificar que root_domain se complete automáticamente
 	var rootDomain string
 	d.QueryRow(`SELECT COALESCE(root_domain,'') FROM assets WHERE id = $1`, id).Scan(&rootDomain)
 	if rootDomain != "subdtest.com" {
 		t.Errorf("root_domain: want subdtest.com, got %q", rootDomain)
 	}
 
-	// side effect: root domain asset should exist
+	// efecto secundario: debe existir el activo de dominio raíz
 	var rootCnt int
 	d.QueryRow(`SELECT COUNT(*) FROM assets WHERE type = 'root_domain' AND domain = 'subdtest.com'`).Scan(&rootCnt)
 	if rootCnt != 1 {
 		t.Error("side-effect root domain not created")
 	}
 
-	// side effect: IP asset with bound_domain
+	// efecto secundario: activo IP con bound_domain
 	var ipCnt int
 	d.QueryRow(`SELECT COUNT(*) FROM assets WHERE type = 'ip' AND ip = '1.2.3.4'`).Scan(&ipCnt)
 	if ipCnt != 1 {
@@ -253,7 +253,7 @@ func TestUpsertAppByBundle(t *testing.T) {
 	}
 	defer deleteAsset(d, id1)
 
-	// dedup by bundle
+	// deduplicar por bundle
 	id2, err := av2.UpsertApp(UpsertAppReq{Name: "MyApp Updated", BundleID: "com.example.myapp"})
 	if err != nil {
 		t.Fatal(err)
@@ -309,14 +309,14 @@ func TestUpsertHTTPService(t *testing.T) {
 		t.Fatal("expected non-zero id")
 	}
 
-	// verify technology was stored
+	// verificar que se guardó technology
 	var techCnt int
 	d.QueryRow(`SELECT array_length(technologies, 1) FROM assets WHERE id = $1`, id1).Scan(&techCnt)
 	if techCnt != 2 {
 		t.Errorf("technologies: want 2, got %d", techCnt)
 	}
 
-	// upsert again with additional tech → should merge (append)
+	// upsert de nuevo con una tecnología adicional → debe combinarse (agregar)
 	id2, err := av2.UpsertHTTPService(UpsertHTTPServiceReq{
 		URL:          "https://www.httptest.example.com/",
 		Technologies: []string{"react", "webpack"},
@@ -363,7 +363,7 @@ func TestUpsertHTTPServiceAuthAppend(t *testing.T) {
 		t.Errorf("dedup failed: %d vs %d", id2, id1)
 	}
 
-	// auth should have 2 items now
+	// auth ahora debe tener 2 elementos
 	var authCnt int
 	d.QueryRow(`SELECT cardinality(auth) FROM assets WHERE id = $1`, id1).Scan(&authCnt)
 	if authCnt != 2 {
@@ -394,7 +394,7 @@ func TestUpsertOtherService(t *testing.T) {
 		t.Fatal("expected non-zero id")
 	}
 
-	// dedup
+	// deduplicación
 	id2, err := av2.UpsertOtherService(UpsertOtherServiceReq{
 		IP:          "172.16.0.1",
 		Port:        22,
@@ -407,7 +407,7 @@ func TestUpsertOtherService(t *testing.T) {
 		t.Errorf("other service dedup failed: %d vs %d", id2, id1)
 	}
 
-	// side-effect: IP asset should have port 22 in open_ports
+	// efecto secundario: el activo IP debe tener el puerto 22 en open_ports
 	var cnt int
 	d.QueryRow(`SELECT cardinality(open_ports) FROM assets WHERE type='ip' AND ip='172.16.0.1'`).Scan(&cnt)
 	if cnt == 0 {
@@ -473,7 +473,7 @@ func TestUpsertEndpoint(t *testing.T) {
 		t.Fatal("expected non-zero id")
 	}
 
-	// dedup (same URL + method = same endpoint)
+	// deduplicación (misma URL + método = mismo endpoint)
 	id2, err := av2.UpsertEndpoint(UpsertEndpointReq{
 		URL:    "https://api.eptest.com/users?id=1",
 		Method: "GET",
@@ -487,7 +487,7 @@ func TestUpsertEndpoint(t *testing.T) {
 		t.Errorf("endpoint dedup failed: %d vs %d", id2, id1)
 	}
 
-	// params should be merged (2 distinct params)
+	// params debe quedar combinado (2 parámetros distintos)
 	var paramCnt int
 	d.QueryRow(`SELECT cardinality(params) FROM assets WHERE id = $1`, id1).Scan(&paramCnt)
 	if paramCnt != 2 {
@@ -511,7 +511,7 @@ func TestUpsertEndpointRequiredFields(t *testing.T) {
 }
 
 // =====================================================================
-// Query helpers
+// Funciones auxiliares de consulta
 // =====================================================================
 
 func TestQueryByType(t *testing.T) {
@@ -539,20 +539,21 @@ func TestQueryByType(t *testing.T) {
 	}
 }
 
-// TestDeleteByTaskID: 独有资产被删,与其他任务共享的资产仅解除关联(保留),host 反查正确。
+// TestDeleteByTaskID: los activos exclusivos se eliminan, los compartidos con otras tareas solo se
+// desvinculan (se conservan) y la búsqueda inversa de hosts es correcta.
 func TestDeleteByTaskID(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
 
 	const taskA = int64(90001)
 	const taskB = int64(90002)
-	// solo:仅属 taskA
+	// solo: pertenece únicamente a taskA
 	solo, err := av2.UpsertRootDomain(UpsertRootDomainReq{Domain: "solo-del.test", TaskID: taskA})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer deleteAsset(d, solo)
-	// shared:先 taskA 再 taskB → task_ids={A,B}
+	// shared: primero taskA y luego taskB → task_ids={A,B}
 	shared, err := av2.UpsertRootDomain(UpsertRootDomainReq{Domain: "shared-del.test", TaskID: taskA})
 	if err != nil {
 		t.Fatal(err)
@@ -562,13 +563,13 @@ func TestDeleteByTaskID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// host 反查(删资产前):应含两个域名
+	// búsqueda inversa de hosts (antes de borrar los activos): debe incluir los dos dominios
 	hosts, err := av2.HostsByTask(taskA)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(hosts, "solo-del.test") || !slices.Contains(hosts, "shared-del.test") {
-		t.Fatalf("HostsByTask 缺 host: %v", hosts)
+		t.Fatalf("HostsByTask: faltan hosts: %v", hosts)
 	}
 
 	n, err := av2.DeleteByTaskID(taskA)
@@ -576,19 +577,19 @@ func TestDeleteByTaskID(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n != 1 {
-		t.Fatalf("DeleteByTaskID: 应删 1 个独有资产,实删 %d", n)
+		t.Fatalf("DeleteByTaskID: debía eliminar 1 activo exclusivo, eliminó %d", n)
 	}
-	// solo 已删
+	// «solo» ya está eliminado
 	if a, _ := av2.GetByIDs([]int64{solo}); len(a) != 0 {
-		t.Fatalf("solo 资产应被删除")
+		t.Fatalf("el activo «solo» debía eliminarse")
 	}
-	// shared 保留,且 task_ids 只剩 taskB
+	// shared se conserva y en task_ids solo queda taskB
 	sa, _ := av2.GetByIDs([]int64{shared})
 	if len(sa) != 1 {
-		t.Fatalf("shared 资产应保留")
+		t.Fatalf("el activo shared debía conservarse")
 	}
 	if slices.Contains(sa[0].TaskIDs, taskA) || !slices.Contains(sa[0].TaskIDs, taskB) {
-		t.Fatalf("shared task_ids 应解除 A 保留 B,得 %v", sa[0].TaskIDs)
+		t.Fatalf("los task_ids de shared debían desvincular A y conservar B; se obtuvo %v", sa[0].TaskIDs)
 	}
 }
 
@@ -630,7 +631,7 @@ func TestQueryByTask(t *testing.T) {
 		t.Errorf("CountsByTypeForTask: root_domain = %d, want >= 1", counts["root_domain"])
 	}
 
-	// offset past the end must return nothing, not fall back to page 1
+	// un offset más allá del final no debe devolver nada, en lugar de volver a la página 1
 	rest, err := av2.QueryByTask(taskID, "", 10, n)
 	if err != nil {
 		t.Fatal(err)
@@ -640,7 +641,8 @@ func TestQueryByTask(t *testing.T) {
 	}
 }
 
-// 任务资产列表按页取,不再被固定条数截断:60 条资产用 25/页要能完整翻出来。
+// La lista de activos de la tarea se obtiene por páginas y ya no se trunca en una cantidad fija: 60 activos
+// a 25/página deben poder recorrerse completos.
 func TestQueryByTaskPaging(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
@@ -729,7 +731,7 @@ func TestQueryByCompany(t *testing.T) {
 		t.Errorf("CountByCompany: got %d, want >= 1", n)
 	}
 
-	// offset past the end must return nothing, not fall back to page 1
+	// un offset más allá del final no debe devolver nada, en lugar de volver a la página 1
 	rest, err := av2.QueryByCompany(companyID, "root_domain", 10, n)
 	if err != nil {
 		t.Fatal(err)
@@ -739,7 +741,7 @@ func TestQueryByCompany(t *testing.T) {
 	}
 }
 
-// 企业资产列表同样按页取,不被固定条数截断。
+// La lista de activos de la empresa también se obtiene por páginas, sin truncarse en una cantidad fija.
 func TestQueryByCompanyPaging(t *testing.T) {
 	d, av2, cs := testSetup(t)
 	defer d.Close()
@@ -754,7 +756,7 @@ func TestQueryByCompanyPaging(t *testing.T) {
 		t.Fatalf("AddScope: added=%d, errors=%v", added, errs)
 	}
 
-	// UpsertSubdomain 会顺带建根域名资产,一并清掉
+	// UpsertSubdomain crea de paso el activo de dominio raíz; se limpia también
 	defer d.Exec(`DELETE FROM assets WHERE root_domain = 'qbc-paging.io'`)
 
 	const n = 60
@@ -813,7 +815,7 @@ func TestCountsByType(t *testing.T) {
 }
 
 // =====================================================================
-// Company attribution at insert time
+// Atribución a la empresa al momento de insertar
 // =====================================================================
 
 func TestCompanyAttributionAtInsertTime(t *testing.T) {
@@ -828,7 +830,7 @@ func TestCompanyAttributionAtInsertTime(t *testing.T) {
 
 	cs.AddScope(companyID, []string{"insertattr.com"}, "test")
 
-	// Now insert a root domain — should be auto-attributed
+	// Ahora insertar un dominio raíz: debe atribuirse automáticamente
 	assetID, err := av2.UpsertRootDomain(UpsertRootDomainReq{Domain: "insertattr.com"})
 	if err != nil {
 		t.Fatal(err)
@@ -949,9 +951,9 @@ func TestAssetPaginationUsesStableIDTieBreaker(t *testing.T) {
 	}
 }
 
-// TestAssetIPRejectsHostname pins the write-side guard added after a hostname in
-// assets.ip broke company attribution: every asset type that persists an ip must
-// refuse a non-address, and the message must tell the caller how to fix it.
+// TestAssetIPRejectsHostname fija la protección de escritura agregada después de que un nombre de host en
+// assets.ip rompiera la atribución a empresas: todo tipo de activo que persiste una ip debe
+// rechazar lo que no sea una dirección, y el mensaje debe decir a quien llama cómo corregirlo.
 func TestAssetIPRejectsHostname(t *testing.T) {
 	d, av2, _ := testSetup(t)
 	defer d.Close()
@@ -980,14 +982,14 @@ func TestAssetIPRejectsHostname(t *testing.T) {
 			deleteAsset(d, id)
 			t.Fatalf("%s: err=%v, want %v", tc.name, err, ErrAssetIPInvalid)
 		}
-		// The caller has to learn the remedy, not just that something was wrong.
+		// Quien llama tiene que enterarse de la solución, no solo de que algo estaba mal.
 		if !strings.Contains(err.Error(), hostname) || !strings.Contains(err.Error(), "type=subdomain") {
 			t.Fatalf("%s: message is not actionable: %v", tc.name, err)
 		}
 	}
 
-	// An empty ip stays legal for the types where it is optional, and a real
-	// address is still accepted.
+	// Una ip vacía sigue siendo legal en los tipos en los que es opcional, y una dirección
+	// real se sigue aceptando.
 	id, err := av2.UpsertHTTPService(UpsertHTTPServiceReq{URL: "https://ip-guard.example.com/"})
 	if err != nil {
 		t.Fatalf("empty ip rejected: %v", err)
@@ -1000,12 +1002,12 @@ func TestAssetIPRejectsHostname(t *testing.T) {
 	deleteAsset(d, id)
 }
 
-// TestQueryDSLInScopeMembership pins the agent-facing list_assets behavior: it
-// returns assets that BELONG to the task's declared scope (membership, not literal
-// value) — a root_domain scope surfaces its subdomains/services/endpoints even when
-// those rows were produced by a different task — and honors ip/cidr scope for
-// IP-literal hosts (the try_inet(domain) arm). Out-of-scope assets, including by id,
-// are excluded. Direct source tasks' scope is included.
+// TestQueryDSLInScopeMembership fija el comportamiento de list_assets que ve el agente: devuelve
+// los activos que PERTENECEN al alcance declarado de la tarea (pertenencia, no valor
+// literal) —un alcance root_domain muestra sus subdominios/servicios/endpoints incluso cuando
+// esas filas las produjo otra tarea— y respeta el alcance ip/cidr para
+// hosts que son IP literales (la rama try_inet(domain)). Los activos fuera del alcance, también por id,
+// se excluyen. Se incluye el alcance de las tareas de origen directas.
 func TestQueryDSLInScopeMembership(t *testing.T) {
 	d, assets, _ := testSetup(t)
 	defer d.Close()
@@ -1019,19 +1021,19 @@ func TestQueryDSLInScopeMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.DeleteTask(task.ID); _ = d.DeleteTask(src.ID) })
-	// task ← src is a direct source relation.
+	// task ← src es una relación de origen directa.
 	if _, err := d.Exec(`INSERT INTO task_relations(task_id, source_task_id) VALUES ($1,$2)`, task.ID, src.ID); err != nil {
 		t.Fatal(err)
 	}
 
 	stamp := time.Now().UnixNano()
-	root := fmt.Sprintf("sc%d.invalid", stamp)           // in-scope root domain (task)
-	srcRoot := fmt.Sprintf("src%d.invalid", stamp)       // in-scope via source task
-	out := fmt.Sprintf("out%d.invalid", stamp)           // out of every scope
-	marker := fmt.Sprintf("mk%d", stamp)                 // bare-text token present in all rows
-	foreignTask := stamp + 777                           // asset produced by an unrelated task
+	root := fmt.Sprintf("sc%d.invalid", stamp)           // dominio raíz en el alcance (tarea)
+	srcRoot := fmt.Sprintf("src%d.invalid", stamp)       // en el alcance mediante la tarea de origen
+	out := fmt.Sprintf("out%d.invalid", stamp)           // fuera de todo alcance
+	marker := fmt.Sprintf("mk%d", stamp)                 // token de texto simple presente en todas las filas
+	foreignTask := stamp + 777                           // activo producido por una tarea no relacionada
 
-	// Scope: task owns root; source task owns srcRoot; task owns an IP /24.
+	// Alcance: la tarea posee root; la tarea de origen posee srcRoot; la tarea posee un /24 de IP.
 	for _, sc := range []struct {
 		tid  int64
 		kind string
@@ -1047,19 +1049,19 @@ func TestQueryDSLInScopeMembership(t *testing.T) {
 		}
 	}
 
-	// Insert rows directly so root_domain/task_ids are controlled exactly. Every
-	// in-scope row carries foreignTask in task_ids (never the current task) to prove
-	// membership is by scope, not by producer.
+	// Insertar las filas directamente para controlar con exactitud root_domain/task_ids. Cada
+	// fila dentro del alcance lleva foreignTask en task_ids (nunca la tarea actual) para demostrar
+	// que la pertenencia es por alcance, no por quién la produjo.
 	type row struct {
 		typ, domain, rootDom, url, method, ip, title string
 	}
 	rows := []row{
-		{"subdomain", "api." + root, root, "", "", "", marker},                        // under task root
-		{"service", "www." + root, root, "https://www." + root + "/", "", "", marker}, // service under task root
+		{"subdomain", "api." + root, root, "", "", "", marker},                        // bajo la raíz de la tarea
+		{"service", "www." + root, root, "https://www." + root + "/", "", "", marker}, // servicio bajo la raíz de la tarea
 		{"endpoint", "www." + root, root, "https://www." + root + "/a?" + marker + "=1", "GET", "", ""},
-		{"subdomain", "dev." + srcRoot, srcRoot, "", "", "", marker}, // under source-task root
-		{"endpoint", "198.51.100.9", "198.51.100.9", "http://198.51.100.9:8080/" + marker, "GET", "", ""}, // IP-literal host, ip col empty
-		{"subdomain", "x." + out, out, "", "", "", marker},                                                // out of scope
+		{"subdomain", "dev." + srcRoot, srcRoot, "", "", "", marker}, // bajo la raíz de la tarea de origen
+		{"endpoint", "198.51.100.9", "198.51.100.9", "http://198.51.100.9:8080/" + marker, "GET", "", ""}, // host que es una IP literal, columna ip vacía
+		{"subdomain", "x." + out, out, "", "", "", marker},                                                // fuera del alcance
 	}
 	var inScopeIDs, outIDs []int64
 	for _, r := range rows {
@@ -1099,7 +1101,7 @@ func TestQueryDSLInScopeMembership(t *testing.T) {
 		}
 	}
 
-	// GetByIDsInScope: in-scope id returns, out-of-scope id is dropped.
+	// GetByIDsInScope: el id dentro del alcance se devuelve, el id fuera del alcance se descarta.
 	mixed := append(append([]int64{}, inScopeIDs[0]), outIDs[0])
 	byID, err := assets.GetByIDsInScope(task.ID, mixed)
 	if err != nil {
@@ -1109,7 +1111,7 @@ func TestQueryDSLInScopeMembership(t *testing.T) {
 		t.Fatalf("GetByIDsInScope mixed ids → %+v, want only %d", byID, inScopeIDs[0])
 	}
 
-	// taskID<=0 (non-task context) falls back to global: the out-of-scope row is reachable.
+	// taskID<=0 (contexto sin tarea) recurre al ámbito global: la fila fuera del alcance es accesible.
 	global, err := assets.QueryDSLInScope(marker, "", 0, 50, 0)
 	if err != nil {
 		t.Fatal(err)

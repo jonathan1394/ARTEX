@@ -1,7 +1,7 @@
-// Package traffic implements the request-recording subsystem (docs §10): an
-// embedded go-mitmproxy proxy whose addon writes every target HTTP exchange into
-// a human-browsable file tree, with a sidecar SQLite index for paged queries.
-// Full capture, plaintext (no redaction), target HTTP only.
+// Package traffic implementa el subsistema de registro de solicitudes (docs §10): un proxy
+// go-mitmproxy integrado cuyo addon escribe cada intercambio HTTP con el objetivo en un árbol
+// de archivos navegable por personas, con un índice SQLite complementario para consultas
+// paginadas. Captura completa, en texto plano (sin ocultar datos), solo HTTP del objetivo.
 package traffic
 
 import (
@@ -75,117 +75,120 @@ CREATE TABLE IF NOT EXISTS blob_refs (
 CREATE INDEX IF NOT EXISTS idx_blob_refs_ex ON blob_refs(exchange_id);
 `
 
-// ftsSchema is applied separately from indexSchema: a driver build without FTS5
-// must degrade to "no full-text search" rather than take the whole recorder down.
-// trigram (not the default unicode61) is required for two reasons this subsystem
-// depends on: it matches arbitrary substrings — "ssw0r" finds "P@ssw0rd" — and it
-// handles CJK, which unicode61 does not tokenize. Contentless (content=”) keeps
-// only the index, since the text itself lives in exchange_bodies; contentless_delete
-// lets rows be deleted without replaying the original text back in.
+// ftsSchema se aplica por separado de indexSchema: una compilación del driver sin FTS5 debe
+// degradarse a «sin búsqueda de texto completo» en lugar de tumbar todo el registrador.
+// Se requiere trigram (no el unicode61 predeterminado) por dos razones de las que depende este
+// subsistema: encuentra subcadenas arbitrarias («ssw0r» encuentra «P@ssw0rd») y maneja CJK,
+// que unicode61 no tokeniza. Contentless (content=”) conserva solo el índice, ya que el
+// texto en sí vive en exchange_bodies; contentless_delete permite borrar filas sin tener que
+// volver a introducir el texto original.
 const ftsSchema = `CREATE VIRTUAL TABLE IF NOT EXISTS ex_fts USING fts5(
   content, tokenize='trigram', content='', contentless_delete=1
 );`
 
 const (
-	// maxInlineBody is the cutoff between a body stored inline (SQLite column) and
-	// one spilled to the content-addressed blob store.
+	// maxInlineBody es el límite entre un cuerpo guardado en línea (columna de SQLite) y uno
+	// volcado al almacén de blobs direccionado por contenido.
 	maxInlineBody = 256 * 1024
-	// blobPreview is how much of a spilled body stays inline so readers can tell
-	// what it is (JSON shape, SQL dump header, ZIP magic) without fetching it.
+	// blobPreview es la parte de un cuerpo volcado que permanece en línea para que los lectores
+	// sepan qué es (forma JSON, encabezado de un volcado SQL, bytes mágicos de ZIP) sin obtenerlo.
 	blobPreview = 8 * 1024
-	// maxIndexBody caps a single body's contribution to the full-text index. Text
-	// is indexed in full below this; binary never reaches the index at all.
+	// maxIndexBody limita lo que aporta un solo cuerpo al índice de texto completo. Por debajo de
+	// este valor el texto se indexa completo; los binarios nunca llegan al índice.
 	maxIndexBody = 4 * 1024 * 1024
-	// minTrigram is the shortest term the trigram tokenizer can match; shorter
-	// queries fall back to metadata LIKE.
+	// minTrigram es el término más corto que puede encontrar el tokenizador trigram; las consultas
+	// más cortas recurren a LIKE sobre los metadatos.
 	minTrigram = 3
-	// maxBlobRead caps one traffic_blob read so paging through a large body never
-	// floods the agent's context.
+	// maxBlobRead limita una lectura de traffic_blob para que paginar un cuerpo grande nunca
+	// inunde el contexto del agente.
 	maxBlobRead = 8 * 1024
-	// autoVacuumIncremental is SQLite's numeric value for auto_vacuum=incremental.
+	// autoVacuumIncremental es el valor numérico de SQLite para auto_vacuum=incremental.
 	autoVacuumIncremental = 2
-	// reclaimChunkPages bounds how much index space one locked step returns to the
-	// filesystem (pages are 4KiB, so ~32MB). Reclamation holds the write lock, and
-	// record() runs before go-mitmproxy replies to the client, so an unbounded
-	// pass would stall the very requests being recorded.
+	// reclaimChunkPages limita cuánto espacio del índice devuelve al sistema de archivos un paso
+	// con el lock tomado (las páginas son de 4KiB, así que ~32MB). La recuperación mantiene el
+	// lock de escritura, y record() se ejecuta antes de que go-mitmproxy responda al cliente, por
+	// lo que una pasada sin límite bloquearía justo las solicitudes que se están registrando.
 	reclaimChunkPages = 8192
-	// reclaimMergePages bounds the full-text merge done alongside each chunk.
-	// Deleting from a contentless_delete index only writes tombstones; merging is
-	// what discards them, and left undone the index grows on every deletion.
+	// reclaimMergePages limita la fusión de texto completo que se hace junto con cada bloque.
+	// Borrar de un índice contentless_delete solo escribe tombstones; la fusión es lo que los
+	// descarta y, si no se hace, el índice crece con cada borrado.
 	reclaimMergePages = 256
-	// reclaimMergeSteps bounds how many merges one reclamation performs. fts5
-	// offers no way to ask whether an index has settled — its special INSERT
-	// registers a row change of its own, so change counting cannot tell a real
-	// merge from a no-op — so the budget is simply spent down, and whatever is
-	// left over falls to the next deletion.
+	// reclaimMergeSteps limita cuántas fusiones realiza una recuperación. fts5 no ofrece forma de
+	// preguntar si un índice ya se estabilizó (su INSERT especial registra un cambio de fila
+	// propio, así que contar cambios no permite distinguir una fusión real de una operación sin
+	// efecto), por lo que el presupuesto simplemente se gasta, y lo que quede pendiente pasa al
+	// siguiente borrado.
 	reclaimMergeSteps = 16
-	// reclaimMaxSteps backstops the loop. Both merging and incremental_vacuum are
-	// documented to stop making progress eventually, but a reclamation that cannot
-	// converge must give up rather than spin holding the write lock.
+	// reclaimMaxSteps es el tope de seguridad del bucle. Según la documentación, tanto la fusión
+	// como incremental_vacuum dejan de avanzar en algún momento, pero una recuperación que no
+	// converge debe rendirse en lugar de seguir girando con el lock de escritura tomado.
 	reclaimMaxSteps = 512
-	// reclaimBudget caps one background reclamation. Deleting a busy host can free
-	// gigabytes, and the next deletion resumes wherever this one stopped.
+	// reclaimBudget limita una recuperación en segundo plano. Borrar un host muy activo puede
+	// liberar gigabytes, y el siguiente borrado continúa donde se detuvo este.
 	reclaimBudget = 5 * time.Minute
 )
 
-// TrafficSearchDescription is persisted into the tool catalog for new and
-// upgraded installations. Keep it in the traffic package so the runtime tool
-// and the catalog migration cannot drift apart.
-const TrafficSearchDescription = "查询记录代理已抓取的目标流量（必须指定 host；支持裸主机、主机:端口或完整 URL，可再按 URL 子串或正文关键词过滤）。指定端口时只返回该服务的流量，避免同一 IP 的不同端口串包。body_contains 会在已抓取的请求/响应头与正文中做全文搜索，支持任意子串和中文（至少 3 个字符）。仅返回极轻量索引(id/method/url/status/resp_len)，不含响应内容；结果非空后必须用 traffic_get 逐条核实请求/响应，再把确实支持当前漏洞的 ID 交给 bind_finding_traffic。默认只返回 3 条、每页最多 10 条；结果多时用 page 翻页。"
+// TrafficSearchDescription se guarda en el catálogo de herramientas de las instalaciones
+// nuevas y actualizadas. Mantenla en el paquete traffic para que la herramienta en ejecución
+// y la migración del catálogo no puedan divergir.
+const TrafficSearchDescription = "Consulta el tráfico del objetivo capturado por el proxy de grabación (es obligatorio indicar host; admite host solo, host:puerto o URL completa, y se puede filtrar además por subcadena de la URL o palabra clave del cuerpo). Si indicas el puerto, devuelve solo el tráfico de ese servicio, para no mezclar puertos distintos de la misma IP. body_contains busca en el texto completo de las cabeceras y cuerpos de las solicitudes/respuestas capturadas; admite cualquier subcadena y caracteres no latinos (mínimo 3 caracteres). Devuelve solo un índice muy ligero (id/method/url/status/resp_len), sin contenido de la respuesta; si hay resultados, es obligatorio comprobar uno por uno las solicitudes/respuestas con traffic_get y pasar a bind_finding_traffic solo los ID que de verdad respaldan la vulnerabilidad actual. Por defecto devuelve 3 resultados y 10 como máximo por página; si hay más, usa page."
 
-// Traffic runs the recording proxy and owns the file tree + index.
+// Traffic ejecuta el proxy de registro y es dueño del árbol de archivos + el índice.
 type Traffic struct {
 	dir   string
 	addr  string
 	db    *sql.DB
-	wmu   sync.Mutex // serializes record() vs DeleteHost (incl. blob GC)
+	wmu   sync.Mutex // serializa record() frente a DeleteHost (incl. GC de blobs)
 	seq   atomic.Int64
 	proxy *mproxy.Proxy
-	// fts reports whether the full-text index is available. False on a driver
-	// build without FTS5: recording and metadata search still work, body search
-	// degrades to unsupported rather than erroring.
+	// fts indica si el índice de texto completo está disponible. Es false en una compilación
+	// del driver sin FTS5: el registro y la búsqueda de metadatos siguen funcionando, y la
+	// búsqueda en cuerpos se degrada a «no compatible» en lugar de dar error.
 	fts bool
-	// reaping tracks background reclamation of legacy trees and index space, so
-	// shutdown and tests can wait for it instead of racing it.
+	// reaping lleva la cuenta de la recuperación en segundo plano de los árboles heredados y del
+	// espacio del índice, para que el apagado y las pruebas puedan esperarla en lugar de competir
+	// con ella.
 	reaping sync.WaitGroup
-	// incrementalVacuum reports whether the index can return freed pages to the
-	// filesystem on its own. False on a database created before this was the
-	// default: PRAGMA incremental_vacuum is a silent no-op there, so deletions
-	// reclaim nothing until an explicit full compaction converts the file.
+	// incrementalVacuum indica si el índice puede devolver por sí solo las páginas liberadas al
+	// sistema de archivos. Es false en una base de datos creada antes de que esto fuera el valor
+	// predeterminado: ahí PRAGMA incremental_vacuum no hace nada y no avisa, así que los borrados
+	// no recuperan espacio hasta que una compactación completa explícita convierte el archivo.
 	incrementalVacuum bool
-	// reclaiming keeps a single background reclamation in flight. Concurrent ones
-	// would only contend for wmu, never finish sooner.
+	// reclaiming mantiene una sola recuperación en segundo plano en curso. Varias simultáneas
+	// solo competirían por wmu, nunca terminarían antes.
 	reclaiming atomic.Bool
-	// closed is shut by Close so a reclamation abandons its remaining budget
-	// instead of holding shutdown open for minutes. Nil on the zero value, which
-	// stopping() treats as "not closing".
+	// closed lo cierra Close para que una recuperación abandone el presupuesto restante en lugar
+	// de retrasar el apagado varios minutos. Es nil en el valor cero, que stopping() trata como
+	// «no se está cerrando».
 	closed    chan struct{}
 	closeOnce sync.Once
-	// pass is the set of hosts whose MITM interception failed for a proxy/protocol
-	// reason; connections to them are tunneled transparently (fail-open) so the
-	// request still reaches the target — unrecorded — instead of being killed.
-	pass sync.Map // hostname(string) -> struct{}
-	// upstream is the global egress proxy every captured request is forwarded
-	// through (nil = dial targets directly). Both the intercepted and the
-	// transparent-passthrough paths honor it (go-mitmproxy's getUpstreamConn),
-	// so no host escapes it. Hot-swappable at runtime via SetUpstreamProxy.
+	// pass contiene los hosts cuya intercepción MITM falló por un motivo del proxy o del
+	// protocolo; las conexiones a ellos se tunelizan de forma transparente durante un tiempo
+	// (fail-open) para que la solicitud llegue igual al objetivo, sin registrar, en lugar de
+	// ser cortada. Consulta passthrough.go.
+	passMu sync.Mutex
+	pass   map[string]*passEntry // por nombre de host
+	// upstream es el proxy de salida global por el que se reenvía cada solicitud capturada (nil =
+	// conectar directamente con los objetivos). Lo respetan tanto la ruta interceptada como la de
+	// paso transparente (getUpstreamConn de go-mitmproxy), así que ningún host lo evade. Se puede
+	// cambiar en caliente durante la ejecución mediante SetUpstreamProxy.
 	upstream atomic.Pointer[url.URL]
 }
 
-// Open initializes the traffic tree, blob store and SQLite index under dir.
+// Open inicializa el árbol de tráfico, el almacén de blobs y el índice SQLite en dir.
 func Open(dir, addr string) (*Traffic, error) {
 	for _, d := range []string{dir, filepath.Join(dir, "_index"), filepath.Join(dir, "_blobs"), filepath.Join(dir, "_ca")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return nil, err
 		}
 	}
-	// busy_timeout is a per-connection setting, so it belongs in the DSN rather
-	// than in a one-off Exec: the pool opens connections on demand, and an Exec
-	// only configures whichever one happened to serve it — leaving every other
-	// connection to fail instantly the moment a writer holds the database.
-	// The driver splits the DSN at the first '?', so a data directory containing
-	// one would silently name a different file; that path falls back to a bare
-	// DSN, where initIndex still applies the pragmas to its own connection.
+	// busy_timeout es un ajuste por conexión, así que corresponde ponerlo en el DSN y no en un
+	// Exec aislado: el pool abre conexiones según se necesitan, y un Exec solo configura la que
+	// casualmente lo atendió, dejando que todas las demás fallen al instante en cuanto un
+	// escritor tenga tomada la base de datos. El driver divide el DSN en el primer '?', por lo
+	// que un directorio de datos que contenga uno apuntaría en silencio a otro archivo; en ese
+	// caso se recurre a un DSN simple, donde initIndex igual aplica los pragmas a su propia
+	// conexión.
 	index := filepath.Join(dir, "_index", "index.sqlite")
 	dsn := index
 	if !strings.ContainsRune(index, '?') {
@@ -210,42 +213,43 @@ func Open(dir, addr string) (*Traffic, error) {
 		db.Close()
 		return nil, err
 	}
-	// Upstream selection. By default (no global egress proxy set) targets are
-	// dialed DIRECTLY: go-mitmproxy's own default upstream uses
-	// http.ProxyFromEnvironment, so an HTTP_PROXY/HTTPS_PROXY in the environment
-	// (a VPN/system proxy) would make it forward target requests through that
-	// external proxy — which can't reach the target → 502. Returning nil forces
-	// a direct dial. When a global egress proxy IS configured (SetUpstreamProxy),
-	// every captured request — intercepted AND transparently tunneled — is
-	// forwarded through it instead, so no host leaks the real source IP.
+	// Selección del upstream. De forma predeterminada (sin proxy de salida global configurado) la
+	// conexión con los objetivos es DIRECTA: el upstream predeterminado de go-mitmproxy usa
+	// http.ProxyFromEnvironment, así que un HTTP_PROXY/HTTPS_PROXY en el entorno (un proxy de
+	// VPN o del sistema) haría que reenviara las solicitudes al objetivo por ese proxy externo,
+	// que no puede alcanzar el objetivo → 502. Devolver nil fuerza una conexión directa. Cuando
+	// SÍ hay un proxy de salida global configurado (SetUpstreamProxy), cada solicitud capturada,
+	// tanto interceptada COMO tunelizada de forma transparente, se reenvía por él, para que
+	// ningún host revele la IP de origen real.
 	p.SetUpstreamProxy(func(*http.Request) (*url.URL, error) { return t.upstream.Load(), nil })
-	// Fail-open: MITM every host by default, EXCEPT ones a prior request proved we
-	// can't intercept without breaking (see maybePassthrough). Those are tunneled
-	// transparently so the request still reaches the target instead of being killed.
+	// Fail-open: de forma predeterminada se aplica MITM a todos los hosts, EXCEPTO a los que una
+	// solicitud anterior demostró que no podemos interceptar sin romperlos (consulta
+	// maybePassthrough). Esos se tunelizan de forma transparente durante un tiempo limitado, para
+	// que la solicitud llegue igual al objetivo en lugar de ser cortada, y después se reanuda el
+	// registro.
 	p.SetShouldInterceptRule(func(req *http.Request) bool {
-		_, tunnel := t.pass.Load(hostOnly(req.Host))
-		return !tunnel
+		return !t.tunneled(hostOnly(req.Host), time.Now())
 	})
 	p.AddAddon(&sink{t: t})
 	t.proxy = p
 	return t, nil
 }
 
-// initIndex applies the schema on a single pinned connection. Pinning is what
-// makes auto_vacuum reliable: it can only be set while the database still holds
-// no tables, and only the VACUUM that follows writes it into the file header —
-// two steps a pooled *sql.DB is free to route to different connections, which
-// would silently drop the setting.
+// initIndex aplica el esquema sobre una única conexión fijada. Fijarla es lo que hace confiable
+// a auto_vacuum: solo se puede configurar mientras la base de datos aún no tiene tablas, y solo
+// el VACUUM posterior lo escribe en el encabezado del archivo; son dos pasos que un *sql.DB con
+// pool puede enviar a conexiones distintas, con lo que el ajuste se perdería en silencio.
 //
-// auto_vacuum=incremental is what lets a deletion hand freed pages back to the
-// filesystem. Without it SQLite merely chains them onto its freelist, so the
-// index file never shrinks no matter how much traffic is deleted — and since
-// every body below maxInlineBody lives in that file, plus a trigram index
-// roughly twice the size of the text it covers, a capture-heavy install ends up
-// holding gigabytes for traffic it no longer has. On a database that already has
-// tables the pragma is a documented no-op, so installs created before this keep
-// auto_vacuum=0 until a full compaction converts the file; incrementalVacuum
-// records that so reclaim can say so instead of pretending to reclaim.
+// auto_vacuum=incremental es lo que permite que un borrado devuelva las páginas liberadas al
+// sistema de archivos. Sin él, SQLite solo las encadena en su freelist, así que el archivo del
+// índice nunca se reduce por mucho tráfico que se borre; y como todo cuerpo menor que
+// maxInlineBody vive en ese archivo, además de un índice trigram de aproximadamente el doble
+// del tamaño del texto que cubre, una instalación con muchas capturas termina ocupando
+// gigabytes por tráfico que ya no tiene. En una base de datos que ya tiene tablas, el pragma
+// no hace nada, según la documentación, así que las instalaciones creadas antes de esto
+// conservan auto_vacuum=0 hasta que una compactación completa convierte el archivo;
+// incrementalVacuum registra ese hecho para que reclaim pueda decirlo en lugar de fingir que
+// recupera espacio.
 func (t *Traffic) initIndex() error {
 	ctx := context.Background()
 	conn, err := t.db.Conn(ctx)
@@ -253,9 +257,9 @@ func (t *Traffic) initIndex() error {
 		return err
 	}
 	defer conn.Close()
-	// Re-applied rather than left to the DSN so the bare-DSN fallback in Open is
-	// still correct: journal_mode persists in the file header, which is what every
-	// later connection reads.
+	// Se vuelven a aplicar en lugar de dejarlos solo en el DSN para que el respaldo con DSN simple
+	// de Open siga siendo correcto: journal_mode persiste en el encabezado del archivo, que es lo
+	// que lee toda conexión posterior.
 	for _, p := range []string{`PRAGMA journal_mode=WAL`, `PRAGMA busy_timeout=5000`} {
 		if _, err := conn.ExecContext(ctx, p); err != nil {
 			return err
@@ -278,21 +282,22 @@ func (t *Traffic) initIndex() error {
 	}
 	t.incrementalVacuum = mode == autoVacuumIncremental
 	if !t.incrementalVacuum {
-		log.Printf("[traffic] 索引库未启用增量回收（auto_vacuum=%d）：删除流量不会缩小 index.sqlite，需要执行一次存储压缩来转换", mode)
+		log.Printf("[traffic] la base de índices no tiene activada la recuperación incremental (auto_vacuum=%d): borrar tráfico no reduce index.sqlite; hace falta compactar el almacenamiento una vez para convertirla", mode)
 	}
 	if _, err := conn.ExecContext(ctx, indexSchema); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, ftsSchema); err != nil {
-		log.Printf("[traffic] 全文索引不可用，正文搜索将被禁用（元数据搜索不受影响）：%v", err)
+		log.Printf("[traffic] el índice de texto completo no está disponible y la búsqueda en el cuerpo queda desactivada (la búsqueda por metadatos no se ve afectada): %v", err)
 		return nil
 	}
 	t.fts = true
 	return nil
 }
 
-// hostOnly strips an optional :port, so passthrough keys match whether the host
-// arrives as "example.com:443" (CONNECT) or "example.com" (request URL).
+// hostOnly quita un :port opcional, para que las claves de passthrough coincidan tanto si el
+// host llega como "example.com:443" (CONNECT) como si llega como "example.com" (URL de la
+// solicitud).
 func hostOnly(hostport string) string {
 	if h, _, err := net.SplitHostPort(hostport); err == nil {
 		return h
@@ -300,8 +305,9 @@ func hostOnly(hostport string) string {
 	return hostport
 }
 
-// ProxyAddr returns the address workers should set as HTTP(S)_PROXY. A bare
-// ":port" means "bind all interfaces" (legacy default), so map it to loopback.
+// ProxyAddr devuelve la dirección que los workers deben usar como HTTP(S)_PROXY. Un ":port"
+// solo significa «escuchar en todas las interfaces» (valor predeterminado heredado), así que
+// se convierte a loopback.
 func (t *Traffic) ProxyAddr() string {
 	if strings.HasPrefix(t.addr, ":") {
 		return "http://127.0.0.1" + t.addr
@@ -309,11 +315,12 @@ func (t *Traffic) ProxyAddr() string {
 	return "http://" + t.addr
 }
 
-// SetUpstreamProxy points every captured request at a global egress proxy
-// (http/https/socks5, optional user:pass in the URL). An empty raw string clears
-// it, restoring direct dialing. The change is atomic and takes effect on the next
-// connection — no restart, no proxy rebuild. go-mitmproxy dials all three schemes
-// itself, so socks5 works uniformly here regardless of the target tool.
+// SetUpstreamProxy dirige cada solicitud capturada a un proxy de salida global
+// (http/https/socks5, con user:pass opcional en la URL). Una cadena raw vacía lo elimina y
+// restaura la conexión directa. El cambio es atómico y tiene efecto en la siguiente conexión,
+// sin reiniciar ni reconstruir el proxy. go-mitmproxy se conecta por sí mismo con los tres
+// esquemas, así que socks5 funciona aquí de manera uniforme sin importar la herramienta usada
+// contra el objetivo.
 func (t *Traffic) SetUpstreamProxy(raw string) error {
 	if strings.TrimSpace(raw) == "" {
 		t.upstream.Store(nil)
@@ -327,42 +334,42 @@ func (t *Traffic) SetUpstreamProxy(raw string) error {
 	return nil
 }
 
-// ValidateProxyURL parses and checks a proxy URL (http/https/socks5, optional
-// user:pass), returning the parsed URL. Exposed so callers can validate a global
-// proxy before persisting it even when the traffic proxy itself is disabled.
+// ValidateProxyURL analiza y comprueba una URL de proxy (http/https/socks5, con user:pass
+// opcional) y devuelve la URL analizada. Se expone para que quien la llame pueda validar un
+// proxy global antes de guardarlo, incluso cuando el propio proxy de tráfico está desactivado.
 func ValidateProxyURL(raw string) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("解析代理地址 %q: %w", raw, err)
+		return nil, fmt.Errorf("falló la interpretación de la dirección del proxy %q: %w", raw, err)
 	}
 	switch u.Scheme {
 	case "http", "https", "socks5":
 	case "":
-		return nil, fmt.Errorf("代理 %q 缺少协议(用 http://、https:// 或 socks5://)", raw)
+		return nil, fmt.Errorf("Al proxy %q le falta el protocolo (usa http://, https:// o socks5://)", raw)
 	default:
-		return nil, fmt.Errorf("不支持的代理协议 %q(用 http、https 或 socks5)", u.Scheme)
+		return nil, fmt.Errorf("Protocolo de proxy no admitido %q (usa http, https o socks5)", u.Scheme)
 	}
 	if u.Host == "" {
-		return nil, fmt.Errorf("代理 %q 缺少主机地址", raw)
+		return nil, fmt.Errorf("Al proxy %q le falta la dirección del host", raw)
 	}
 	return u, nil
 }
 
-// CACertPath returns the PEM CA cert clients must trust to verify HTTPS through
-// the MITM proxy (go-mitmproxy writes it here on first start).
+// CACertPath devuelve el certificado CA en PEM en el que los clientes deben confiar para
+// verificar HTTPS a través del proxy MITM (go-mitmproxy lo escribe aquí en el primer arranque).
 func (t *Traffic) CACertPath() string {
 	return filepath.Join(t.dir, "_ca", "mitmproxy-ca-cert.pem")
 }
 
-// Start runs the proxy (blocking); run in a goroutine.
+// Start ejecuta el proxy (bloqueante); ejecútalo en una goroutine.
 func (t *Traffic) Start() error { return t.proxy.Start() }
 
-// Close waits for background tree reclamation to finish before closing the
-// index, so shutdown never leaves a goroutine unlinking files out from under a
-// removed data directory. Index-space reclamation is signalled to stop first:
-// it holds a whole minutes-long budget, and finishing it is never worth delaying
-// shutdown for — the next deletion resumes it.
+// Close espera a que termine la recuperación de árboles en segundo plano antes de cerrar el
+// índice, para que el apagado nunca deje una goroutine eliminando archivos dentro de un
+// directorio de datos ya borrado. Antes se avisa a la recuperación de espacio del índice que
+// se detenga: tiene un presupuesto completo de varios minutos, y nunca vale la pena retrasar
+// el apagado para terminarla; el siguiente borrado la reanuda.
 func (t *Traffic) Close() error {
 	if t.closed != nil {
 		t.closeOnce.Do(func() { close(t.closed) })
@@ -371,8 +378,8 @@ func (t *Traffic) Close() error {
 	return t.db.Close()
 }
 
-// stopping reports whether Close has been called. A nil channel (the zero value)
-// is never ready, so this reads as "not closing" without a separate guard.
+// stopping indica si ya se llamó a Close. Un canal nil (el valor cero) nunca está listo, así
+// que esto se lee como «no se está cerrando» sin una comprobación aparte.
 func (t *Traffic) stopping() bool {
 	select {
 	case <-t.closed:
@@ -383,7 +390,7 @@ func (t *Traffic) stopping() bool {
 }
 func (t *Traffic) DB() *sql.DB { return t.db }
 
-// sink is the go-mitmproxy addon that records completed exchanges.
+// sink es el addon de go-mitmproxy que registra los intercambios completados.
 type sink struct {
 	mproxy.BaseAddon
 	t *Traffic
@@ -396,15 +403,15 @@ func (s *sink) Response(f *mproxy.Flow) {
 	s.t.record(f)
 }
 
-// RequestError fires when a request through an established MITM tunnel fails. If
-// the failure looks proxy/protocol-caused (h2 quirks, HEAD-with-body, protocol
-// errors) — not a plain target-unreachable error — we flag the host for
-// transparent passthrough so future requests to it succeed instead of dying.
+// RequestError se activa cuando falla una solicitud a través de un túnel MITM establecido. Si
+// el fallo parece causado por el proxy o el protocolo (rarezas de h2, HEAD con cuerpo, errores
+// de protocolo) y no es un simple error de objetivo inalcanzable, marcamos el host para paso
+// transparente durante un tiempo, de modo que los reintentos funcionen en lugar de fallar.
 func (s *sink) RequestError(f *mproxy.Flow, err error) { s.t.maybePassthrough(f, err) }
 
-// maybePassthrough marks a host to be tunneled transparently on the next
-// connection, but only for errors the proxy itself caused — a target that is
-// simply down/filtered would fail without us too, and must stay MITM'd+recorded.
+// maybePassthrough marca un host para tunelizarlo de forma transparente en la siguiente
+// conexión, pero solo por errores causados por el propio proxy: un objetivo que simplemente
+// está caído o filtrado también fallaría sin nosotros, y debe seguir con MITM y registro.
 func (t *Traffic) maybePassthrough(f *mproxy.Flow, err error) {
 	if err == nil || f == nil || f.Request == nil || f.Request.URL == nil || !proxyCausedErr(err) {
 		return
@@ -413,13 +420,13 @@ func (t *Traffic) maybePassthrough(f *mproxy.Flow, err error) {
 	if host == "" {
 		return
 	}
-	if _, loaded := t.pass.LoadOrStore(host, struct{}{}); !loaded {
-		log.Printf("[traffic] 与 %s 的 MITM 出错，改为透传（该 host 后续直连目标、不再记录，但请求照常）：%v", host, err)
+	if d := t.suspend(host, time.Now()); d > 0 {
+		log.Printf("[traffic] error de MITM con %s; durante %s ese host conecta directo con el objetivo y NO se graba, después se reintenta la grabación: %v", host, d, err)
 	}
 }
 
-// proxyCausedErr reports whether err indicates the interception layer (not the
-// target) is at fault — HTTP/2 handling, HEAD-with-body, or a protocol violation.
+// proxyCausedErr indica si err señala que la culpa es de la capa de intercepción (no del
+// objetivo): manejo de HTTP/2, HEAD con cuerpo o una violación del protocolo.
 func proxyCausedErr(err error) bool {
 	s := strings.ToLower(err.Error())
 	for _, p := range []string{"head request", "http2", "http/2", "protocol error", "protocol_error", "malformed"} {
@@ -430,12 +437,12 @@ func proxyCausedErr(err error) bool {
 	return false
 }
 
-// record persists one exchange entirely in SQLite: metadata, bodies and the
-// full-text index. Nothing is written to a per-request directory — only bodies
-// above maxInlineBody spill to the content-addressed blob store.
+// record guarda un intercambio por completo en SQLite: metadatos, cuerpos e índice de texto
+// completo. No se escribe nada en un directorio por solicitud; solo los cuerpos que superan
+// maxInlineBody se vuelcan al almacén de blobs direccionado por contenido.
 func (t *Traffic) record(f *mproxy.Flow) {
-	// The write lock covers blob + index writes, so DeleteHost (and its blob GC)
-	// can run under the same lock without racing a concurrent record.
+	// El lock de escritura cubre las escrituras de blobs + índice, así que DeleteHost (y su GC de
+	// blobs) puede ejecutarse con el mismo lock sin competir con un record simultáneo.
 	t.wmu.Lock()
 	defer t.wmu.Unlock()
 	host := f.Request.URL.Hostname()
@@ -449,38 +456,38 @@ func (t *Traffic) record(f *mproxy.Flow) {
 	url := f.Request.URL.String()
 	reqHead := fmt.Sprintf("%s %s %s\n%s", method, f.Request.URL.RequestURI(), f.Request.Proto, requestHeaderLines(f.Request))
 	respHead := fmt.Sprintf("HTTP %d\n%s", f.Response.StatusCode, headerLines(f.Response.Header))
-	// Bodies are spilled before the transaction opens: blob writes are filesystem
-	// work and must not sit inside the SQLite write lock.
+	// Los cuerpos se vuelcan antes de abrir la transacción: escribir blobs es trabajo del sistema
+	// de archivos y no debe quedar dentro del lock de escritura de SQLite.
 	reqB := t.spill(f.Request.Body, f.Request.Header.Get("Content-Type"))
 	respB := t.spill(f.Response.Body, ct)
 
 	tx, err := t.db.Begin()
 	if err != nil {
-		log.Printf("[traffic] 记录 %s 失败（开启事务）：%v", url, err)
+		log.Printf("[traffic] falló la grabación de %s (abrir la transacción): %v", url, err)
 		return
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op once committed
 
-	// path stays empty for db-resident exchanges; a non-empty path marks a legacy
-	// row whose bodies still live in the old on-disk tree (see Get).
+	// path queda vacío en los intercambios que residen en la base de datos; un path no vacío marca
+	// una fila heredada cuyos cuerpos siguen en el antiguo árbol en disco (consulta Get).
 	res, err := tx.Exec(`INSERT OR REPLACE INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path)
 VALUES(?,?,?,?,?,?,?,?,?,?,'')`,
 		id, now.Unix(), host, method, tmpl, url, f.Response.StatusCode, ct,
 		len(f.Request.Body), len(f.Response.Body))
 	if err != nil {
-		log.Printf("[traffic] 记录 %s 失败（写索引）：%v", url, err)
+		log.Printf("[traffic] falló la grabación de %s (escribir el índice): %v", url, err)
 		return
 	}
 	rowid, err := res.LastInsertId()
 	if err != nil {
-		log.Printf("[traffic] 记录 %s 失败（取 rowid）：%v", url, err)
+		log.Printf("[traffic] falló la grabación de %s (obtener rowid): %v", url, err)
 		return
 	}
 
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO exchange_bodies(id,req_head,req_body,req_blob,resp_head,resp_body,resp_blob)
 VALUES(?,?,?,?,?,?,?)`,
 		id, reqHead, reqB.inline, nullIfEmpty(reqB.hash), respHead, respB.inline, nullIfEmpty(respB.hash)); err != nil {
-		log.Printf("[traffic] 记录 %s 失败（写正文）：%v", url, err)
+		log.Printf("[traffic] falló la grabación de %s (escribir el cuerpo): %v", url, err)
 		return
 	}
 
@@ -489,40 +496,40 @@ VALUES(?,?,?,?,?,?,?)`,
 			continue
 		}
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO blob_refs(hash,exchange_id) VALUES(?,?)`, h, id); err != nil {
-			log.Printf("[traffic] 记录 %s 失败（登记 blob 引用）：%v", url, err)
+			log.Printf("[traffic] falló la grabación de %s (registrar la referencia al blob): %v", url, err)
 			return
 		}
 	}
 
 	if t.fts {
-		// The index is fed from memory, so a body that spilled to _blobs is still
-		// fully searchable even though only its preview is stored inline.
+		// El índice se alimenta desde la memoria, así que un cuerpo volcado a _blobs sigue siendo
+		// totalmente buscable aunque solo su vista previa se guarde en línea.
 		idx := strings.Join([]string{url, reqHead, reqB.index, respHead, respB.index}, "\n")
 		if _, err := tx.Exec(`INSERT INTO ex_fts(rowid,content) VALUES(?,?)`, rowid, idx); err != nil {
-			log.Printf("[traffic] 记录 %s 失败（写全文索引）：%v", url, err)
+			log.Printf("[traffic] falló la grabación de %s (escribir el índice de texto completo): %v", url, err)
 			return
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		log.Printf("[traffic] 记录 %s 失败（提交）：%v", url, err)
+		log.Printf("[traffic] falló la grabación de %s (confirmar): %v", url, err)
 	}
 }
 
-// storedBody is one body after the inline/spill decision: inline is what goes in
-// the SQLite column (the whole body, or a preview when spilled), hash names the
-// blob when it spilled, and index is the text handed to FTS (empty for binary).
+// storedBody es un cuerpo tras decidir si va en línea o se vuelca: inline es lo que va en la
+// columna de SQLite (el cuerpo completo, o una vista previa si se volcó), hash identifica el
+// blob cuando se volcó, e index es el texto que se entrega a FTS (vacío si es binario).
 type storedBody struct {
 	inline []byte
 	hash   string
 	index  string
 }
 
-// spill decides where one body lives. Small bodies stay inline. Large ones are
-// written to the content-addressed store and keep a readable preview inline so a
-// reader can identify them without fetching the blob. Either way, text bodies
-// are handed to the full-text index in full (up to maxIndexBody) — indexing is
-// independent of where the bytes end up.
+// spill decide dónde vive un cuerpo. Los cuerpos pequeños quedan en línea. Los grandes se
+// escriben en el almacén direccionado por contenido y conservan en línea una vista previa
+// legible para que un lector pueda identificarlos sin obtener el blob. En ambos casos, los
+// cuerpos de texto se entregan completos al índice de texto completo (hasta maxIndexBody): la
+// indexación es independiente de dónde terminen los bytes.
 func (t *Traffic) spill(body []byte, contentType string) storedBody {
 	if len(body) == 0 {
 		return storedBody{}
@@ -540,17 +547,17 @@ func (t *Traffic) spill(body []byte, contentType string) storedBody {
 
 	sum := sha256.Sum256(body)
 	h := hex.EncodeToString(sum[:])
-	// One bucket level (256 buckets) is enough to keep any single directory small;
-	// the store only ever holds bodies above maxInlineBody, deduplicated by hash.
+	// Un solo nivel de buckets (256 buckets) basta para que cada directorio sea pequeño; el
+	// almacén solo contiene cuerpos mayores que maxInlineBody, deduplicados por hash.
 	blobDir := filepath.Join(t.dir, "_blobs", "sha256", h[:2])
 	if err := os.MkdirAll(blobDir, 0o755); err != nil {
-		log.Printf("[traffic] 创建 blob 目录失败：%v", err)
+		log.Printf("[traffic] falló la creación del directorio de blobs: %v", err)
 		return storedBody{inline: clipBytes(body, blobPreview), index: indexText()}
 	}
 	blobPath := filepath.Join(blobDir, h+".bin")
 	if _, err := os.Stat(blobPath); os.IsNotExist(err) {
 		if err := os.WriteFile(blobPath, body, 0o644); err != nil {
-			log.Printf("[traffic] 写 blob %s 失败：%v", h, err)
+			log.Printf("[traffic] falló la escritura del blob %s: %v", h, err)
 			return storedBody{inline: clipBytes(body, blobPreview), index: indexText()}
 		}
 	}
@@ -563,10 +570,10 @@ func (t *Traffic) spill(body []byte, contentType string) storedBody {
 	return sb
 }
 
-// binaryTypes are content-type prefixes whose bodies are never worth indexing or
-// previewing as text. Anything not listed is treated as text (with a NUL-byte
-// check as backstop), so unusual-but-searchable types like application/sql or a
-// bare text/* are not silently dropped from the index.
+// binaryTypes son prefijos de content-type cuyos cuerpos nunca vale la pena indexar ni mostrar
+// como texto en la vista previa. Todo lo que no esté en la lista se trata como texto (con una
+// comprobación de bytes NUL como última defensa), para que tipos poco comunes pero buscables,
+// como application/sql o un text/* simple, no queden fuera del índice en silencio.
 var binaryTypes = []string{
 	"image/", "audio/", "video/", "font/",
 	"application/octet-stream", "application/zip", "application/gzip",
@@ -586,13 +593,13 @@ func isBinaryBody(contentType string, body []byte) bool {
 			return true
 		}
 	}
-	// Backstop for mislabeled or absent content types: real text does not carry
-	// NUL bytes, so a NUL in the head of the body means binary regardless.
+	// Última defensa para tipos de contenido mal etiquetados o ausentes: el texto real no lleva
+	// bytes NUL, así que un NUL al inicio del cuerpo significa binario sin importar lo demás.
 	return bytes.IndexByte(clipBytes(body, 512), 0) >= 0
 }
 
-// binaryTag describes a spilled binary body in one line, including the leading
-// magic bytes so a reader can recognize the format without downloading it.
+// binaryTag describe en una línea un cuerpo binario volcado, incluidos los bytes mágicos
+// iniciales, para que un lector pueda reconocer el formato sin descargarlo.
 func binaryTag(contentType string, body []byte) string {
 	ct := strings.TrimSpace(contentType)
 	if ct == "" {
@@ -609,15 +616,15 @@ func clipBytes(b []byte, n int) []byte {
 	return b[:n]
 }
 
-// truncateUTF8 cuts b to at most n bytes without splitting a multi-byte rune,
-// so a preview never ends in half a CJK character.
+// truncateUTF8 corta b a un máximo de n bytes sin partir una runa multibyte, para que una vista
+// previa nunca termine en medio carácter CJK.
 func truncateUTF8(b []byte, n int) string {
 	if len(b) <= n {
 		return string(b)
 	}
 	b = b[:n]
-	// A rune is at most 4 bytes, so backing off 3 bytes always finds the boundary
-	// (unless the input was already invalid UTF-8, in which case we keep the cut).
+	// Una runa ocupa como máximo 4 bytes, así que retroceder 3 bytes siempre encuentra el límite
+	// (salvo que la entrada ya fuera UTF-8 inválido, en cuyo caso conservamos el corte).
 	for i := 0; i < utf8.UTFMax-1 && len(b) > 0; i++ {
 		if r, size := utf8.DecodeLastRune(b); r != utf8.RuneError || size != 1 {
 			break
@@ -647,9 +654,9 @@ func headerLines(h map[string][]string) string {
 	return b.String()
 }
 
-// requestHeaderLines restores the HTTP Host header, which net/http stores on
-// Request.Host rather than in Header. Keeping it in request.http makes the raw
-// capture complete and directly replayable.
+// requestHeaderLines restaura el encabezado HTTP Host, que net/http guarda en Request.Host en
+// lugar de en Header. Conservarlo en request.http hace que la captura sin procesar esté
+// completa y se pueda reproducir directamente.
 func requestHeaderLines(req *mproxy.Request) string {
 	headers := req.Header.Clone()
 	headers.Del("Host")
@@ -681,15 +688,15 @@ func sanitize(s string) string {
 
 var blobHashRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// blobPath locates a stored blob. Current writes use one bucket level; blobs
-// written before that change used two, so both layouts are probed rather than
-// migrated.
+// blobPath localiza un blob guardado. Las escrituras actuales usan un nivel de buckets; los
+// blobs escritos antes de ese cambio usaban dos, así que se prueban ambas estructuras en lugar
+// de migrarlos.
 func (t *Traffic) blobPath(hash string) (string, error) {
 	hash = strings.ToLower(strings.TrimSpace(hash))
-	// Validated as pure hex before touching the filesystem, so a crafted hash can
-	// never traverse out of the blob directory.
+	// Se valida que sea hexadecimal puro antes de tocar el sistema de archivos, para que un hash
+	// manipulado nunca pueda salir del directorio de blobs.
 	if !blobHashRe.MatchString(hash) {
-		return "", fmt.Errorf("非法的 blob hash")
+		return "", fmt.Errorf("Hash de blob no válido")
 	}
 	for _, p := range []string{
 		filepath.Join(t.dir, "_blobs", "sha256", hash[:2], hash+".bin"),
@@ -699,12 +706,12 @@ func (t *Traffic) blobPath(hash string) (string, error) {
 			return p, nil
 		}
 	}
-	return "", fmt.Errorf("blob %s 不存在", hash)
+	return "", fmt.Errorf("El blob %s no existe", hash)
 }
 
-// Blob opens a spilled body for streaming; the caller must close the file.
-// Streaming matters here: the driver exposes no incremental BLOB API, so keeping
-// large bodies on disk is what lets them be served without loading them whole.
+// Blob abre un cuerpo volcado para leerlo en stream; quien lo llama debe cerrar el archivo.
+// Aquí el stream es importante: el driver no expone una API de BLOB incremental, así que
+// mantener en disco los cuerpos grandes es lo que permite servirlos sin cargarlos enteros.
 func (t *Traffic) Blob(hash string) (*os.File, int64, error) {
 	p, err := t.blobPath(hash)
 	if err != nil {
@@ -722,9 +729,9 @@ func (t *Traffic) Blob(hash string) (*os.File, int64, error) {
 	return f, st.Size(), nil
 }
 
-// BlobRange reads at most length bytes of a blob from offset, and reports the
-// blob's total size. Used by the agent tool to page through a large body without
-// pulling all of it into the model's context.
+// BlobRange lee como máximo length bytes de un blob a partir de offset e informa el tamaño
+// total del blob. Lo usa la herramienta del agente para paginar un cuerpo grande sin llevarlo
+// entero al contexto del modelo.
 func (t *Traffic) BlobRange(hash string, offset, length int64) (data []byte, total int64, err error) {
 	f, size, err := t.Blob(hash)
 	if err != nil {
@@ -748,7 +755,7 @@ func (t *Traffic) BlobRange(hash string, offset, length int64) (data []byte, tot
 	return buf[:n], size, nil
 }
 
-// ExchangeMeta is one row of the index (returned by Search).
+// ExchangeMeta es una fila del índice (devuelta por Search).
 type ExchangeMeta struct {
 	ID          string `json:"id"`
 	TS          int64  `json:"ts"`
@@ -762,7 +769,7 @@ type ExchangeMeta struct {
 	Path        string `json:"path"`
 }
 
-// Search returns paged exchange metadata (never bodies).
+// Search devuelve metadatos paginados de los intercambios (nunca los cuerpos).
 func (t *Traffic) Search(host string, page, size int) ([]ExchangeMeta, error) {
 	if size <= 0 || size > 500 {
 		size = 100
@@ -791,10 +798,11 @@ func (t *Traffic) Search(host string, page, size int) ([]ExchangeMeta, error) {
 	return out, rows.Err()
 }
 
-// ftsFilter builds the SQL condition restricting rows to those whose indexed
-// text matches term. ok is false when full-text search cannot serve the term —
-// no FTS index on this build, or fewer than three characters, which the trigram
-// tokenizer cannot match — leaving callers to fall back to metadata matching.
+// ftsFilter construye la condición SQL que restringe las filas a aquellas cuyo texto indexado
+// coincide con term. ok es false cuando la búsqueda de texto completo no puede atender el
+// término (no hay índice FTS en esta compilación, o tiene menos de tres caracteres, que el
+// tokenizador trigram no puede encontrar), y deja que quien la llama recurra a la coincidencia
+// por metadatos.
 func (t *Traffic) ftsFilter(term string) (cond string, arg any, ok bool) {
 	term = strings.TrimSpace(term)
 	if !t.fts || utf8.RuneCountInString(term) < minTrigram {
@@ -803,37 +811,37 @@ func (t *Traffic) ftsFilter(term string) (cond string, arg any, ok bool) {
 	return `rowid IN (SELECT rowid FROM ex_fts WHERE ex_fts MATCH ?)`, ftsQuote(term), true
 }
 
-// ftsQuote wraps a term as an FTS5 string literal so that punctuation and query
-// operators inside it (quotes, AND/OR/NEAR, *, ^) are matched literally instead
-// of being parsed as query syntax.
+// ftsQuote envuelve un término como literal de cadena de FTS5 para que la puntuación y los
+// operadores de consulta que contenga (comillas, AND/OR/NEAR, *, ^) se busquen literalmente en
+// lugar de interpretarse como sintaxis de consulta.
 func ftsQuote(s string) string {
 	return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
 }
 
-// PageQuery bundles the optional filters and sort order for Page. Every filter
-// is combined with AND; an empty string skips that filter, and RespMin/RespMax
-// of -1 skip the response-size bounds. An empty Sort/Order defaults to
-// newest-first by timestamp.
+// PageQuery agrupa los filtros opcionales y el orden para Page. Todos los filtros se combinan
+// con AND; una cadena vacía omite ese filtro, y un valor -1 en RespMin/RespMax omite los
+// límites de tamaño de la respuesta. Con Sort/Order vacíos, el valor predeterminado es del más
+// reciente al más antiguo por marca de tiempo.
 type PageQuery struct {
-	Host    string // host substring
-	Method  string // exact method (case-insensitive)
-	Query   string // broad search box: metadata columns OR captured text
-	Body    string // content box: captured request/response text only (full-text)
-	Path    string // url_template substring — the vulnerability's path
-	Status  string // exact code ("404") or class bucket ("4xx")
-	RespMin int64  // minimum resp_len, or -1 when unset
-	RespMax int64  // maximum resp_len, or -1 when unset
-	Sort    string // ts | status | resp_len (default ts)
-	Order   string // asc | desc (default desc)
+	Host    string // subcadena del host
+	Method  string // método exacto (sin distinguir mayúsculas)
+	Query   string // cuadro de búsqueda amplia: columnas de metadatos O texto capturado
+	Body    string // cuadro de contenido: solo texto capturado de solicitud/respuesta (texto completo)
+	Path    string // subcadena de url_template: la ruta de la vulnerabilidad
+	Status  string // código exacto ("404") o grupo de clase ("4xx")
+	RespMin int64  // resp_len mínimo, o -1 si no se definió
+	RespMax int64  // resp_len máximo, o -1 si no se definió
+	Sort    string // ts | status | resp_len (predeterminado: ts)
+	Order   string // asc | desc (predeterminado: desc)
 }
 
-// sortColumns whitelists the columns Page may order by, so the caller-supplied
-// Sort can never reach the SQL as anything but one of these fixed names.
+// sortColumns es la lista blanca de columnas por las que Page puede ordenar, para que el Sort
+// recibido de quien la llama solo pueda llegar al SQL como uno de estos nombres fijos.
 var sortColumns = map[string]string{"ts": "ts", "status": "status", "resp_len": "resp_len"}
 
-// statusFilter turns a status token into a SQL condition: an exact code ("404")
-// matches that status, an "Nxx" class ("4xx") matches the whole hundreds band.
-// ok is false for an empty or unrecognized token.
+// statusFilter convierte un token de estado en una condición SQL: un código exacto ("404")
+// coincide con ese estado, y una clase "Nxx" ("4xx") coincide con toda la centena.
+// ok es false si el token está vacío o no se reconoce.
 func statusFilter(s string) (cond string, args []any, ok bool) {
 	s = strings.ToLower(strings.TrimSpace(s))
 	if s == "" {
@@ -849,13 +857,13 @@ func statusFilter(s string) (cond string, args []any, ok bool) {
 	return "", nil, false
 }
 
-// Page returns one page of exchange metadata for the traffic list, filtered by
-// the criteria in f (all optional, combined with AND) and ordered by the
-// requested column. Query is the broad search box (metadata columns OR, when the
-// term is long enough for the trigram index, captured request/response text);
-// Body narrows to exchanges whose captured text matches, via that same index.
-// Also returns the total number of rows matching the filter (for the UI's
-// pagination). Bodies are never included in the rows.
+// Page devuelve una página de metadatos de intercambios para la lista de tráfico, filtrada por
+// los criterios de f (todos opcionales, combinados con AND) y ordenada por la columna
+// solicitada. Query es el cuadro de búsqueda amplia (columnas de metadatos O, cuando el término
+// es lo bastante largo para el índice trigram, texto capturado de solicitud/respuesta); Body
+// restringe a los intercambios cuyo texto capturado coincide, mediante ese mismo índice.
+// También devuelve el número total de filas que coinciden con el filtro (para la paginación de
+// la interfaz). Las filas nunca incluyen los cuerpos.
 func (t *Traffic) Page(f PageQuery, page, size int) (rows []ExchangeMeta, total int, err error) {
 	if size <= 0 || size > 500 {
 		size = 100
@@ -895,18 +903,19 @@ func (t *Traffic) Page(f PageQuery, page, size int) (rows []ExchangeMeta, total 
 	if s := strings.TrimSpace(f.Query); s != "" {
 		like := "%" + s + "%"
 		const meta = "host LIKE ? OR url LIKE ? OR url_template LIKE ? OR method LIKE ? OR content_type LIKE ? OR CAST(status AS TEXT) LIKE ?"
-		// Metadata match OR full-text match: one search box, widest recall. Terms
-		// too short for trigram silently fall back to metadata only.
+		// Coincidencia por metadatos O por texto completo: un solo cuadro de búsqueda con el mayor
+		// alcance posible. Los términos demasiado cortos para trigram recurren en silencio solo a los
+		// metadatos.
 		if cond, arg, ok := t.ftsFilter(s); ok {
 			add("(("+meta+") OR "+cond+")", like, like, like, like, like, like, arg)
 		} else {
 			add("("+meta+")", like, like, like, like, like, like)
 		}
 	}
-	// Body is the dedicated content box: it only searches captured request/response
-	// text, so it goes straight to the full-text index with no metadata fallback. A
-	// term too short for the trigram tokenizer cannot be served and is skipped
-	// rather than guessed at — the UI hints at the three-character minimum.
+	// Body es el cuadro dedicado al contenido: solo busca en el texto capturado de
+	// solicitud/respuesta, así que va directo al índice de texto completo, sin recurrir a los
+	// metadatos. Un término demasiado corto para el tokenizador trigram no se puede atender y se
+	// omite en lugar de adivinar; la interfaz indica el mínimo de tres caracteres.
 	if b := strings.TrimSpace(f.Body); b != "" {
 		if cond, arg, ok := t.ftsFilter(b); ok {
 			add(cond, arg)
@@ -923,8 +932,9 @@ func (t *Traffic) Page(f PageQuery, page, size int) (rows []ExchangeMeta, total 
 	if strings.EqualFold(strings.TrimSpace(f.Order), "asc") {
 		dir = "ASC"
 	}
-	// id embeds capture timestamp + sequence, so a trailing id DESC makes the order
-	// total and pagination stable even when the sort column has many ties.
+	// id incluye la marca de tiempo de la captura + una secuencia, así que un id DESC al final hace
+	// que el orden sea total y la paginación estable, incluso cuando la columna de ordenación tiene
+	// muchos empates.
 	sel := `SELECT id,ts,host,method,url_template,url,status,content_type,resp_len,path FROM exchanges` +
 		where + ` ORDER BY ` + col + ` ` + dir + `, id DESC LIMIT ? OFFSET ?`
 	qargs := append(append([]any{}, args...), size, page*size)
@@ -943,10 +953,10 @@ func (t *Traffic) Page(f PageQuery, page, size int) (rows []ExchangeMeta, total 
 	return rows, total, rs.Err()
 }
 
-// Get returns the full request/response text of one exchange. Bodies come from
-// the database; rows recorded before bodies moved into SQLite carry a non-empty
-// path and are read from the legacy on-disk tree instead, so history stays
-// readable without being migrated.
+// Get devuelve el texto completo de la solicitud y la respuesta de un intercambio. Los cuerpos
+// provienen de la base de datos; las filas registradas antes de que los cuerpos pasaran a
+// SQLite llevan un path no vacío y se leen del árbol heredado en disco, de modo que el historial
+// sigue siendo legible sin migrarlo.
 func (t *Traffic) Get(id string) (req, resp string, err error) {
 	var reqHead, respHead string
 	var reqBody, respBody []byte
@@ -967,16 +977,16 @@ FROM exchange_bodies b JOIN exchanges e ON e.id=b.id WHERE b.id=?`, id).
 		return "", "", err
 	}
 	if strings.TrimSpace(rel) == "" {
-		return "", "", fmt.Errorf("exchange %s 无正文记录", id)
+		return "", "", fmt.Errorf("El exchange %s no tiene un cuerpo registrado", id)
 	}
 	rb, _ := os.ReadFile(filepath.Join(t.dir, rel, "request.http"))
 	pb, _ := os.ReadFile(filepath.Join(t.dir, rel, "response.http"))
 	return string(rb), string(pb), nil
 }
 
-// assembleRaw rebuilds one side's raw HTTP text: head, blank line, body. A body
-// that spilled to the blob store shows its inline preview followed by the blob
-// pointer, so the reader can see what it is and fetch the rest by hash.
+// assembleRaw reconstruye el texto HTTP sin procesar de uno de los lados: cabecera, línea en
+// blanco, cuerpo. Un cuerpo volcado al almacén de blobs muestra su vista previa en línea seguida
+// del puntero al blob, para que el lector vea qué es y obtenga el resto por hash.
 func assembleRaw(head string, body []byte, blob sql.NullString, total int) string {
 	var b strings.Builder
 	b.WriteString(head)
@@ -988,14 +998,14 @@ func assembleRaw(head string, body []byte, blob sql.NullString, total int) strin
 	return b.String()
 }
 
-// HostCount is one distinct recorded host plus its exchange count.
+// HostCount es un host distinto registrado más su número de intercambios.
 type HostCount struct {
 	Host  string `json:"host"`
 	Count int    `json:"count"`
 }
 
-// Hosts returns distinct recorded hosts with exchange counts, most recent
-// activity first — powers the page's target picker.
+// Hosts devuelve los hosts distintos registrados con su número de intercambios, primero los de
+// actividad más reciente; alimenta el selector de objetivos de la página.
 func (t *Traffic) Hosts() ([]HostCount, error) {
 	rows, err := t.db.Query(`SELECT host, COUNT(*) AS n, MAX(ts) AS last FROM exchanges GROUP BY host ORDER BY last DESC`)
 	if err != nil {
@@ -1014,25 +1024,25 @@ func (t *Traffic) Hosts() ([]HostCount, error) {
 	return out, rows.Err()
 }
 
-// Count returns total recorded exchanges.
+// Count devuelve el total de intercambios registrados.
 func (t *Traffic) Count() (int, error) {
 	var n int
 	err := t.db.QueryRow(`SELECT COUNT(*) FROM exchanges`).Scan(&n)
 	return n, err
 }
 
-// DeleteHost removes every recorded exchange whose host contains the given
-// substring — mirroring the UI's host filter, so what you filtered is what gets
-// deleted. Everything lives in SQLite, so the deletion is one transaction across
-// the index, bodies, full-text index and blob references. Content-addressed
-// blobs are shared across hosts and so are garbage-collected afterwards rather
-// than deleted by host. Returns rows deleted.
+// DeleteHost elimina todos los intercambios registrados cuyo host contenga la subcadena dada,
+// igual que el filtro por host de la interfaz, para que se borre exactamente lo que filtraste.
+// Todo vive en SQLite, así que el borrado es una sola transacción sobre el índice, los cuerpos,
+// el índice de texto completo y las referencias a blobs. Los blobs direccionados por contenido
+// se comparten entre hosts, por lo que se recogen después con GC en lugar de borrarse por host.
+// Devuelve las filas borradas.
 func (t *Traffic) DeleteHost(host string) (int64, error) {
 	like := "%" + host + "%"
 	t.wmu.Lock()
 	defer t.wmu.Unlock()
-	// Resolved before the rows go away: with a substring match, the index is the
-	// only record of which host directories the filter actually hit.
+	// Se resuelve antes de que desaparezcan las filas: con una coincidencia por subcadena, el
+	// índice es el único registro de qué directorios de host alcanzó realmente el filtro.
 	legacy, err := t.hostTrees(`host LIKE ?`, like)
 	if err != nil {
 		return 0, err
@@ -1046,15 +1056,15 @@ func (t *Traffic) DeleteHost(host string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// Staged before the commit so a filesystem failure can still abort the whole
-	// deletion, and before gcBlobs so reference collection sees the correct live
-	// set — a staged tree is invisible to it.
+	// Se apartan antes del commit para que un fallo del sistema de archivos aún pueda abortar todo
+	// el borrado, y antes de gcBlobs para que la recolección de referencias vea el conjunto vivo
+	// correcto: un árbol apartado es invisible para ella.
 	stageDir, moves, err := t.stageTrees(legacy)
 	if err != nil {
 		return 0, errors.Join(err, restoreTrees(stageDir, moves))
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, errors.Join(fmt.Errorf("提交流量索引删除: %w", err), restoreTrees(stageDir, moves))
+		return 0, errors.Join(fmt.Errorf("confirmar el borrado del índice de tráfico: %w", err), restoreTrees(stageDir, moves))
 	}
 	t.reapStage(stageDir)
 	if n > 0 {
@@ -1066,20 +1076,20 @@ func (t *Traffic) DeleteHost(host string) (int64, error) {
 	return n, nil
 }
 
-// DeleteAll removes every recorded exchange — the page's clear-everything
-// action. It differs from the host-scoped deletions in two ways. It sweeps host
-// directories without consulting the index, because "clear everything" should
-// leave nothing behind and a directory whose rows are already gone would
-// otherwise survive. And it ends with a full compaction: VACUUM costs what it
-// keeps, so an emptied index is the one moment it is free, and it is also the
-// only way to switch on auto_vacuum for a database created without it.
+// DeleteAll elimina todos los intercambios registrados: es la acción de vaciar todo de la
+// página. Se diferencia de los borrados por host en dos aspectos. Recorre los directorios de
+// hosts sin consultar el índice, porque «vaciar todo» no debe dejar nada atrás y, de otro modo,
+// sobreviviría un directorio cuyas filas ya desaparecieron. Y termina con una compactación
+// completa: el costo de VACUUM depende de lo que conserva, así que un índice vacío es el único
+// momento en que sale gratis, y además es la única forma de activar auto_vacuum en una base de
+// datos creada sin él.
 //
-// Evidence already bound to a finding is untouched. Those bodies were copied
-// into the evidence store when they were bound, precisely so that disposable
-// traffic could be cleared without taking proof with it.
+// La evidencia ya vinculada a un hallazgo no se toca. Esos cuerpos se copiaron al almacén de
+// evidencias al vincularlos, precisamente para poder borrar el tráfico desechable sin llevarse
+// las pruebas.
 //
-// Returns the number of exchanges deleted and how many bytes of index the
-// compaction handed back.
+// Devuelve el número de intercambios borrados y cuántos bytes del índice devolvió la
+// compactación.
 func (t *Traffic) DeleteAll() (deleted int64, reclaimed int64, err error) {
 	t.wmu.Lock()
 	defer t.wmu.Unlock()
@@ -1096,32 +1106,32 @@ func (t *Traffic) DeleteAll() (deleted int64, reclaimed int64, err error) {
 	if deleted, err = t.deleteWhere(tx, `1=1`); err != nil {
 		return 0, 0, err
 	}
-	// Staged before the commit so a filesystem failure can still abort the whole
-	// deletion, exactly as in DeleteHost.
+	// Se apartan antes del commit para que un fallo del sistema de archivos aún pueda abortar todo
+	// el borrado, exactamente como en DeleteHost.
 	stageDir, moves, err := t.stageTrees(trees)
 	if err != nil {
 		return 0, 0, errors.Join(err, restoreTrees(stageDir, moves))
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, 0, errors.Join(fmt.Errorf("提交流量索引删除: %w", err), restoreTrees(stageDir, moves))
+		return 0, 0, errors.Join(fmt.Errorf("confirmar el borrado del índice de tráfico: %w", err), restoreTrees(stageDir, moves))
 	}
 	t.reapStage(stageDir)
 	if err := t.gcBlobs(); err != nil {
 		return deleted, 0, err
 	}
 	if err := t.compactIndex(); err != nil {
-		// The deletion is already durable; compaction is disk space, not
-		// correctness, so it must not turn a completed purge into a failed one.
-		log.Printf("[traffic] 压实索引失败：%v", err)
+		// El borrado ya es duradero; la compactación afecta al espacio en disco, no a la corrección,
+		// así que no debe convertir una purga completada en una fallida.
+		log.Printf("[traffic] falló la compactación del índice: %v", err)
 		return deleted, 0, nil
 	}
 	return deleted, before - t.indexBytes(), nil
 }
 
-// allHostTrees lists every host directory left by the pre-SQLite layout. Unlike
-// hostTrees it does not go through the index, so it also finds directories whose
-// rows are already gone. Underscore-prefixed entries are the store's own
-// (_index, _blobs, _ca, _delete_staging) and are never hosts.
+// allHostTrees lista todos los directorios de host que dejó la estructura anterior a SQLite. A
+// diferencia de hostTrees, no pasa por el índice, así que también encuentra directorios cuyas
+// filas ya desaparecieron. Las entradas con prefijo de guion bajo son del propio almacén
+// (_index, _blobs, _ca, _delete_staging) y nunca son hosts.
 func (t *Traffic) allHostTrees() ([]string, error) {
 	entries, err := os.ReadDir(t.dir)
 	if err != nil {
@@ -1136,13 +1146,12 @@ func (t *Traffic) allHostTrees() ([]string, error) {
 	return dirs, nil
 }
 
-// compactIndex rewrites the index into a fresh file, which is what actually
-// returns its pages to the filesystem. VACUUM's runtime and temporary space
-// scale with the content it keeps, so this is only reached right after DeleteAll
-// has emptied the index — never as a routine step. It doubles as the conversion
-// path for a database created before auto_vacuum=incremental: that pragma only
-// takes effect through the VACUUM that follows it, and both must run on the same
-// connection. Callers must hold wmu.
+// compactIndex reescribe el índice en un archivo nuevo, que es lo que realmente devuelve sus
+// páginas al sistema de archivos. El tiempo de ejecución y el espacio temporal de VACUUM crecen
+// con el contenido que conserva, así que solo se llega aquí justo después de que DeleteAll vació
+// el índice, nunca como paso de rutina. También sirve como vía de conversión para una base de
+// datos creada antes de auto_vacuum=incremental: ese pragma solo tiene efecto mediante el VACUUM
+// que lo sigue, y ambos deben ejecutarse en la misma conexión. Quien la llama debe tener wmu.
 func (t *Traffic) compactIndex() error {
 	ctx := context.Background()
 	conn, err := t.db.Conn(ctx)
@@ -1151,61 +1160,60 @@ func (t *Traffic) compactIndex() error {
 	}
 	defer conn.Close()
 	if t.fts {
-		// A full merge, not the bounded one reclaim uses: with the index emptied
-		// there is nothing left to merge, so this only discards the tombstones.
+		// Una fusión completa, no la limitada que usa reclaim: con el índice vacío no queda nada que
+		// fusionar, así que esto solo descarta los tombstones.
 		if _, err := conn.ExecContext(ctx, `INSERT INTO ex_fts(ex_fts) VALUES('optimize')`); err != nil {
-			return fmt.Errorf("合并全文索引: %w", err)
+			return fmt.Errorf("combinar el índice de texto completo: %w", err)
 		}
 	}
 	if _, err := conn.ExecContext(ctx, `PRAGMA auto_vacuum=incremental`); err != nil {
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, `VACUUM`); err != nil {
-		return fmt.Errorf("压实索引: %w", err)
+		return fmt.Errorf("compactar el índice: %w", err)
 	}
 	var mode int
 	if err := conn.QueryRowContext(ctx, `PRAGMA auto_vacuum`).Scan(&mode); err != nil {
 		return err
 	}
-	// A legacy database has just been converted, so later deletions can reclaim
-	// space on their own instead of waiting for another purge.
+	// Una base de datos heredada se acaba de convertir, así que los borrados posteriores pueden
+	// recuperar espacio por sí solos en lugar de esperar otra purga.
 	t.incrementalVacuum = mode == autoVacuumIncremental
 	if _, err := conn.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
-		return fmt.Errorf("截断 WAL: %w", err)
+		return fmt.Errorf("truncar el WAL: %w", err)
 	}
 	return nil
 }
 
-// deleteWhere removes every trace of the exchanges matching the condition:
-// full-text index rows, bodies, blob references, and finally the index rows.
-// Order matters — each sub-select reads exchanges, so that table is emptied last.
+// deleteWhere elimina todo rastro de los intercambios que cumplen la condición: filas del índice
+// de texto completo, cuerpos, referencias a blobs y, por último, las filas del índice. El orden
+// importa: cada subconsulta lee exchanges, así que esa tabla se vacía al final.
 func (t *Traffic) deleteWhere(tx *sql.Tx, where string, args ...any) (int64, error) {
 	if t.fts {
-		// ex_fts is contentless and addressed by rowid, hence the rowid sub-select.
+		// ex_fts es contentless y se direcciona por rowid, de ahí la subconsulta de rowid.
 		if _, err := tx.Exec(`DELETE FROM ex_fts WHERE rowid IN (SELECT rowid FROM exchanges WHERE `+where+`)`, args...); err != nil {
-			return 0, fmt.Errorf("删除全文索引: %w", err)
+			return 0, fmt.Errorf("borrar el índice de texto completo: %w", err)
 		}
 	}
 	if _, err := tx.Exec(`DELETE FROM exchange_bodies WHERE id IN (SELECT id FROM exchanges WHERE `+where+`)`, args...); err != nil {
-		return 0, fmt.Errorf("删除正文: %w", err)
+		return 0, fmt.Errorf("borrar el cuerpo: %w", err)
 	}
 	if _, err := tx.Exec(`DELETE FROM blob_refs WHERE exchange_id IN (SELECT id FROM exchanges WHERE `+where+`)`, args...); err != nil {
-		return 0, fmt.Errorf("删除 blob 引用: %w", err)
+		return 0, fmt.Errorf("borrar la referencia al blob: %w", err)
 	}
 	res, err := tx.Exec(`DELETE FROM exchanges WHERE `+where, args...)
 	if err != nil {
-		return 0, fmt.Errorf("删除索引行: %w", err)
+		return 0, fmt.Errorf("borrar la fila del índice: %w", err)
 	}
 	n, _ := res.RowsAffected()
 	return n, nil
 }
 
-// hostTrees returns the on-disk directory of every host matching the condition.
-// Exchanges recorded since bodies moved into SQLite have no directory at all, so
-// most of these paths simply will not exist — staging skips those. The lookup is
-// deliberately not restricted to rows with a path: a host whose index rows are
-// already gone can still have an orphaned directory, and deleting the host should
-// take that with it.
+// hostTrees devuelve el directorio en disco de cada host que cumple la condición. Los
+// intercambios registrados desde que los cuerpos pasaron a SQLite no tienen directorio, así que
+// la mayoría de estas rutas simplemente no existirán; al apartarlas, esas se omiten. La consulta
+// no se limita a propósito a las filas con path: un host cuyas filas del índice ya
+// desaparecieron aún puede tener un directorio huérfano, y borrar el host debe llevárselo.
 func (t *Traffic) hostTrees(where string, args ...any) ([]string, error) {
 	rows, err := t.db.Query(`SELECT DISTINCT host FROM exchanges WHERE `+where, args...)
 	if err != nil {
@@ -1243,12 +1251,12 @@ type hostDeleteStageMove struct {
 
 const hostDeleteStageJournalName = "journal.json"
 
-// stageTrees moves host directories aside onto the same filesystem. The rename is
-// atomic and instant, which buys two things the unlink cannot: the deletion stays
-// reversible until the transaction commits, and the tree stops being visible to
-// blob reference collection right away (legacyBlobRefs skips underscore-prefixed
-// directories, so anything under _delete_staging is already out of the live set).
-// An empty stageDir is returned when there was nothing to stage.
+// stageTrees aparta los directorios de host dentro del mismo sistema de archivos. El cambio de
+// nombre es atómico e instantáneo, lo que aporta dos cosas que unlink no puede: el borrado sigue
+// siendo reversible hasta el commit de la transacción, y el árbol deja de ser visible de
+// inmediato para la recolección de referencias a blobs (legacyBlobRefs omite los directorios con
+// prefijo de guion bajo, así que todo lo que está en _delete_staging ya quedó fuera del conjunto
+// vivo). Se devuelve un stageDir vacío cuando no había nada que apartar.
 func (t *Traffic) stageTrees(dirs []string) (stageDir string, moves []stagedTrafficPath, err error) {
 	return t.stageTreesForArchive(dirs, nil, 0, 0)
 }
@@ -1265,24 +1273,26 @@ func (t *Traffic) stageTreesForArchive(dirs, hosts []string, archiveID, taskID i
 			if os.IsNotExist(err) {
 				continue
 			}
-			return stageDir, moves, fmt.Errorf("检查历史流量目录 %s: %w", source, err)
+			return stageDir, moves, fmt.Errorf("revisar el directorio de tráfico histórico %s: %w", source, err)
 		}
 		planned = append(planned, stagedTrafficPath{source: source})
 	}
-	// 归档路径即使一个历史 host 目录都没有(新装机的流量只落在 SQLite + _blobs)
-	// 也必须留下 journal：崩溃点若落在 PostgreSQL 提交与 SQLite 提交之间，重启后
-	// SQLite 事务被回滚，只有这份 journal 能让恢复流程补做 host 行的删除。少了它，
-	// 已转冷任务的独占流量会永久留在热库里。
+	// En la ruta de archivado, aunque no exista ningún directorio de host histórico (en una
+	// instalación nueva el tráfico solo queda en SQLite + _blobs), hay que dejar igualmente el
+	// journal: si la caída ocurre entre el commit de PostgreSQL y el de SQLite, al reiniciar se
+	// revierte la transacción de SQLite y solo este journal permite que el flujo de recuperación
+	// complete el borrado de las filas del host. Sin él, el tráfico exclusivo de una tarea ya
+	// pasada a frío quedaría para siempre en la base activa.
 	uniqueHosts := uniqueArchiveHosts(hosts)
 	if len(planned) == 0 && len(uniqueHosts) == 0 {
 		return "", nil, nil
 	}
 	parent := filepath.Join(t.dir, "_delete_staging")
 	if err := os.MkdirAll(parent, 0o700); err != nil {
-		return "", nil, fmt.Errorf("创建流量暂存目录: %w", err)
+		return "", nil, fmt.Errorf("crear el directorio temporal de tráfico: %w", err)
 	}
 	if stageDir, err = os.MkdirTemp(parent, "hosts-"); err != nil {
-		return "", nil, fmt.Errorf("创建流量暂存目录: %w", err)
+		return "", nil, fmt.Errorf("crear el directorio temporal de tráfico: %w", err)
 	}
 	journal := hostDeleteStageJournal{Version: 1, ArchiveID: archiveID, TaskID: taskID, Hosts: uniqueHosts}
 	for i := range planned {
@@ -1296,7 +1306,7 @@ func (t *Traffic) stageTreesForArchive(dirs, hosts []string, archiveID, taskID i
 	for _, move := range planned {
 		source, staged := move.source, move.staged
 		if err := os.Rename(source, staged); err != nil {
-			return stageDir, moves, fmt.Errorf("移出历史流量目录 %s: %w", source, err)
+			return stageDir, moves, fmt.Errorf("mover el directorio de tráfico histórico %s: %w", source, err)
 		}
 		moves = append(moves, stagedTrafficPath{source: source, staged: staged})
 	}
@@ -1323,8 +1333,8 @@ func writeHostDeleteStageJournal(path string, journal hostDeleteStageJournal) er
 	return file.Close()
 }
 
-// restoreTrees puts staged directories back where they came from, newest move
-// first, and drops the staging directory once everything is home.
+// restoreTrees devuelve a su lugar los directorios apartados, empezando por el último movido, y
+// elimina el directorio temporal cuando todo está de vuelta.
 func restoreTrees(stageDir string, moves []stagedTrafficPath) error {
 	var errs []error
 	for i := len(moves) - 1; i >= 0; i-- {
@@ -1348,28 +1358,28 @@ func restoreTrees(stageDir string, moves []stagedTrafficPath) error {
 	return errors.Join(errs...)
 }
 
-// reapStage unlinks a committed staging directory in the background. This is the
-// step that used to stall the recorder: a legacy tree mirrors the URL path per
-// request and can hold hundreds of thousands of small files, and the whole unlink
-// ran while the write lock was held. The rows are already gone by now, so losing
-// this to a shutdown leaves garbage under _delete_staging, never inconsistent
-// state.
+// reapStage elimina en segundo plano un directorio temporal ya confirmado. Este es el paso que
+// antes bloqueaba el registrador: un árbol heredado replica la ruta de la URL por solicitud y
+// puede contener cientos de miles de archivos pequeños, y toda la eliminación se ejecutaba con
+// el lock de escritura tomado. En este punto las filas ya no existen, así que perder esto por un
+// apagado deja basura en _delete_staging, nunca un estado inconsistente.
 func (t *Traffic) reapStage(stageDir string) {
 	if stageDir == "" {
 		return
 	}
 	t.reaping.Go(func() {
 		if err := os.RemoveAll(stageDir); err != nil {
-			log.Printf("[traffic] 清理历史流量目录 %s 失败：%v", stageDir, err)
+			log.Printf("[traffic] falló la limpieza del directorio de tráfico histórico %s: %v", stageDir, err)
 		}
 	})
 }
 
-// DeleteHostsExact removes recorded exchanges for a set of EXACT hosts (the
-// batch path for the page's multi-select delete): index rows + each host's file
-// tree, then one blob-GC pass. Exact match — unlike DeleteHost's substring —
-// so picking "api.example.com" never sweeps "api.example.com.cn". Returns rows
-// deleted. Duplicate hosts are harmless (idempotent deletes, single tree pass).
+// DeleteHostsExact elimina los intercambios registrados de un conjunto de hosts EXACTOS (la ruta
+// por lotes para el borrado con selección múltiple de la página): filas del índice + árbol de
+// archivos de cada host, y luego una pasada de GC de blobs. Coincidencia exacta, a diferencia de
+// la subcadena de DeleteHost, así que elegir "api.example.com" nunca arrastra
+// "api.example.com.cn". Devuelve las filas borradas. Los hosts duplicados no causan problemas
+// (borrados idempotentes, una sola pasada por árbol).
 func (t *Traffic) DeleteHostsExact(hosts []string) (int64, error) {
 	stage, err := t.StageDeleteHostsExact(hosts)
 	if err != nil {
@@ -1382,12 +1392,12 @@ func (t *Traffic) DeleteHostsExact(hosts []string) (int64, error) {
 	return deleted, nil
 }
 
-// HostDeleteStage keeps the SQLite delete transaction open so a task deletion
-// can be coordinated with PostgreSQL: the traffic side is staged here and only
-// committed once the caller's own transaction has succeeded. The Traffic write
-// lock is held until Commit or Rollback, so no recorder can add rows or a blob
-// reference for a host that is mid-deletion. Rolling back is just a transaction
-// rollback now that nothing is moved on disk.
+// HostDeleteStage mantiene abierta la transacción de borrado de SQLite para poder coordinar el
+// borrado de una tarea con PostgreSQL: el lado del tráfico se prepara aquí y solo se confirma
+// cuando la transacción propia de quien lo llama tuvo éxito. El lock de escritura de Traffic se
+// mantiene hasta Commit o Rollback, así que ningún registrador puede agregar filas ni una
+// referencia a un blob de un host que se está borrando. Revertir es solo un rollback de la
+// transacción, ahora que no se mueve nada en disco.
 type HostDeleteStage struct {
 	traffic  *Traffic
 	tx       *sql.Tx
@@ -1397,7 +1407,7 @@ type HostDeleteStage struct {
 	done     bool
 }
 
-// Deleted reports the number of exchange rows selected by this stage.
+// Deleted informa el número de filas de intercambios seleccionadas por esta preparación.
 func (s *HostDeleteStage) Deleted() int64 {
 	if s == nil {
 		return 0
@@ -1405,15 +1415,15 @@ func (s *HostDeleteStage) Deleted() int64 {
 	return s.deleted
 }
 
-// StageDeleteHostsExact prepares a reversible exact-host deletion. Callers must
-// finish every successful stage with Commit or Rollback.
+// StageDeleteHostsExact prepara un borrado reversible por host exacto. Quien la llama debe
+// terminar toda preparación exitosa con Commit o Rollback.
 func (t *Traffic) StageDeleteHostsExact(hosts []string) (*HostDeleteStage, error) {
 	return t.stageDeleteHostsExact(hosts, 0, 0)
 }
 
-// StageDeleteHostsExactForArchive ties the reversible traffic deletion to a
-// persistent task archive. Startup recovery uses archiveCommitted to decide
-// whether an interrupted stage must be completed or rolled back.
+// StageDeleteHostsExactForArchive vincula el borrado reversible del tráfico a un archivo de
+// tarea persistente. La recuperación al arrancar usa archiveCommitted para decidir si una
+// preparación interrumpida debe completarse o revertirse.
 func (t *Traffic) StageDeleteHostsExactForArchive(hosts []string, archiveID, taskID int64) (*HostDeleteStage, error) {
 	if archiveID <= 0 || taskID <= 0 {
 		return nil, errors.New("archive and task ids must be positive")
@@ -1426,7 +1436,7 @@ func (t *Traffic) stageDeleteHostsExact(hosts []string, archiveID, taskID int64)
 	stage := &HostDeleteStage{traffic: t}
 	fail := func(cause error) (*HostDeleteStage, error) {
 		if rollbackErr := stage.rollbackLocked(); rollbackErr != nil {
-			return nil, errors.Join(cause, fmt.Errorf("回滚流量删除: %w", rollbackErr))
+			return nil, errors.Join(cause, fmt.Errorf("revertir el borrado de tráfico: %w", rollbackErr))
 		}
 		return nil, cause
 	}
@@ -1446,9 +1456,9 @@ func (t *Traffic) stageDeleteHostsExact(hosts []string, archiveID, taskID int64)
 		unique = append(unique, host)
 	}
 
-	// Exact hosts are known up front, so their directories are derived directly
-	// rather than looked up: a host whose index rows are already gone can still
-	// own an orphaned directory that this deletion should take with it.
+	// Los hosts exactos se conocen de antemano, así que sus directorios se derivan directamente en
+	// lugar de consultarse: un host cuyas filas del índice ya desaparecieron aún puede tener un
+	// directorio huérfano que este borrado debe llevarse.
 	legacy := make([]string, 0, len(unique))
 	for _, h := range unique {
 		legacy = append(legacy, filepath.Join(t.dir, sanitize(h)))
@@ -1474,9 +1484,9 @@ func (t *Traffic) stageDeleteHostsExact(hosts []string, archiveID, taskID int64)
 	return stage, nil
 }
 
-// RecoverHostDeleteStages resolves filesystem moves left by a process exit.
-// SQLite rolls open transactions back on restart, while the supplied callback
-// identifies task archives whose PostgreSQL compaction already committed.
+// RecoverHostDeleteStages resuelve los movimientos del sistema de archivos que dejó la salida
+// del proceso. SQLite revierte las transacciones abiertas al reiniciar, mientras que el callback
+// proporcionado identifica los archivos de tareas cuya compactación en PostgreSQL ya se confirmó.
 func (t *Traffic) RecoverHostDeleteStages(archiveCommitted func(int64, int64) (bool, error)) error {
 	if t == nil {
 		return nil
@@ -1500,8 +1510,8 @@ func (t *Traffic) RecoverHostDeleteStages(archiveCommitted func(int64, int64) (b
 		stageDir := filepath.Join(parent, entry.Name())
 		raw, err := os.ReadFile(filepath.Join(stageDir, hostDeleteStageJournalName))
 		if os.IsNotExist(err) {
-			// Older versions did not persist enough information for lossless
-			// recovery. Keep the directory for manual inspection.
+			// Las versiones anteriores no guardaban información suficiente para una recuperación sin
+			// pérdidas. Conserva el directorio para inspección manual.
 			continue
 		}
 		if err != nil {
@@ -1510,17 +1520,17 @@ func (t *Traffic) RecoverHostDeleteStages(archiveCommitted func(int64, int64) (b
 		}
 		var journal hostDeleteStageJournal
 		if err := json.Unmarshal(raw, &journal); err != nil {
-			errs = append(errs, fmt.Errorf("读取流量暂存日志 %s: %w", stageDir, err))
+			errs = append(errs, fmt.Errorf("leer el registro temporal de tráfico %s: %w", stageDir, err))
 			continue
 		}
 		if journal.Version != 1 {
-			errs = append(errs, fmt.Errorf("流量暂存日志 %s 的版本 %d 不受支持", stageDir, journal.Version))
+			errs = append(errs, fmt.Errorf("El registro temporal de tráfico %s tiene una versión %d no admitida", stageDir, journal.Version))
 			continue
 		}
 		moves := make([]stagedTrafficPath, 0, len(journal.Moves))
 		for _, move := range journal.Moves {
 			if !pathWithin(t.dir, move.Source) || !pathWithin(stageDir, move.Staged) {
-				errs = append(errs, fmt.Errorf("流量暂存日志包含越界路径: %s", stageDir))
+				errs = append(errs, fmt.Errorf("El registro temporal de tráfico contiene una ruta fuera de los límites: %s", stageDir))
 				moves = nil
 				break
 			}
@@ -1538,7 +1548,7 @@ func (t *Traffic) RecoverHostDeleteStages(archiveCommitted func(int64, int64) (b
 		committed := false
 		if journal.ArchiveID > 0 {
 			if archiveCommitted == nil {
-				errs = append(errs, fmt.Errorf("流量归档 %d 无状态解析器", journal.ArchiveID))
+				errs = append(errs, fmt.Errorf("El archivo de tráfico %d no tiene un resolutor de estado", journal.ArchiveID))
 				continue
 			}
 			committed, err = archiveCommitted(journal.ArchiveID, journal.TaskID)
@@ -1618,7 +1628,7 @@ func pathWithin(root, candidate string) bool {
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
-// Rollback discards the staged deletion, leaving the traffic store untouched.
+// Rollback descarta el borrado preparado y deja intacto el almacén de tráfico.
 func (s *HostDeleteStage) Rollback() error {
 	if s == nil || s.done {
 		return nil
@@ -1633,7 +1643,7 @@ func (s *HostDeleteStage) rollbackLocked() error {
 	var errs []error
 	if s.tx != nil {
 		if err := s.tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-			errs = append(errs, fmt.Errorf("回滚流量索引: %w", err))
+			errs = append(errs, fmt.Errorf("revertir el índice de tráfico: %w", err))
 		}
 	}
 	if err := restoreTrees(s.stageDir, s.moves); err != nil {
@@ -1644,37 +1654,37 @@ func (s *HostDeleteStage) rollbackLocked() error {
 	return errors.Join(errs...)
 }
 
-// Commit makes the staged deletion permanent. SQLite is committed only after
-// the caller has committed its PostgreSQL task deletion.
+// Commit hace permanente el borrado preparado. SQLite solo se confirma después de que quien lo
+// llama haya confirmado el borrado de la tarea en PostgreSQL.
 func (s *HostDeleteStage) Commit() error {
 	if s == nil || s.done {
 		return nil
 	}
 	if err := s.tx.Commit(); err != nil {
-		// A failed SQLite commit normally rolls the transaction back. Restore the
-		// trees so the traffic store remains internally consistent and recoverable.
+		// Un commit fallido de SQLite normalmente revierte la transacción. Restaura los árboles para que
+		// el almacén de tráfico siga siendo internamente consistente y recuperable.
 		restoreErr := restoreTrees(s.stageDir, s.moves)
 		s.done = true
 		s.traffic.wmu.Unlock()
-		return errors.Join(fmt.Errorf("提交流量索引删除: %w", err), restoreErr)
+		return errors.Join(fmt.Errorf("confirmar el borrado del índice de tráfico: %w", err), restoreErr)
 	}
-	// Unlinking the staged trees is what used to hold the write lock for hours;
-	// it now runs in the background, while collection below only needs them to be
-	// out of the live tree — which the staging rename already guaranteed.
+	// Eliminar los árboles apartados es lo que antes mantenía el lock de escritura durante horas;
+	// ahora se ejecuta en segundo plano, mientras que la recolección de abajo solo necesita que
+	// estén fuera del árbol vivo, algo que el cambio de nombre al apartarlos ya garantizó.
 	s.traffic.reapStage(s.stageDir)
 	s.traffic.reclaim()
 	var errs []error
 	if err := s.traffic.gcBlobs(); err != nil {
-		errs = append(errs, fmt.Errorf("回收流量 blob: %w", err))
+		errs = append(errs, fmt.Errorf("recuperar los blobs de tráfico: %w", err))
 	}
 	s.done = true
 	s.traffic.wmu.Unlock()
 	return errors.Join(errs...)
 }
 
-// indexBytes is the index's real footprint on disk: the database plus its
-// write-ahead log and shared-memory file, since those are what an operator sees
-// the data directory holding.
+// indexBytes es la huella real del índice en disco: la base de datos más su write-ahead log y el
+// archivo de memoria compartida, porque eso es lo que un operador ve que ocupa el directorio de
+// datos.
 func (t *Traffic) indexBytes() int64 {
 	base := filepath.Join(t.dir, "_index", "index.sqlite")
 	var total int64
@@ -1686,35 +1696,34 @@ func (t *Traffic) indexBytes() int64 {
 	return total
 }
 
-// reclaim hands space freed by a deletion back to the filesystem. Deleting rows
-// only makes them invisible: SQLite chains their pages onto a freelist, and
-// deleting from the contentless_delete full-text index writes tombstones rather
-// than removing the postings they hide. Neither shrinks a single byte on disk,
-// and since bodies below maxInlineBody live in that same file, an install that
-// captures heavily ends up holding far more than the traffic it still has.
+// reclaim devuelve al sistema de archivos el espacio liberado por un borrado. Borrar filas solo
+// las hace invisibles: SQLite encadena sus páginas en un freelist, y borrar del índice de texto
+// completo contentless_delete escribe tombstones en lugar de eliminar los postings que ocultan.
+// Ninguna de las dos cosas reduce un solo byte en disco, y como los cuerpos menores que
+// maxInlineBody viven en ese mismo archivo, una instalación que captura mucho termina ocupando
+// mucho más que el tráfico que aún tiene.
 //
-// The work is done in the background, in bounded steps that drop the write lock
-// between them, because it is proportional to what was deleted — freeing several
-// gigabytes under one lock would stall record(), which go-mitmproxy calls before
-// it replies to the client, and so would stall the requests being recorded.
-// Safe to call with wmu held: the background pass simply waits for it.
+// El trabajo se hace en segundo plano, en pasos limitados que sueltan el lock de escritura entre
+// uno y otro, porque es proporcional a lo borrado: liberar varios gigabytes con un solo lock
+// bloquearía record(), que go-mitmproxy llama antes de responder al cliente, y por tanto
+// bloquearía las solicitudes que se están registrando. Es seguro llamarla con wmu tomado: la
+// pasada en segundo plano simplemente lo espera.
 //
-// Best-effort throughout. Failing to reclaim costs disk space, never
-// correctness, so errors are logged and the next deletion resumes the work.
+// Todo se hace en la medida de lo posible. No recuperar espacio cuesta disco, nunca corrección,
+// así que los errores se registran en el log y el siguiente borrado reanuda el trabajo.
 func (t *Traffic) reclaim() {
 	if !t.reclaiming.CompareAndSwap(false, true) {
-		return // one pass at a time; a second would only contend for the lock
+		return // una pasada a la vez; una segunda solo competiría por el lock
 	}
 	t.reaping.Go(func() {
 		defer t.reclaiming.Store(false)
-		// One pinned connection for the whole pass: a long reclamation issues
-		// hundreds of statements, and letting the pool hand each one a different
-		// connection would both churn connections and split the freelist readings
-		// that decide when to stop away from the vacuum they measure.
+		// Una conexión fijada para toda la pasada: una recuperación larga emite cientos de sentencias, y
+		// dejar que el pool asigne a cada una una conexión distinta generaría rotación de conexiones y
+		// separaría las lecturas del freelist, que deciden cuándo parar, del vacuum que miden.
 		ctx := context.Background()
 		conn, err := t.db.Conn(ctx)
 		if err != nil {
-			log.Printf("[traffic] 回收索引空间失败（获取连接）：%v", err)
+			log.Printf("[traffic] falló la recuperación de espacio del índice (obtener la conexión): %v", err)
 			return
 		}
 		defer conn.Close()
@@ -1725,52 +1734,52 @@ func (t *Traffic) reclaim() {
 			progressed, err := t.reclaimChunk(ctx, conn, &merges)
 			t.wmu.Unlock()
 			if err != nil {
-				log.Printf("[traffic] 回收索引空间失败：%v", err)
+				log.Printf("[traffic] falló la recuperación de espacio del índice: %v", err)
 				return
 			}
 			if !progressed {
 				break
 			}
 			if t.stopping() {
-				return // shutdown must not wait out the remaining budget
+				return // el apagado no debe esperar a que se agote el presupuesto restante
 			}
 			if step+1 >= reclaimMaxSteps {
-				log.Printf("[traffic] 索引空间回收未做完（已用满 %d 步上限），下次删除时继续", reclaimMaxSteps)
+				log.Printf("[traffic] la recuperación de espacio del índice quedó incompleta (se usó el límite de %d pasos); continuará en el próximo borrado", reclaimMaxSteps)
 				return
 			}
 			if time.Now().After(deadline) {
-				log.Printf("[traffic] 索引空间回收未做完（已用满 %s 预算），下次删除时继续", reclaimBudget)
+				log.Printf("[traffic] la recuperación de espacio del índice quedó incompleta (se usó el presupuesto de %s); continuará en el próximo borrado", reclaimBudget)
 				return
 			}
 		}
-		// Truncating the log is what makes the reclamation visible on disk: in WAL
-		// mode the freed pages are recorded there first, and a PASSIVE checkpoint
-		// would leave the log itself sitting at its high-water mark.
+		// Truncar el log es lo que hace visible la recuperación en disco: en modo WAL las páginas
+		// liberadas se registran primero ahí, y un checkpoint PASSIVE dejaría el propio log en su
+		// tamaño máximo alcanzado.
 		t.wmu.Lock()
 		defer t.wmu.Unlock()
 		if _, err := conn.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
-			log.Printf("[traffic] 截断 WAL 失败：%v", err)
+			log.Printf("[traffic] falló al truncar el WAL: %v", err)
 		}
 	})
 }
 
-// reclaimChunk does one bounded step and reports whether it made progress, which
-// is what the caller loops on. merges carries the remaining full-text merge
-// budget and is spent down here. Callers must hold wmu.
+// reclaimChunk hace un paso limitado e indica si hubo avance, que es la condición con la que
+// itera quien la llama. merges lleva el presupuesto restante de fusiones de texto completo y se
+// va gastando aquí. Quien la llama debe tener wmu.
 func (t *Traffic) reclaimChunk(ctx context.Context, conn *sql.Conn, merges *int) (bool, error) {
 	progressed := false
 	if t.fts && *merges > 0 {
-		// A negative rank is fts5's page budget for one incremental merge.
+		// Un rank negativo es el presupuesto de páginas de fts5 para una fusión incremental.
 		if _, err := conn.ExecContext(ctx, `INSERT INTO ex_fts(ex_fts, rank) VALUES('merge', ?)`, -reclaimMergePages); err != nil {
-			return false, fmt.Errorf("合并全文索引: %w", err)
+			return false, fmt.Errorf("combinar el índice de texto completo: %w", err)
 		}
 		*merges--
 		progressed = true
 	}
 	if !t.incrementalVacuum {
-		// incremental_vacuum is a silent no-op on a database created with
-		// auto_vacuum=0; only a full compaction can convert one. Merging the
-		// full-text index above still pays off, so stop here rather than earlier.
+		// incremental_vacuum no hace nada, y no avisa, en una base de datos creada con auto_vacuum=0;
+		// solo una compactación completa puede convertirla. La fusión del índice de texto completo de
+		// arriba sigue valiendo la pena, así que se detiene aquí y no antes.
 		return progressed, nil
 	}
 	var before, after int
@@ -1780,26 +1789,26 @@ func (t *Traffic) reclaimChunk(ctx context.Context, conn *sql.Conn, merges *int)
 	if before == 0 {
 		return progressed, nil
 	}
-	// The budget is a constant and PRAGMA arguments cannot be bound as parameters.
+	// El presupuesto es una constante, y los argumentos de PRAGMA no se pueden pasar como parámetros.
 	if _, err := conn.ExecContext(ctx, fmt.Sprintf(`PRAGMA incremental_vacuum(%d)`, reclaimChunkPages)); err != nil {
-		return false, fmt.Errorf("回收索引空闲页: %w", err)
+		return false, fmt.Errorf("recuperar las páginas libres del índice: %w", err)
 	}
 	if err := conn.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&after); err != nil {
 		return false, err
 	}
-	// Progress, not an empty freelist, is the right stopping condition:
-	// incremental_vacuum can only release pages it manages to move to the end of
-	// the file, so a residual freelist it cannot shrink is a normal outcome.
+	// La condición de parada correcta es el avance, no un freelist vacío: incremental_vacuum solo
+	// puede liberar las páginas que logra mover al final del archivo, así que un freelist residual
+	// que no puede reducir es un resultado normal.
 	return progressed || after < before, nil
 }
 
-// gcBlobs removes blobs that no remaining exchange references. Live references
-// come from blob_refs, so collection is one query plus a sweep of the blob
-// directory — no exchange body is ever read. Emptied bucket directories are
-// removed as well; the previous file-scanning collector deleted only files and
-// left the buckets behind permanently. Best-effort: walk errors only skip the
-// affected entries. Callers must hold wmu so this never races a concurrent
-// record() writing a fresh blob + reference.
+// gcBlobs elimina los blobs que ningún intercambio restante referencia. Las referencias vivas
+// provienen de blob_refs, así que la recolección es una consulta más un recorrido del directorio
+// de blobs; nunca se lee el cuerpo de un intercambio. También se eliminan los directorios de
+// bucket que quedan vacíos; el recolector anterior, que escaneaba archivos, solo borraba archivos
+// y dejaba los buckets para siempre. En la medida de lo posible: los errores del recorrido solo
+// omiten las entradas afectadas. Quien la llama debe tener wmu para que esto nunca compita con un
+// record() simultáneo que escribe un blob nuevo + su referencia.
 func (t *Traffic) gcBlobs() error {
 	refs := make(map[string]struct{})
 	rows, err := t.db.Query(`SELECT DISTINCT hash FROM blob_refs`)
@@ -1842,9 +1851,9 @@ func (t *Traffic) gcBlobs() error {
 	}); err != nil {
 		return err
 	}
-	// Deepest first, so a two-level bucket left by the old layout collapses fully.
-	// Remove fails harmlessly on a non-empty directory — exactly the guard needed
-	// to avoid deleting a bucket that still holds live blobs.
+	// Primero los más profundos, para que un bucket de dos niveles de la estructura anterior
+	// desaparezca por completo. Remove falla sin consecuencias en un directorio no vacío:
+	// exactamente la protección necesaria para no borrar un bucket que aún contiene blobs vivos.
 	sort.Slice(buckets, func(i, j int) bool { return len(buckets[i]) > len(buckets[j]) })
 	for _, b := range buckets {
 		os.Remove(b)
@@ -1852,11 +1861,11 @@ func (t *Traffic) gcBlobs() error {
 	return nil
 }
 
-// legacyBlobRefs adds hashes referenced by pre-SQLite exchanges, whose bodies are
-// still .http files on disk holding "@blob sha256:<hex>" pointers. Without this
-// the first collection after the upgrade would delete blobs that history still
-// points at. Skipped entirely once no legacy rows remain — the steady state — so
-// the tree walk is transitional rather than a permanent cost.
+// legacyBlobRefs agrega los hashes referenciados por intercambios anteriores a SQLite, cuyos
+// cuerpos siguen siendo archivos .http en disco con punteros "@blob sha256:<hex>". Sin esto, la
+// primera recolección tras la actualización borraría blobs a los que el historial aún apunta. Se
+// omite por completo cuando ya no quedan filas heredadas, que es el estado estable, así que el
+// recorrido del árbol es transitorio y no un costo permanente.
 func (t *Traffic) legacyBlobRefs(refs map[string]struct{}) error {
 	var n int
 	if err := t.db.QueryRow(`SELECT COUNT(*) FROM exchanges WHERE path<>''`).Scan(&n); err != nil {
@@ -1868,10 +1877,10 @@ func (t *Traffic) legacyBlobRefs(refs map[string]struct{}) error {
 	blobRe := regexp.MustCompile(`@blob sha256:([0-9a-f]{64})`)
 	return filepath.WalkDir(t.dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d == nil {
-			return nil // skip unreadable entries
+			return nil // omite las entradas ilegibles
 		}
 		if d.IsDir() {
-			// _blobs/_index/_ca never contain references; skip their subtrees.
+			// _blobs/_index/_ca nunca contienen referencias; omite sus subárboles.
 			if p != t.dir && strings.HasPrefix(d.Name(), "_") {
 				return filepath.SkipDir
 			}
@@ -1891,9 +1900,10 @@ func (t *Traffic) legacyBlobRefs(refs map[string]struct{}) error {
 	})
 }
 
-// query returns one page of exchange metadata filtered by host and/or a url
-// substring. Default page size is intentionally small (3) to keep tool results
-// lightweight and capped at 10; page is 0-based (page*limit offset).
+// query devuelve una página de metadatos de intercambios filtrada por host y/o una subcadena de
+// la url. El tamaño de página predeterminado es pequeño a propósito (3) para que los resultados
+// de la herramienta sean ligeros, con un máximo de 10; page empieza en 0 (desplazamiento
+// page*limit).
 func (t *Traffic) query(host, contains, bodyContains string, page, limit int) ([]ExchangeMeta, error) {
 	if limit <= 0 {
 		limit = 3
@@ -1914,9 +1924,9 @@ func (t *Traffic) query(host, contains, bodyContains string, page, limit int) ([
 		q += ` AND host=?`
 		args = append(args, hostName)
 		if port != "" {
-			// Recorded rows historically store URL.Hostname() (without the port),
-			// so constrain the original URL authority as a compatibility fallback.
-			// New and old captures therefore share the same search contract.
+			// Históricamente, las filas registradas guardan URL.Hostname() (sin el puerto), así que se
+			// restringe la autoridad de la URL original como respaldo de compatibilidad. De este modo, las
+			// capturas nuevas y antiguas comparten el mismo contrato de búsqueda.
 			authority := net.JoinHostPort(hostName, port)
 			q += ` AND (url LIKE ? OR url LIKE ? OR url LIKE ?)`
 			args = append(args,
@@ -1934,9 +1944,9 @@ func (t *Traffic) query(host, contains, bodyContains string, page, limit int) ([
 		cond, arg, ok := t.ftsFilter(b)
 		if !ok {
 			if !t.fts {
-				return nil, fmt.Errorf("当前实例未启用全文索引，无法按正文搜索")
+				return nil, fmt.Errorf("Esta instancia no tiene habilitado el índice de texto completo; no se puede buscar en el cuerpo")
 			}
-			return nil, fmt.Errorf("正文搜索关键词至少需要 %d 个字符（当前 %d 个）", minTrigram, utf8.RuneCountInString(b))
+			return nil, fmt.Errorf("La búsqueda en el cuerpo necesita al menos %d caracteres (ahora hay %d)", minTrigram, utf8.RuneCountInString(b))
 		}
 		q += ` AND ` + cond
 		args = append(args, arg)
@@ -1959,19 +1969,19 @@ func (t *Traffic) query(host, contains, bodyContains string, page, limit int) ([
 	return out, rows.Err()
 }
 
-// normalizeSearchHost accepts the forms agents commonly have at hand while
-// keeping the stored host (URL.Hostname()) as the canonical host key. A port,
-// when supplied, is applied to the URL authority so captures from different
-// services on the same IP cannot be mixed.
+// normalizeSearchHost acepta las formas que los agentes suelen tener a mano y mantiene el host
+// guardado (URL.Hostname()) como clave canónica del host. Si se indica un puerto, se aplica a la
+// autoridad de la URL para que no se puedan mezclar capturas de distintos servicios en la misma
+// IP.
 func normalizeSearchHost(raw string) (host, port string, err error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", "", errors.New("host 为必填参数")
+		return "", "", errors.New("host es obligatorio")
 	}
 	if strings.Contains(raw, "://") {
 		u, parseErr := url.Parse(raw)
 		if parseErr != nil || u.Host == "" {
-			return "", "", fmt.Errorf("无法解析 host：%q", raw)
+			return "", "", fmt.Errorf("No se pudo interpretar host: %q", raw)
 		}
 		host, port = u.Hostname(), u.Port()
 	} else if h, p, splitErr := net.SplitHostPort(raw); splitErr == nil {
@@ -1983,20 +1993,21 @@ func normalizeSearchHost(raw string) (host, port string, err error) {
 	}
 	host = strings.Trim(strings.TrimSpace(host), "[]")
 	if host == "" {
-		return "", "", fmt.Errorf("无法解析 host：%q", raw)
+		return "", "", fmt.Errorf("No se pudo interpretar host: %q", raw)
 	}
 	if port != "" {
 		p, parseErr := strconv.Atoi(port)
 		if parseErr != nil || p < 1 || p > 65535 {
-			return "", "", fmt.Errorf("端口无效：%q", port)
+			return "", "", fmt.Errorf("Puerto no válido: %q", port)
 		}
 		port = strconv.Itoa(p)
 	}
 	return strings.ToLower(host), port, nil
 }
 
-// Tools exposes traffic lookup to work agents so they query already-captured
-// traffic instead of re-curling the same resource (token + dedup win).
+// Tools expone la consulta de tráfico a los agentes de trabajo para que consulten el tráfico ya
+// capturado en lugar de volver a pedir el mismo recurso con curl (ahorro de tokens +
+// deduplicación).
 func (t *Traffic) Tools() []actool.CoreTool {
 	allow := func(context.Context, json.RawMessage, permission.Context) permission.Decision {
 		return permission.Allowed()
@@ -2009,11 +2020,11 @@ func (t *Traffic) Tools() []actool.CoreTool {
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"host":          map[string]any{"type": "string", "description": "按主机过滤（必填；如 '107.172.96.177'、'107.172.96.177:8082' 或 'http://107.172.96.177:8082/path'）"},
-				"contains":      map[string]any{"type": "string", "description": "URL 子串过滤（可选，如 'api' / 'login'）"},
-				"body_contains": map[string]any{"type": "string", "description": "正文全文搜索（可选，至少 3 个字符），匹配请求/响应的头与正文，如 'password' / 'root:x:0' / '内网测试'"},
-				"limit":         map[string]any{"type": "integer", "description": "每页条数，默认 3，最大 10"},
-				"page":          map[string]any{"type": "integer", "description": "页码，从 0 开始，默认 0（按 ts 倒序分页）"},
+				"host":          map[string]any{"type": "string", "description": "Filtra por host (obligatorio; p. ej., '107.172.96.177', '107.172.96.177:8082' o 'http://107.172.96.177:8082/path')"},
+				"contains":      map[string]any{"type": "string", "description": "Filtra por subcadena de la URL (opcional, p. ej., 'api' / 'login')"},
+				"body_contains": map[string]any{"type": "string", "description": "Búsqueda en el texto completo (opcional, mínimo 3 caracteres) de las cabeceras y cuerpos de solicitudes/respuestas, p. ej., 'password' / 'root:x:0' / 'prueba interna'"},
+				"limit":         map[string]any{"type": "integer", "description": "Resultados por página, 3 por defecto, máximo 10"},
+				"page":          map[string]any{"type": "integer", "description": "Número de página, desde 0, 0 por defecto (orden descendente por ts)"},
 			},
 			"required": []any{"host"},
 		},
@@ -2028,16 +2039,18 @@ func (t *Traffic) Tools() []actool.CoreTool {
 			}
 			_ = json.Unmarshal(in, &a)
 			if strings.TrimSpace(a.Host) == "" {
-				return actool.Errorf("host 为必填参数：请指定裸主机、主机:端口或完整 URL，避免全库扫描。"), nil
+				return actool.Errorf("host es obligatorio: indica un host solo, host:puerto o la URL completa para no recorrer toda la base."), nil
 			}
 			rows, err := t.query(a.Host, a.Contains, a.BodyContains, a.Page, a.Limit)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
+			gap := t.gapNote(a.Host)
 			if len(rows) == 0 {
-				return actool.Text("无匹配流量。"), nil
+				return actool.Text("No hay tráfico que coincida." + gap), nil
 			}
-			// 精简为最小索引：仅保留定位所需字段 + 响应码/长度，不带任何响应内容。
+			// Reducido al índice mínimo: conserva solo los campos necesarios para localizar + el código y la
+			// longitud de la respuesta, sin ningún contenido de la respuesta.
 			type liteRow struct {
 				ID      string `json:"id"`
 				Method  string `json:"method"`
@@ -2050,16 +2063,16 @@ func (t *Traffic) Tools() []actool.CoreTool {
 				lite = append(lite, liteRow{ID: r.ID, Method: r.Method, URL: r.URL, Status: r.Status, RespLen: r.RespLen})
 			}
 			b, _ := json.Marshal(lite)
-			return actool.Text(string(b)), nil
+			return actool.Text(string(b) + gap), nil
 		},
 	})
 
 	get := actool.Build(actool.Spec{
 		Name:        "traffic_get",
-		Description: "按 id 取一条已抓流量的请求/响应原文（过大会截断）。配合 traffic_search 用，避免重复 curl。",
+		Description: "Obtiene por id el original de una solicitud/respuesta capturada (si es muy grande se trunca). Úsala junto con traffic_search para no repetir curl.",
 		Schema: map[string]any{
 			"type":       "object",
-			"properties": map[string]any{"id": map[string]any{"type": "string", "description": "traffic_search 返回的 id"}},
+			"properties": map[string]any{"id": map[string]any{"type": "string", "description": "id devuelto por traffic_search"}},
 			"required":   []any{"id"},
 		},
 		ReadOnly:    ro,
@@ -2077,13 +2090,13 @@ func (t *Traffic) Tools() []actool.CoreTool {
 
 	blob := actool.Build(actool.Spec{
 		Name:        "traffic_blob",
-		Description: "分段读取超大请求/响应体的原文。traffic_get 里显示为 '…[truncated] @blob sha256:<hash>' 的部分即存放于此，把该 hash 传进来即可取完整内容。单次最多返回 8KB，用 offset 继续往后读（返回结果会给出总长度）。适合翻阅备份文件、源码泄露、大 JSON 导出等超过内联阈值的响应。",
+		Description: "Lee por partes el original de cuerpos muy grandes de solicitud/respuesta. Lo que traffic_get muestra como '…[truncated] @blob sha256:<hash>' está guardado aquí; envía ese hash para obtener el contenido completo. Devuelve 8 KB como máximo por llamada; usa offset para seguir leyendo (el resultado indica la longitud total). Útil para revisar respuestas que superan el umbral de inclusión: copias de seguridad, código fuente filtrado, exportaciones JSON grandes, etc.",
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"hash":   map[string]any{"type": "string", "description": "traffic_get 中 @blob sha256: 后面的 64 位十六进制值"},
-				"offset": map[string]any{"type": "integer", "description": "起始字节偏移，默认 0"},
-				"length": map[string]any{"type": "integer", "description": "本次读取字节数，默认且最大 8192"},
+				"hash":   map[string]any{"type": "string", "description": "Los 64 caracteres hexadecimales que siguen a @blob sha256: en traffic_get"},
+				"offset": map[string]any{"type": "integer", "description": "Byte inicial, 0 por defecto"},
+				"length": map[string]any{"type": "integer", "description": "Bytes por leer, 8192 por defecto y como máximo"},
 			},
 			"required": []any{"hash"},
 		},
@@ -2104,11 +2117,11 @@ func (t *Traffic) Tools() []actool.CoreTool {
 				return actool.Errorf(err.Error()), nil
 			}
 			if len(data) == 0 {
-				return actool.Text(fmt.Sprintf("偏移 %d 已超出内容长度（总长 %d 字节）。", a.Offset, total)), nil
+				return actool.Text(fmt.Sprintf("El desplazamiento %d supera la longitud del contenido (%d bytes en total).", a.Offset, total)), nil
 			}
-			head := fmt.Sprintf("[offset=%d 本次=%d 总长=%d]\n", a.Offset, len(data), total)
+			head := fmt.Sprintf("[offset=%d leído=%d total=%d]\n", a.Offset, len(data), total)
 			if isBinaryBody("", data) {
-				return actool.Text(head + "二进制内容，以十六进制展示前 512 字节：\n" + hex.EncodeToString(clipBytes(data, 512))), nil
+				return actool.Text(head + "Contenido binario; primeros 512 bytes en hexadecimal:\n" + hex.EncodeToString(clipBytes(data, 512))), nil
 			}
 			return actool.Text(head + truncateUTF8(data, len(data))), nil
 		},
@@ -2117,14 +2130,15 @@ func (t *Traffic) Tools() []actool.CoreTool {
 	return []actool.CoreTool{search, get, blob}
 }
 
-// SeedToolMetas returns the traffic tools built on a ZERO receiver, for seeding the
-// tools catalog (metadata only — Name/Description/InputSchema). The handlers close
-// over the nil receiver but are never invoked on this instance, so it is safe.
+// SeedToolMetas devuelve las herramientas de tráfico construidas sobre un receptor CERO, para
+// inicializar el catálogo de herramientas (solo metadatos: Name/Description/InputSchema). Los
+// manejadores capturan el receptor nil, pero nunca se invocan en esta instancia, así que es
+// seguro.
 func SeedToolMetas() []actool.CoreTool { return (&Traffic{}).Tools() }
 
 func clip(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}
-	return s[:max] + fmt.Sprintf("\n... [截断，共 %d 字节；完整在流量文件树] ...", len(s))
+	return s[:max] + fmt.Sprintf("\n... [truncado, %d bytes en total; completo en el árbol de archivos de tráfico] ...", len(s))
 }

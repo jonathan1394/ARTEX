@@ -4,10 +4,11 @@ import (
 	"testing"
 )
 
-// TestSkillUsageLedger writes a few rows and checks the three aggregates the
-// skills page relies on: per-skill totals (resolved calls only), the miss list,
-// and the recent-call list. Rows are namespaced by a unique skill name so the
-// shared dev DB stays usable and the test cleans up after itself.
+// TestSkillUsageLedger escribe unas cuantas filas y comprueba los tres agregados de los que
+// depende la página de skills: los totales por skill (solo llamadas resueltas), la lista de
+// skills no encontradas y la lista de llamadas recientes. Las filas usan un nombre de skill único
+// como espacio de nombres, para que la BD de desarrollo compartida siga siendo utilizable y la
+// prueba limpie lo que deja.
 func TestSkillUsageLedger(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -58,7 +59,7 @@ func TestSkillUsageLedger(t *testing.T) {
 	if got.Calls != 4 {
 		t.Errorf("calls: want 4, got %d", got.Calls)
 	}
-	// 991 + 992; the chat row has a NULL task_id and COUNT(DISTINCT) skips NULLs.
+	// 991 + 992; la fila de chat tiene task_id NULL y COUNT(DISTINCT) omite los NULL.
 	if got.Tasks != 2 {
 		t.Errorf("tasks: want 2, got %d", got.Tasks)
 	}
@@ -90,7 +91,7 @@ func TestSkillUsageLedger(t *testing.T) {
 	if len(calls) != 4 {
 		t.Fatalf("recent calls: want 4, got %d", len(calls))
 	}
-	// newest first
+	// primero la más reciente
 	for i := 1; i < len(calls); i++ {
 		if calls[i].TS.After(calls[i-1].TS) {
 			t.Errorf("recent calls not newest-first at %d", i)

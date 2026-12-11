@@ -25,7 +25,8 @@ export default function LoginPage() {
   const [readToEnd, setReadToEnd] = useState(false);
   const termsBodyRef = useRef<HTMLDivElement>(null);
 
-  // 滚动到条款底部（含无需滚动即可完整展示的情况）方可点击「同意」。
+  // Hay que desplazarse hasta el final de los términos (o que se vean completos sin necesidad de
+  // desplazarse) para poder pulsar «Aceptar».
   function handleTermsScroll() {
     const el = termsBodyRef.current;
     if (!el) return;
@@ -34,18 +35,21 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!termsOpen) return;
-    // 打开时重置，并处理内容本就不足一屏、无法触发滚动的场景。
+    // Reinicia al abrir y contempla el caso en que el contenido no llena una pantalla y no puede disparar el
+    // desplazamiento.
     setReadToEnd(false);
     const el = termsBodyRef.current;
     if (el && el.scrollHeight <= el.clientHeight + 8) setReadToEnd(true);
   }, [termsOpen]);
 
   useEffect(() => {
-    // 已登录直接进主界面（静态导出下无 middleware 代劳这层跳转）。
+    // Si ya inició sesión, entra directo a la interfaz principal (con la exportación estática no hay
+    // middleware que haga esta redirección).
     const token = auth.getToken();
     if (token) {
-      // localStorage 可能仍有凭据但 cookie 已丢失。先同步，再发起全新请求，
-      // 避免服务端守卫或路由缓存把跳转送回仍处于 checking 状态的登录页。
+      // localStorage puede conservar las credenciales aunque la cookie ya se haya perdido. Primero se
+      // sincroniza y luego se hace una solicitud totalmente nueva, para evitar que el guard del servidor o la
+      // caché de rutas devuelvan la navegación a una página de inicio de sesión que sigue en estado checking.
       auth.setToken(token);
       window.location.replace("/function/tasks");
       return;
@@ -55,14 +59,14 @@ export default function LoginPage() {
       .then(({ initialized }) => {
         if (!initialized) router.replace("/setup");
       })
-      .catch(() => setError("Unable to connect to backend service"))
+      .catch(() => setError("No se puede conectar con el servidor"))
       .finally(() => setChecking(false));
   }, [router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!agreed) {
-      setError("Please read and agree to the Usage Notice");
+      setError("Lee y acepta el Aviso de uso");
       return;
     }
     setLoading(true);
@@ -72,7 +76,7 @@ export default function LoginPage() {
       auth.setToken(token);
       window.location.replace("/function/tasks");
     } catch {
-      setError("Username or password incorrect");
+      setError("Usuario o contraseña incorrectos");
     } finally {
       setLoading(false);
     }
@@ -81,14 +85,14 @@ export default function LoginPage() {
   if (checking) {
     return (
       <div role="status" className="flex min-h-dvh items-center justify-center text-muted-foreground">
-        Checking login status…
+        Comprobando el estado de la sesión…
       </div>
     );
   }
 
   return (
     <div className="flex h-dvh">
-      {/* Left panel */}
+      {/* Panel izquierdo */}
       <div className="hidden flex-col items-center justify-center bg-primary p-12 text-center lg:flex lg:w-1/3">
         <div className="relative flex items-center justify-center">
           <div className="absolute size-80 rounded-full border border-primary-foreground/10" />
@@ -99,26 +103,28 @@ export default function LoginPage() {
         </div>
       </div>
 
-      {/* Right panel */}
+      {/* Panel derecho */}
       <div className="flex w-full items-center justify-center bg-background p-8 lg:w-2/3">
         <div className="w-full max-w-md space-y-10 py-24 lg:py-32">
           <div className="space-y-4 text-center">
-            <h2 className="text-2xl font-medium tracking-tight">Log in</h2>
-            <p className="mx-auto max-w-xl text-muted-foreground">Welcome back, please enter your password to continue ARTEX</p>
+            <h2 className="text-2xl font-medium tracking-tight">Iniciar sesión</h2>
+            <p className="mx-auto max-w-xl text-muted-foreground">
+              Te damos la bienvenida. Ingresa tu contraseña para continuar en ARTEX
+            </p>
           </div>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="username">Username</Label>
+              <Label htmlFor="username">Usuario</Label>
               <Input id="username" value="ARTEX" readOnly className="bg-muted text-muted-foreground" />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password">Contraseña</Label>
               <Input
                 id="password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
+                placeholder="Ingresa la contraseña"
                 autoFocus
                 autoComplete="current-password"
               />
@@ -131,19 +137,19 @@ export default function LoginPage() {
                 className="mt-0.5"
               />
               <Label htmlFor="agree-terms" className="text-sm font-normal leading-relaxed text-muted-foreground">
-                I have read and agree
+                He leído y acepto el{" "}
                 <button
                   type="button"
                   onClick={() => setTermsOpen(true)}
                   className="mx-0.5 font-medium text-primary underline-offset-4 hover:underline"
                 >
-                  Usage Notice
+                  Aviso de uso
                 </button>
               </Label>
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
             <Button type="submit" className="w-full" disabled={loading || !password || !agreed}>
-              {loading ? "Logging in..." : "Log in"}
+              {loading ? "Iniciando sesión..." : "Iniciar sesión"}
             </Button>
           </form>
         </div>
@@ -156,9 +162,9 @@ export default function LoginPage() {
               <ShieldCheck className="size-5" />
             </div>
             <div className="space-y-0.5">
-              <DialogTitle className="text-base">ARTEX Usage notice and disclaimer</DialogTitle>
+              <DialogTitle className="text-base">Aviso de uso y exención de responsabilidad de ARTEX</DialogTitle>
               <p className="text-xs text-muted-foreground">
-                Version v1.0 · Effective date 2026-09-18 · Please read all terms below completely before logging in
+                Versión v1.0 · Vigente desde el 2026-09-18 · Lee todos los términos antes de iniciar sesión
               </p>
             </div>
           </DialogHeader>
@@ -169,11 +175,14 @@ export default function LoginPage() {
             className="max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-sm leading-relaxed text-muted-foreground"
           >
             <p className="rounded-lg border bg-muted/40 p-3 text-foreground/80">
-              This 'Usage Notice and Disclaimer' ("this Statement") refers to the agreement between you and the ARTEX
-              project authors and contributors regarding the use of this software. Please read carefully and fully understand all terms before using, especially the disclaimer, liability limitations, and prohibited clauses highlighted in bold or colored blocks.
+              Este “Aviso de uso y exención de responsabilidad” (“esta Declaración”) es el acuerdo entre tú y los
+              autores y colaboradores del proyecto ARTEX sobre el uso de este software. Lee con atención y comprende
+              todos los términos antes de usarlo, en especial la exención de responsabilidad, los límites de
+              responsabilidad y las prohibiciones resaltadas en negrita o en bloques de color.
               <span className="font-medium text-foreground">
                 {" "}
-                By downloading, installing, accessing, or using this software in any way, you acknowledge that you have read, understood, and agree to all terms of this Statement.
+                Al descargar, instalar, acceder o usar este software de cualquier forma, reconoces que has leído,
+                comprendido y aceptado todos los términos de esta Declaración.
               </span>
             </p>
 
@@ -182,12 +191,14 @@ export default function LoginPage() {
                 <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
                   1
                 </span>
-                Article 1 · Definitions and Open Source License
+                Artículo 1 · Definiciones y licencia de código abierto
               </h4>
               <p className="pl-7">
-                This software (ARTEX) is based on GNU Affero General Public License
-                v3.0 (AGPL-3.0), an open-source license. You may freely use, copy, modify, and distribute this software under its terms; however, any derivative works (including online services provided to third parties) must also be
-                released under the same AGPL-3.0 license, with full source code provided to users. The complete AGPL-3.0 terms are in the accompanying LICENSE file.
+                Este software (ARTEX) se distribuye bajo la GNU Affero General Public License v3.0 (AGPL-3.0), una
+                licencia de código abierto. Puedes usarlo, copiarlo, modificarlo y distribuirlo libremente según sus
+                términos; sin embargo, toda obra derivada (incluidos los servicios en línea ofrecidos a terceros)
+                también debe publicarse bajo la misma licencia AGPL-3.0 y entregar el código fuente completo a los
+                usuarios. El texto íntegro de la AGPL-3.0 está en el archivo LICENSE adjunto.
               </p>
             </section>
 
@@ -196,10 +207,13 @@ export default function LoginPage() {
                 <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
                   2
                 </span>
-                Article 2 · Authorized Usage Scope
+                Artículo 2 · Alcance del uso autorizado
               </h4>
               <p className="pl-7">
-                The software is intended solely for personal learning, code study, security principle exploration, and technical validation in a self-hosted isolated environment, suitable for non-offensive, non-destructive uses such as education, academic research, and code review. Unless explicitly permitted herein, you may not use the software for any other purpose.
+                El software está destinado únicamente al aprendizaje personal, el estudio de código, la exploración de
+                principios de seguridad y la validación técnica en un entorno aislado y autoalojado, para usos no
+                ofensivos ni destructivos como la educación, la investigación académica y la revisión de código. Salvo
+                que aquí se permita expresamente, no puedes usarlo para ningún otro fin.
               </p>
             </section>
 
@@ -209,16 +223,29 @@ export default function LoginPage() {
                   3
                 </span>
                 <AlertTriangle className="size-4" />
-                Article 3 · Prohibited Actions
+                Artículo 3 · Conductas prohibidas
               </h4>
               <ul className="ml-7 list-decimal space-y-1.5 rounded-lg border border-destructive/20 bg-destructive/5 p-3 pl-8 text-foreground/80 marker:text-destructive/70">
                 <li>
-                  Strictly prohibited to scan, probe, exploit, or attack any website, online service, or networked system owned by others or third parties (regardless of authorization or ownership);
+                  Queda estrictamente prohibido escanear, sondear, explotar o atacar cualquier sitio web, servicio en
+                  línea o sistema en red propiedad de otros o de terceros (sin importar la autorización o la propiedad);
                 </li>
-                <li>Strictly prohibited to use this software for real penetration testing, red-team/blue-team exercises, or production environments;</li>
-                <li>Strictly prohibited to use this software for illegal intrusion, data theft, ransomware, denial-of-service (DoS/DDoS), or any destructive/criminal activity;</li>
-                <li>Strictly prohibited to remove, alter, or bypass any copyright, license, or security notice in the software or its output;</li>
-                <li>Strictly prohibited to engage in any conduct that violates the laws, regulations, or regulatory requirements of your country or region.</li>
+                <li>
+                  Queda estrictamente prohibido usar este software para pruebas de penetración reales, ejercicios de red
+                  team/blue team o entornos de producción;
+                </li>
+                <li>
+                  Queda estrictamente prohibido usar este software para intrusiones ilegales, robo de datos, ransomware,
+                  denegación de servicio (DoS/DDoS) o cualquier actividad destructiva o delictiva;
+                </li>
+                <li>
+                  Queda estrictamente prohibido eliminar, alterar o eludir cualquier aviso de derechos de autor,
+                  licencia o seguridad del software o de sus resultados;
+                </li>
+                <li>
+                  Queda estrictamente prohibida toda conducta que infrinja las leyes, reglamentos o requisitos
+                  normativos de tu país o región.
+                </li>
               </ul>
             </section>
 
@@ -227,10 +254,12 @@ export default function LoginPage() {
                 <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
                   4
                 </span>
-                Article 4 · Intellectual Property
+                Artículo 4 · Propiedad intelectual
               </h4>
               <p className="pl-7">
-                The copyright and related IP of this software belong to the project authors and contributors, and are granted to you under the AGPL-3.0 license. Except for rights expressly granted by the agreement, no other rights are granted, either expressly or impliedly.
+                Los derechos de autor y la propiedad intelectual relacionada con este software pertenecen a los autores
+                y colaboradores del proyecto, y se te otorgan bajo la licencia AGPL-3.0. Salvo los derechos concedidos
+                expresamente por el acuerdo, no se otorga ningún otro derecho, ni expreso ni implícito.
               </p>
             </section>
 
@@ -239,10 +268,13 @@ export default function LoginPage() {
                 <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
                   5
                 </span>
-                Article 5 · Data and Privacy
+                Artículo 5 · Datos y privacidad
               </h4>
               <p className="pl-7">
-                This software is a self-deployed open-source program; the authors do not operate any centralized service nor collect or upload your usage data. All data generated, processed, or accessed during use is under your control and you are responsible for its legality and security; any consequences of mishandling data are your sole responsibility.
+                Este software es un programa de código abierto que tú mismo despliegas; los autores no operan ningún
+                servicio centralizado ni recopilan o suben tus datos de uso. Todos los datos generados, procesados o
+                consultados durante el uso están bajo tu control y eres responsable de su legalidad y seguridad; toda
+                consecuencia de un mal manejo de los datos es de tu exclusiva responsabilidad.
               </p>
             </section>
 
@@ -251,13 +283,18 @@ export default function LoginPage() {
                 <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
                   6
                 </span>
-                Article 6 · Compliance and Legal Liability
+                Artículo 6 · Cumplimiento y responsabilidad legal
               </h4>
               <p className="pl-7">
-                You must comply with all applicable laws and regulations in your country or region regarding cybersecurity, data security, personal information protection, and computer crimes (in mainland China, including but not limited to the Cybersecurity Law, Data Security Law, Personal Information Protection Law, and related judicial interpretations).
+                Debes cumplir todas las leyes y reglamentos aplicables en tu país o región sobre ciberseguridad,
+                seguridad de datos, protección de información personal y delitos informáticos (en China continental,
+                entre otras, la Ley de Ciberseguridad, la Ley de Seguridad de Datos, la Ley de Protección de Información
+                Personal y las interpretaciones judiciales relacionadas).
                 <span className="font-medium text-foreground">
                   {" "}
-                  All legal responsibilities and consequences arising from your violation of the aforementioned laws or this statement are solely your own and not attributable to the software authors or contributors.
+                  Todas las responsabilidades y consecuencias legales derivadas de tu incumplimiento de las leyes
+                  mencionadas o de esta Declaración son exclusivamente tuyas y no se atribuyen a los autores ni
+                  colaboradores del software.
                 </span>
               </p>
             </section>
@@ -267,11 +304,16 @@ export default function LoginPage() {
                 <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
                   7
                 </span>
-                Article 7 · Disclaimer and Limitation of Liability
+                Artículo 7 · Exención y limitación de responsabilidad
               </h4>
               <p className="pl-7">
-                This software is provided "as-is" (AS IS) and "as-available" (AS
-                AVAILABLE) without any explicit or implicit warranties, including but not limited to merchantability, fitness for a particular purpose, accuracy, or non-infringement. To the fullest extent permitted by applicable law, the authors and contributors are not liable for any direct, indirect, incidental, special, or consequential damages arising from use or inability to use the software, whether or not the use was appropriate, including but not limited to data loss, system damage, business interruption, loss of profit, or legal disputes.
+                Este software se ofrece “tal cual” (AS IS) y “según disponibilidad” (AS AVAILABLE), sin garantías
+                expresas ni implícitas, incluidas, entre otras, las de comerciabilidad, idoneidad para un fin
+                determinado, exactitud o no infracción. En la máxima medida permitida por la ley, los autores y
+                colaboradores no responden por daños directos, indirectos, incidentales, especiales o consecuentes
+                derivados del uso o de la imposibilidad de usar el software, sea o no apropiado ese uso, incluidos,
+                entre otros, la pérdida de datos, daños en sistemas, interrupción del negocio, lucro cesante o disputas
+                legales.
               </p>
             </section>
 
@@ -280,17 +322,23 @@ export default function LoginPage() {
                 <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
                   8
                 </span>
-                Article 8 · Amendments and Final Interpretation
+                Artículo 8 · Modificaciones e interpretación final
               </h4>
               <p className="pl-7">
-                Authors may update this statement from time to time in accordance with laws or project needs; the updated version will be released with the project and become effective upon publication. Continued use of the software constitutes acceptance of the revised terms. To the extent permitted by law, the authors hold the final right of interpretation. If any clause is deemed invalid, the remaining clauses remain effective.
+                Los autores pueden actualizar esta Declaración según las leyes o las necesidades del proyecto; la
+                versión actualizada se publicará con el proyecto y entrará en vigor al publicarse. Seguir usando el
+                software implica aceptar los términos modificados. En la medida permitida por la ley, los autores
+                conservan el derecho de interpretación final. Si alguna cláusula se considera inválida, las demás siguen
+                vigentes.
               </p>
             </section>
           </div>
 
           <DialogFooter className="mx-0 mb-0 flex-col items-stretch gap-2 rounded-b-xl px-6 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs text-muted-foreground">
-              {readToEnd ? "You have viewed all terms" : "Please scroll to the bottom of the terms before confirming"}
+              {readToEnd
+                ? "Ya viste todos los términos"
+                : "Desplázate hasta el final de los términos antes de confirmar"}
             </p>
             <DialogClose asChild>
               <Button
@@ -301,7 +349,7 @@ export default function LoginPage() {
                   setError("");
                 }}
               >
-                I have read and agree to all terms
+                He leído y acepto todos los términos
               </Button>
             </DialogClose>
           </DialogFooter>

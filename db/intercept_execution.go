@@ -6,13 +6,13 @@ import (
 	"strconv"
 )
 
-var ErrInterceptTaskDeleted = errors.New("任务已被删除或归档")
-var ErrInterceptSessionDeleted = errors.New("对应会话或执行记录已被删除或不存在")
+var ErrInterceptTaskDeleted = errors.New("La tarea se eliminó o se archivó")
+var ErrInterceptSessionDeleted = errors.New("La conversación o el registro de ejecución se eliminó o no existe")
 
-var ErrInterceptExecutionUnavailable = errors.New("未找到可唯一关联的原始工具调用；记录可能已删除，或旧审批没有保存关联 ID")
+var ErrInterceptExecutionUnavailable = errors.New("No se encontró una única llamada original a herramienta que se pueda asociar; el registro puede haberse eliminado o la aprobación antigua no guardó el ID de asociación")
 
-// InterceptExecution is a navigation target read from original activity rows.
-// It is not model context and never falls back to matching command text.
+// InterceptExecution es un destino de navegación leído de las filas originales de actividad.
+// No es contexto del modelo y nunca recurre como respaldo a comparar el texto del comando.
 type InterceptExecution struct {
 	ConversationID *int64     `json:"conversation_id,omitempty"`
 	TaskID         *string    `json:"task_id,omitempty"`
@@ -52,7 +52,7 @@ func (d *DB) GetInterceptExecution(id int64) (*InterceptExecution, error) {
 	} else {
 		return nil, ErrInterceptExecutionUnavailable
 	}
-	// Three matches suffice to detect duplicate IDs without loading a transcript.
+	// Tres coincidencias bastan para detectar ID duplicados sin cargar una transcripción.
 	rows, err := d.Query(query+` AND tool_use_id=$2 AND kind IN ('tool_use','tool_result') ORDER BY id LIMIT 3`, scope, audit.ToolUseID)
 	if err != nil {
 		return nil, err

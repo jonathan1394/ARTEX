@@ -15,7 +15,7 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// jsonResult marshals v to a JSON tool result.
+// jsonResult serializa v como resultado JSON de una herramienta.
 func jsonResult(v any) (actool.Result, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -24,32 +24,36 @@ func jsonResult(v any) (actool.Result, error) {
 	return actool.Text(string(b)), nil
 }
 
-// 本文件实现 P2「跨任务编排工具集」(docs/跑分编排 §2 P2)。这些是 host 工具——需要
-// 访问 Manager(任意任务的 Store)、Engine(暂停)、以及建任务流程,所以住在 server 层。
-// 读类工具把「现有 per-task 工具」重定向到目标任务的 store 上跑(建一个临时 ToolSet
-// 并 Call 其对应工具),从而复用完全相同的逻辑;控制类(spawn/pause)直接调 Manager/Engine。
-// 它们像流量工具一样 seed 进 tools 表、按 agent 绑定(只绑给编排 agent 才可见)。
+// Este archivo implementa P2, el «conjunto de herramientas de orquestación entre tareas». Son
+// herramientas del host: necesitan acceder a Manager (el Store de cualquier tarea), a Engine (pausar) y al flujo
+// de creación de tareas, por eso viven en la capa server.
+// Las de lectura redirigen «las herramientas por tarea existentes» para que corran sobre el store de la tarea
+// indicada (crean un ToolSet temporal y hacen Call de la herramienta correspondiente), con lo que reutilizan
+// exactamente la misma lógica; las de control (spawn/pause) llaman directamente a Manager/Engine.
+// Igual que las herramientas de tráfico, se siembran en la tabla tools y se vinculan por agente (solo son visibles
+// si se vinculan al agente de orquestación).
 
-// hostTools is the runtime host-tool provider fed to ToolAugment: traffic tools
-// (gated by capture) + cross-task orchestration tools + user-defined custom tools.
-// The second return is the names of custom tools flagged `deferred` (schema
-// withheld, routed via SearchExtraTools/ExecuteExtraTool). Per-agent binding still
-// decides who actually sees any of them.
+// hostTools es el proveedor en tiempo de ejecución de herramientas del host que alimenta a ToolAugment:
+// herramientas de tráfico (sujetas a la captura) + herramientas de orquestación entre tareas + herramientas
+// personalizadas definidas por el usuario.
+// El segundo valor devuelto son los nombres de las herramientas personalizadas marcadas como `deferred` (se
+// retiene su schema y se enrutan con SearchExtraTools/ExecuteExtraTool). La vinculación por agente sigue
+// decidiendo quién ve realmente cada una.
 //
 //nolint:unused // used as the hostTools provider in wireAgentAugment
 func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
 	tools := append(s.m.HostTools(), s.orchestrationTools()...)
 	tools = append(tools, s.findingRetestTools()...)
-	tools = append(tools, s.platformTools()...) // 平台操作工具(建改 skill/工具/MCP，给 Auto 用)
+	tools = append(tools, s.platformTools()...) // herramientas de operación de la plataforma (crear/modificar skills, herramientas y MCP; para Auto)
 	custom, err := s.customTools()
 	if err != nil {
-		log.Printf("[custom-tool] 加载失败: %v", err)
+		log.Printf("[custom-tool] falló la carga: %v", err)
 		return tools, nil
 	}
 	tools = append(tools, custom...)
-	// deferred custom tools → name -> its bound agent keys. ToolAugment turns a
-	// name into a deferred entry only for agents it's actually bound to (so we don't
-	// advertise a tool the per-agent binding will drop from the callable set).
+	// herramientas personalizadas deferred → nombre -> claves de los agentes a los que está vinculada. ToolAugment
+	// convierte un nombre en entrada deferred solo para los agentes a los que realmente está vinculada (así no
+	// anunciamos una herramienta que la vinculación por agente va a descartar del conjunto invocable).
 	deferred := map[string][]string{}
 	rows, _ := s.m.pg.ListCustomTools()
 	for _, t := range rows {
@@ -60,8 +64,8 @@ func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
 	return tools, deferred
 }
 
-// orchestrationTools returns the cross-task tool set. Bound per-agent via the
-// tools table (default: no binding — opt-in for orchestration agents).
+// orchestrationTools devuelve el conjunto de herramientas entre tareas. Se vinculan por agente mediante la tabla
+// tools (de forma predeterminada no hay vinculación: se activan a pedido para los agentes de orquestación).
 func (s *Server) orchestrationTools() []actool.CoreTool {
 	return []actool.CoreTool{
 		s.toolListTasks(),
@@ -81,14 +85,14 @@ func (s *Server) orchestrationTools() []actool.CoreTool {
 	}
 }
 
-// --- schema helpers ---
+// --- funciones auxiliares de schema ---
 
 func strParam(desc string) map[string]any {
 	return map[string]any{"type": "string", "description": desc}
 }
 
-// parseProfileID reads an LLM profile id from a tool arg that may arrive as a JSON
-// number (5) or a numeric string ("5"); returns 0 when absent/unparseable.
+// parseProfileID lee el id de un perfil de LLM de un argumento de herramienta que puede llegar como número JSON
+// (5) o como string numérico ("5"); devuelve 0 cuando falta o no se puede interpretar.
 func parseProfileID(raw json.RawMessage) int64 {
 	if len(raw) == 0 {
 		return 0
@@ -143,20 +147,20 @@ func wrTool(name, desc string, schema map[string]any, run func(context.Context, 
 	})
 }
 
-// delegateToTask resolves the `task_id` in the input, builds a ToolSet bound to
-// that task's store, strips task_id, and calls the chosen per-task tool — so the
-// cross-task read reuses the exact in-task logic against another task.
+// delegateToTask resuelve el `task_id` de la entrada, construye un ToolSet vinculado al store de esa tarea, quita
+// task_id y llama a la herramienta por tarea elegida; así, la lectura entre tareas reutiliza exactamente la lógica
+// interna de la tarea sobre otra tarea.
 func (s *Server) delegateToTask(ctx context.Context, in json.RawMessage, pick func(*agent.ToolSet) actool.CoreTool) (actool.Result, error) {
 	var head struct {
 		TaskID string `json:"task_id"`
 	}
 	_ = json.Unmarshal(in, &head)
 	if strings.TrimSpace(head.TaskID) == "" {
-		return actool.Errorf("task_id 为必填"), nil
+		return actool.Errorf("task_id es obligatorio"), nil
 	}
 	t, ok := s.m.Task(head.TaskID)
 	if !ok {
-		return actool.Errorf("task 不存在: " + head.TaskID), nil
+		return actool.Errorf("La task no existe: " + head.TaskID), nil
 	}
 	var m map[string]json.RawMessage
 	_ = json.Unmarshal(in, &m)
@@ -166,20 +170,20 @@ func (s *Server) delegateToTask(ctx context.Context, in json.RawMessage, pick fu
 	if s.m.Assets() != nil {
 		tsx.SetAssetStore(s.m.Assets(), s.m.Assets().Companies())
 	}
-	tsx.SetNotify(t.Notify)         // 通用唤醒（无专用回调的写操作走它；读工具为 no-op）
-	tsx.SetNotifyHint(t.NotifyHint) // add_hint → 记一条「人新增了 N 条战略提示：…」触发并唤醒 planner
+	tsx.SetNotify(t.Notify)         // despertar genérico (lo usan las escrituras sin callback propio; en las herramientas de lectura es un no-op)
+	tsx.SetNotifyHint(t.NotifyHint) // add_hint → registra un disparador «la persona agregó N pistas estratégicas: …» y despierta al planner
 	return pick(tsx).Call(ctx, inner, nil)
 }
 
-// --- tools ---
+// --- herramientas ---
 
 func (s *Server) toolListTasks() actool.CoreTool {
 	return roTool("list_tasks",
-		"列出所有任务(id/描述/目标/状态/运行时长/父任务/LLM 配置)，编排 agent 用它掌握全局、看哪些任务卡太久、各自用哪个 LLM。运行时长：运行中=创建→现在，终态=创建→最后活动(秒)。llm_profile：任务 planner/worker 用的配置名，(激活配置)=跟随全局激活。",
+		"Lista todas las tareas (id/descripción/objetivo/estado/duración/tarea padre/configuración de LLM); el agente de orquestación la usa para tener el panorama, ver qué tareas llevan demasiado tiempo atascadas y qué LLM usa cada una. Duración: en ejecución = creación→ahora; estado final = creación→última actividad (segundos). llm_profile: nombre de la configuración que usan el planner/worker de la tarea; (configuración activa) = sigue la activa global.",
 		objSchema(map[string]any{}),
 		func(context.Context, json.RawMessage) (actool.Result, error) {
 			lastAct, _ := s.m.PG().LastActivityAll()
-			// id -> name to resolve each task's pinned LLM profile.
+			// id -> nombre, para resolver el perfil de LLM fijado en cada tarea.
 			profName := map[int64]string{}
 			if profs, err := s.m.pg.ListProfiles(); err == nil {
 				for _, p := range profs {
@@ -205,11 +209,11 @@ func (s *Server) toolListTasks() actool.CoreTool {
 				}
 				llmState := t.llmStateSnapshot()
 				if llmState.ProfileID == nil {
-					row["llm_profile"] = "(激活配置)"
+					row["llm_profile"] = "(configuración activa)"
 				} else if n, ok := profName[*llmState.ProfileID]; ok {
 					row["llm_profile"] = n
 				} else {
-					row["llm_profile"] = fmt.Sprintf("#%d(已删除)", *llmState.ProfileID)
+					row["llm_profile"] = fmt.Sprintf("#%d (eliminada)", *llmState.ProfileID)
 				}
 				out = append(out, row)
 			}
@@ -217,11 +221,11 @@ func (s *Server) toolListTasks() actool.CoreTool {
 		})
 }
 
-// toolListLLMProfiles lists the available LLM profiles (name/model/active) so an
-// orchestration agent can pick one for spawn_task's llm_profile. Never leaks keys.
+// toolListLLMProfiles lista los perfiles de LLM disponibles (nombre/modelo/activo) para que un agente de
+// orquestación pueda elegir uno para el llm_profile de spawn_task. Nunca filtra las keys.
 func (s *Server) toolListLLMProfiles() actool.CoreTool {
 	return roTool("list_llm_profiles",
-		"列出可用的 LLM 配置(profile)：id、名称、模型、格式、是否为当前激活配置。用 id 给 spawn_task 的 llm_profile_id 参数指定子任务专属 LLM（如侦察用便宜模型、利用用强模型）。不含 API Key。",
+		"Lista las configuraciones de LLM disponibles (profile): id, nombre, modelo, formato y si es la activa. Usa el id en el parámetro llm_profile_id de spawn_task para asignar un LLM propio a la subtarea (p. ej., un modelo económico para reconocimiento y uno potente para explotación). No incluye la API Key.",
 		objSchema(map[string]any{}),
 		func(context.Context, json.RawMessage) (actool.Result, error) {
 			profs, err := s.m.pg.ListProfiles()
@@ -240,16 +244,16 @@ func (s *Server) toolListLLMProfiles() actool.CoreTool {
 
 func (s *Server) toolSpawnTask() actool.CoreTool {
 	return wrTool("spawn_task",
-		"新建一个子任务并启动探索引擎，返回 task_id。用于把一件事(如一道题/一个目标)派成独立任务。parent_ref 可选：填当前编排关联的父任务 id 做父子关联。",
+		"Crea una subtarea, inicia el motor de exploración y devuelve task_id. Sirve para asignar algo (p. ej., un reto o un objetivo) como tarea independiente. parent_ref es opcional: el id de la tarea padre asociada a la orquestación actual.",
 		objSchema(map[string]any{
-			"description":            strParam("任务描述(简短标题)"),
-			"goal":                   strParam("任务目标(要达成什么)"),
-			"parent_ref":             strParam("可选：父任务 id(做父子关联)"),
-			"source_task_ids":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": fmt.Sprintf("可选：只读继承的来源任务 id 列表(最多 %d 个)。子任务可只读引用这些任务已探明的资产/结论作为起点；与 parent_ref 的纯父子指针不同，这是内容继承。", db.MaxTaskSourceCount)},
-			"llm_profile_id":         map[string]any{"type": "integer", "description": "可选：指定本子任务 planner/worker 用的 LLM 配置 id(见 list_llm_profiles)；留空则继承父任务、再回退全局激活配置"},
-			"timeout_seconds":        map[string]any{"type": "integer", "description": "可选：任务级超时(秒)。到点后触发优雅收尾并进入 timeout 终态；留空或 0 = 不限时"},
-			"plan_heartbeat_seconds": map[string]any{"type": "integer", "description": "可选：planner 心跳触发间隔(秒)。距上轮规划结束/任务开始满该值且期间无触发 → 触发一轮规划(兜底死锁 + 唤醒去监督飞行中的 worker)。留空或 0 = 默认 600(10min)；"},
-			"seed_first_intent":      map[string]any{"type": "boolean", "description": "可选：对于简单任务可开启，创建时直接下发一条种子意图(内容=描述+目标)让 worker 免等首轮 planner 直接开跑测试；默认 false(走标准先规划再执行)。"},
+			"description":            strParam("Descripción de la tarea (título breve)"),
+			"goal":                   strParam("Objetivo de la tarea (qué hay que lograr)"),
+			"parent_ref":             strParam("Opcional: id de la tarea padre (relación padre-hijo)"),
+			"source_task_ids":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": fmt.Sprintf("Opcional: lista de id de tareas de origen que se heredan en solo lectura (máximo %d). La subtarea puede citar en solo lectura los activos/conclusiones ya averiguados por ellas como punto de partida; a diferencia de parent_ref, que es solo un puntero padre-hijo, esto hereda contenido.", db.MaxTaskSourceCount)},
+			"llm_profile_id":         map[string]any{"type": "integer", "description": "Opcional: id de la configuración de LLM que usarán el planner/worker de esta subtarea (ver list_llm_profiles); vacío = hereda la de la tarea padre y, si no hay, la activa global"},
+			"timeout_seconds":        map[string]any{"type": "integer", "description": "Opcional: límite de tiempo de la tarea (segundos). Al cumplirse se inicia el cierre ordenado y pasa al estado final timeout; vacío o 0 = sin límite"},
+			"plan_heartbeat_seconds": map[string]any{"type": "integer", "description": "Opcional: intervalo del heartbeat del planner (segundos). Si pasa ese tiempo desde el final de la última ronda o el inicio de la tarea sin activaciones → activa una ronda de planificación (evita bloqueos y lo despierta para supervisar a los workers en marcha). Vacío o 0 = 600 por defecto (10 min); "},
+			"seed_first_intent":      map[string]any{"type": "boolean", "description": "Opcional: se puede activar en tareas sencillas; al crearla envía directamente una intención inicial (contenido = descripción + objetivo) para que el worker empiece a probar sin esperar la primera ronda del planner; false por defecto (flujo normal: primero planifica y después ejecuta)."},
 		}, "description", "goal"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -264,36 +268,37 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 			}
 			_ = json.Unmarshal(in, &a)
 			if strings.TrimSpace(a.Description) == "" {
-				a.Description = "未命名任务"
+				a.Description = "Tarea sin nombre"
 			}
 			if strings.TrimSpace(a.Goal) == "" {
-				return actool.Errorf("goal 为必填"), nil
+				return actool.Errorf("goal es obligatorio"), nil
 			}
 			if a.TimeoutSeconds < 0 {
 				a.TimeoutSeconds = 0
 			}
-			// 只读继承来源任务：数量上限 + 每个 id 有效/去重/存在，校验规则与 HTTP 建任务一致。
+			// Herencia en solo lectura de las tareas de origen: límite de cantidad + cada id válido, sin duplicados y
+			// existente; las reglas de validación son las mismas que al crear una tarea por HTTP.
 			if len(a.SourceTaskIDs) > db.MaxTaskSourceCount {
-				return actool.Errorf(fmt.Sprintf("关联任务最多选择 %d 个", db.MaxTaskSourceCount)), nil
+				return actool.Errorf(fmt.Sprintf("Se pueden seleccionar %d tareas vinculadas como máximo", db.MaxTaskSourceCount)), nil
 			}
 			sourceIDs := make([]int64, 0, len(a.SourceTaskIDs))
 			seenSources := map[int64]bool{}
 			for _, raw := range a.SourceTaskIDs {
 				id, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
 				if err != nil || id <= 0 || seenSources[id] {
-					return actool.Errorf("关联任务 id 无效或重复"), nil
+					return actool.Errorf("El id de una tarea vinculada no es válido o está repetido"), nil
 				}
 				if _, ok := s.m.Task(strconv.FormatInt(id, 10)); !ok {
-					return actool.Errorf(fmt.Sprintf("关联任务 #%d 不存在", id)), nil
+					return actool.Errorf(fmt.Sprintf("La tarea vinculada #%d no existe", id)), nil
 				}
 				seenSources[id] = true
 				sourceIDs = append(sourceIDs, id)
 			}
-			// LLM profile resolution: explicit id > inherit parent's pin > active(nil).
+			// Resolución del perfil de LLM: id explícito > heredar el fijado en la tarea padre > activo (nil).
 			var pin *int64
 			if id := parseProfileID(a.LLMProfileID); id > 0 {
 				if _, ok := s.loadProfileConfig(id); !ok {
-					return actool.Errorf(fmt.Sprintf("LLM 配置 #%d 不存在或未设置 API Key", id)), nil
+					return actool.Errorf(fmt.Sprintf("La configuración de LLM #%d no existe o no tiene API Key", id)), nil
 				}
 				pin = &id
 			} else if a.ParentRef != "" {
@@ -320,17 +325,19 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 					_ = s.m.PG().SetParentRef(id, a.ParentRef)
 				}
 			}
-			// 共享的建后流程,与 HTTP 建任务(server.go createTask)复用同一段 launchTask:
-			// seed + 后台可见地做目标分解(第0轮/LLM步骤/逐条goal) + engine.Run。
-			// seed_first_intent 默认 false(标准先规划再执行);简单任务可开启直接下发一 work 测试。
+			// Flujo compartido posterior a la creación; reutiliza el mismo launchTask que la creación de tareas por HTTP
+			// (createTask en server.go): siembra + descomposición de objetivos visible en segundo plano (ronda 0 / pasos del
+			// LLM / cada goal uno por uno) + engine.Run.
+			// seed_first_intent es false de forma predeterminada (lo normal es planificar primero y ejecutar después); en
+			// tareas sencillas se puede activar para enviar directamente un work de prueba.
 			s.launchTask(t, a.Description+" "+a.Goal, a.SeedFirstIntent)
 			return actool.Text(fmt.Sprintf("task created: %s", t.ID)), nil
 		})
 }
 
 func (s *Server) toolPauseTask() actool.CoreTool {
-	return wrTool("pause_task", "暂停指定任务(停止其 planner/worker 循环)。",
-		objSchema(map[string]any{"task_id": strParam("要暂停的任务 id")}, "task_id"),
+	return wrTool("pause_task", "Pausa la tarea indicada (detiene el ciclo de su planner/worker).",
+		objSchema(map[string]any{"task_id": strParam("id de la tarea por pausar")}, "task_id"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				TaskID string `json:"task_id"`
@@ -338,7 +345,7 @@ func (s *Server) toolPauseTask() actool.CoreTool {
 			_ = json.Unmarshal(in, &a)
 			t, ok := s.m.Task(a.TaskID)
 			if !ok {
-				return actool.Errorf("task 不存在: " + a.TaskID), nil
+				return actool.Errorf("La task no existe: " + a.TaskID), nil
 			}
 			if _, err := s.applyTaskControlWithCause(t, "pause", agent.AbortPausedByOrchestrator); err != nil {
 				return actool.Errorf(err.Error()), nil
@@ -348,30 +355,30 @@ func (s *Server) toolPauseTask() actool.CoreTool {
 }
 
 func (s *Server) toolGetTaskGraph() actool.CoreTool {
-	return roTool("get_task_graph", "读指定任务的探索图总览(同 graph_overview：资产计数/frontier/发现/覆盖等)，用 task_id 指定任务。",
-		objSchema(map[string]any{"task_id": strParam("任务 id")}, "task_id"),
+	return roTool("get_task_graph", "Lee el resumen del grafo de exploración de la tarea indicada (igual que graph_overview: conteo de activos/frontier/hallazgos/cobertura, etc.); task_id indica la tarea.",
+		objSchema(map[string]any{"task_id": strParam("id de la tarea")}, "task_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			return s.delegateToTask(ctx, in, (*agent.ToolSet).GraphOverviewTool)
 		})
 }
 
 func (s *Server) toolListTaskFindings() actool.CoreTool {
-	return roTool("list_task_findings", "读指定任务的确认漏洞(含 flag/PoC；每条带 id/task_id/intent_id/vulnclass/severity/摘要/状态)，用 task_id 指定任务。",
-		objSchema(map[string]any{"task_id": strParam("任务 id")}, "task_id"),
+	return roTool("list_task_findings", "Lee las vulnerabilidades confirmadas de la tarea indicada (con flag/PoC; cada una con id/task_id/intent_id/vulnclass/severity/resumen/estado); task_id indica la tarea.",
+		objSchema(map[string]any{"task_id": strParam("id de la tarea")}, "task_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			return s.delegateToTask(ctx, in, (*agent.ToolSet).ListFindingsTool)
 		})
 }
 
 func (s *Server) toolAddHint() actool.CoreTool {
-	return wrTool("add_task_hint", "给指定任务注入战略提示(该任务的 planner 下轮生成意图时会读到)。\n"+
-		"★优先批量：多条提示放进 hints 数组一次提交（返回 ids 数组，与 hints 等长同序，失败项 id=0）；单条则省略 hints 直接给顶层 text。",
+	return wrTool("add_task_hint", "Inyecta pistas estratégicas en la tarea indicada (el planner de esa tarea las lee en la siguiente ronda, al generar intenciones).\n"+
+		"★Mejor por lotes: pon varias pistas en el arreglo hints y envíalas de una vez (devuelve el arreglo ids, con la misma longitud y orden que hints; id=0 en las que fallan); para una sola, omite hints y usa directamente text en el nivel superior.",
 		objSchema(map[string]any{
-			"task_id":      strParam("任务 id"),
-			"hints":        map[string]any{"type": "array", "description": "【优先用这个】提示数组，每个元素字段同顶层（text/asset_ids/traffic_refs）。", "items": objSchema(map[string]any{"text": strParam("提示内容"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}, "traffic_refs": agent.HintTrafficSchema()})},
-			"text":         strParam("[单条] 提示内容"),
+			"task_id":      strParam("id de la tarea"),
+			"hints":        map[string]any{"type": "array", "description": "[Opción preferida] Arreglo de pistas; cada elemento tiene los mismos campos que el nivel superior (text/asset_ids/traffic_refs).", "items": objSchema(map[string]any{"text": strParam("Contenido de la pista"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}, "traffic_refs": agent.HintTrafficSchema()})},
+			"text":         strParam("[Una sola] Contenido de la pista"),
 			"traffic_refs": agent.HintTrafficSchema(),
-			"asset_ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "锚定的资产 id（可选，0/1/多个；该任务内的资产 id）"},
+			"asset_ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "id de los activos a los que se ancla (opcional, 0/1/varios; id de activos de esa tarea)"},
 		}, "task_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			return s.delegateToTask(ctx, in, (*agent.ToolSet).AddHintTool)
@@ -380,11 +387,11 @@ func (s *Server) toolAddHint() actool.CoreTool {
 
 func (s *Server) toolGetWorkerTrace() actool.CoreTool {
 	return roTool("get_task_worker_trace",
-		"看指定任务里某个 work(意图)的执行过程：get_task_worker_trace(task_id, intent_id) 看步骤摘要；再带 step_ids=[...] 取那几步完整内容(一次最多 5 个,多传只返回前 5 个)。",
+		"Muestra la ejecución de un work (intención) de la tarea indicada: get_task_worker_trace(task_id, intent_id) da el resumen de los pasos; con step_ids=[...] obtienes el contenido completo de esos pasos (máximo 5 por llamada; si envías más, devuelve los 5 primeros).",
 		objSchema(map[string]any{
-			"task_id":   strParam("任务 id"),
-			"intent_id": map[string]any{"type": "integer", "description": "意图 id(该任务里的 work)"},
-			"step_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "可选：要取完整内容的步骤 id(一次最多 5 个,多传只返回前 5 个,其余在 omitted_step_ids 里列出)"},
+			"task_id":   strParam("id de la tarea"),
+			"intent_id": map[string]any{"type": "integer", "description": "id de la intención (work de esa tarea)"},
+			"step_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Opcional: id de los pasos cuyo contenido completo quieres (máximo 5 por llamada; si envías más, devuelve los 5 primeros y lista el resto en omitted_step_ids)"},
 		}, "task_id", "intent_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			return s.delegateToTask(ctx, in, (*agent.ToolSet).GetWorkerTraceTool)
@@ -392,16 +399,16 @@ func (s *Server) toolGetWorkerTrace() actool.CoreTool {
 }
 
 func (s *Server) toolListWorkerTraces() actool.CoreTool {
-	return roTool("list_task_worker_traces", "列出指定任务里跑过哪些 work(意图) + 各自步数，用于发现哪些 work 值得翻看(再用 get_task_worker_trace)。",
-		objSchema(map[string]any{"task_id": strParam("任务 id")}, "task_id"),
+	return roTool("list_task_worker_traces", "Lista qué work (intenciones) se ejecutaron en la tarea indicada y cuántos pasos tuvo cada uno, para saber cuáles vale la pena revisar (después con get_task_worker_trace).",
+		objSchema(map[string]any{"task_id": strParam("id de la tarea")}, "task_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			return s.delegateToTask(ctx, in, (*agent.ToolSet).ListWorkerTracesTool)
 		})
 }
 
 func (s *Server) toolSearchWorkerTraces() actool.CoreTool {
-	return roTool("search_task_worker_traces", "在指定任务里按关键字搜索所有 work 的执行过程(返回命中步骤摘要 + intent_id)。",
-		objSchema(map[string]any{"task_id": strParam("任务 id"), "q": strParam("搜索关键字")}, "task_id", "q"),
+	return roTool("search_task_worker_traces", "Busca por palabra clave en la ejecución de todos los work de la tarea indicada (devuelve el resumen de los pasos que coinciden + intent_id).",
+		objSchema(map[string]any{"task_id": strParam("id de la tarea"), "q": strParam("Palabra clave de búsqueda")}, "task_id", "q"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			return s.delegateToTask(ctx, in, (*agent.ToolSet).SearchWorkerTracesTool)
 		})
@@ -409,27 +416,27 @@ func (s *Server) toolSearchWorkerTraces() actool.CoreTool {
 
 func (s *Server) toolGetTaskNodeDetail() actool.CoreTool {
 	return roTool("get_task_node_detail",
-		"读指定任务里某个探索图节点的完整内容(发现/事实/意图/目标：摘要 + 详情/证据/PoC)。id 为探索节点 id(如 report_finding 返回、或 list_task_findings 里的 id)。写漏洞报告前用它取该漏洞的完整证据。",
+		"Lee el contenido completo de un nodo del grafo de exploración de la tarea indicada (hallazgo/hecho/intención/objetivo: resumen + detalle/evidencia/PoC). id es el del nodo de exploración (p. ej., el que devuelve report_finding o el id de list_task_findings). Úsala antes de redactar un informe de vulnerabilidad para obtener toda su evidencia.",
 		objSchema(map[string]any{
-			"task_id": strParam("任务 id"),
-			"id":      map[string]any{"type": "integer", "description": "探索图节点 id(非资产 id)"},
+			"task_id": strParam("id de la tarea"),
+			"id":      map[string]any{"type": "integer", "description": "id del nodo del grafo de exploración (no es un id de activo)"},
 		}, "task_id", "id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			return s.delegateToTask(ctx, in, (*agent.ToolSet).NodeDetailTool)
 		})
 }
 
-// toolUpdateFindingReport writes/overwrites a finding's detailed Markdown report.
-// finding_id is the id report_finding returned ("finding recorded: <id>", the
-// finding node id). The write (SetFindingReportByNodeID) is keyed by node_id and
-// task-agnostic, so this host tool needs no task_id / exploration store.
+// toolUpdateFindingReport escribe o sobrescribe el informe detallado en Markdown de un hallazgo.
+// finding_id es el id que devolvió report_finding ("finding recorded: <id>", el id del nodo del hallazgo). La
+// escritura (SetFindingReportByNodeID) usa node_id como clave y no depende de la tarea, así que esta herramienta
+// del host no necesita task_id ni el almacén de exploración.
 func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 	return wrTool("update_finding_report",
-		"为已登记的漏洞写入/更新【详细报告】(Markdown 全文,整段覆盖旧内容)。finding_id 传 report_finding 返回的那个 id(\"finding recorded: <id>\" 里的数字)。报告建议包含:漏洞概述、影响与危害、复现步骤、证据/PoC、修复建议。",
+		"Escribe o actualiza el [informe detallado] de una vulnerabilidad registrada (texto Markdown completo; sobrescribe todo el contenido anterior). finding_id es el id que devuelve report_finding (el número en \"finding recorded: <id>\"). El informe debería incluir: resumen de la vulnerabilidad, impacto y riesgo, pasos de reproducción, evidencia/PoC y recomendaciones de corrección.",
 		objSchema(map[string]any{
-			"finding_id":       map[string]any{"type": "integer", "description": "目标漏洞 id(report_finding 返回的 id)"},
-			"report":           strParam("详细报告全文,Markdown 格式"),
-			"evidence_version": map[string]any{"type": "integer", "description": "get_finding_traffic 返回的证据 version；用于防止报告覆盖新的证据变更"},
+			"finding_id":       map[string]any{"type": "integer", "description": "id de la vulnerabilidad (el que devuelve report_finding)"},
+			"report":           strParam("Texto completo del informe detallado, en formato Markdown"),
+			"evidence_version": map[string]any{"type": "integer", "description": "version de la evidencia que devuelve get_finding_traffic; evita que el informe pise cambios nuevos en la evidencia"},
 		}, "finding_id", "report"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -438,22 +445,22 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 				Report          string          `json:"report"`
 			}
 			_ = json.Unmarshal(in, &a)
-			nodeID := parseProfileID(a.FindingID) // 复用「数字或数字字符串」解析
+			nodeID := parseProfileID(a.FindingID) // reutiliza la interpretación de «número o string numérico»
 			if nodeID <= 0 {
-				return actool.Errorf("finding_id 无效"), nil
+				return actool.Errorf("finding_id no es válido"), nil
 			}
 			n, err := s.m.pg.SetFindingReportVersionByNodeID(ctx, nodeID, a.Report, a.EvidenceVersion)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
 			if n == 0 {
-				return actool.Errorf(fmt.Sprintf("未找到 finding_id=%d 对应的漏洞记录(先用 report_finding 登记)", nodeID)), nil
+				return actool.Errorf(fmt.Sprintf("No se encontró el registro de vulnerabilidad de finding_id=%d (regístrala primero con report_finding)", nodeID)), nil
 			}
 			return actool.Text(fmt.Sprintf("finding %d report updated (%d chars)", nodeID, len(a.Report))), nil
 		})
 }
 
-// deriveTaskStatus mirrors listTasks' status derivation for the list_tasks tool.
+// deriveTaskStatus replica la derivación de estado de listTasks para la herramienta list_tasks.
 func (s *Server) deriveTaskStatus(t *Task) string {
 	lifecycle := t.lifecycleSnapshot()
 	switch {
@@ -467,12 +474,13 @@ func (s *Server) deriveTaskStatus(t *Task) string {
 	return "created"
 }
 
-// orchestrationToolSeeds seeds the cross-task tools into the tools table so they
-// are bindable per-agent (default: bound to nobody — opt-in for orchestration
-// agents). First-insert only, like the traffic seeds.
+// orchestrationToolSeeds siembra las herramientas entre tareas en la tabla tools para que se puedan vincular por
+// agente (de forma predeterminada no se vinculan a ninguno: se activan a pedido para los agentes de
+// orquestación). Solo actúa en la primera inserción, como las semillas de tráfico.
 func (s *Server) seedOrchestrationTools() {
-	// task-op + platform tools default-bind to the built-in Auto agent (它天生用来
-	// 操作平台)。SeedTool 首插入生效;老库已 seed 的行由 seedAutoDefaultBindings 补绑。
+	// Las herramientas de operación de tareas + de plataforma se vinculan de forma predeterminada al agente integrado
+	// Auto (que existe justamente para operar la plataforma). SeedTool tiene efecto en la primera inserción; a las
+	// filas ya sembradas en BD antiguas les agrega la vinculación seedAutoDefaultBindings.
 	autoAgents, _ := json.Marshal([]string{"auto"})
 	for _, t := range s.orchestrationTools() {
 		schema, _ := json.Marshal(t.InputSchema())
@@ -491,28 +499,28 @@ func (s *Server) seedOrchestrationTools() {
 	s.seedPlannerDefaultBindings()
 	s.seedPlannerListAssetsBinding()
 	s.seedCompanyScopeRebind()
-	s.seedWorkerReadToolsUnbind() // list_facts/list_companies/list_worker_traces 从 worker 默认解绑(一次性)
-	s.seedWorkerReadbackRebind()  // 修复旧迁移误删：把 search_all_worker_traces/get_worker_trace/node_detail 补绑回 worker(一次性)
+	s.seedWorkerReadToolsUnbind() // desvincula list_facts/list_companies/list_worker_traces de los predeterminados de worker (una sola vez)
+	s.seedWorkerReadbackRebind()  // corrige un borrado erróneo de una migración: revincula search_all_worker_traces/get_worker_trace/node_detail a worker (una sola vez)
 	s.seedAutoReportFindingBinding()
 	s.unbindGoalMetDefault()
-	s.reseedGoalsPrompt()             // goals 提示词加入「抽操作约束」步 → 旧库追加一版新默认(一次性)
-	s.reseedMainAgentPrompt()         // mainagent 提示词加入「目标达成后 add_intent 反问是否建目标」(一次性)
-	s.reseedPlannerPrompt()           // planner 提示词:重写「0 意图」正当理由 + 加量化验收核对(一次性)
-	s.reseedWorkerPrompt()            // worker 提示词:加否定结论证据门槛(一次性)
-	s.seedReporterAgent()             // 预置「报告撰写」agent + 工具绑定 + finding 触发器(一次性)
-	s.upgradeReporterTriggerMessage() // 老库补迁移:让 reporter 回传 evidence_version(一次性)
-	s.seedFindingTrafficTools()       // 增加可选证据参数及只读证据工具，保留用户配置
+	s.reseedGoalsPrompt()             // el prompt goals suma el paso «extraer restricciones de operación» → agrega una versión predeterminada nueva a las BD antiguas (una sola vez)
+	s.reseedMainAgentPrompt()         // el prompt mainagent suma «tras cumplir los objetivos, al usar add_intent preguntar si se crea un objetivo» (una sola vez)
+	s.reseedPlannerPrompt()           // prompt planner: reescribe los motivos válidos de «0 intenciones» + agrega verificación cuantitativa de aceptación (una sola vez)
+	s.reseedWorkerPrompt()            // prompt worker: agrega el umbral de evidencia para conclusiones negativas (una sola vez)
+	s.seedReporterAgent()             // preinstala el agente de «redacción de informes» + vinculación de herramientas + disparador de finding (una sola vez)
+	s.upgradeReporterTriggerMessage() // migración adicional para BD antiguas: hace que reporter devuelva evidence_version (una sola vez)
+	s.seedFindingTrafficTools()       // agrega parámetros opcionales de evidencia y la herramienta de evidencia de solo lectura; conserva la configuración del usuario
 	s.seedFindingWorkflowTools()
-	// 注：pentest 的默认工具绑定无需迁移——BuiltinToolSeeds 在全新初始化时就把
-	// list_assets/insert_assets/report_finding/list_findings/list_companies 连同
-	// pentest 一起 seed 好了（项目尚无旧库，不做迁移）。
+	// Nota: las vinculaciones predeterminadas de herramientas de pentest no necesitan migración: en una
+	// inicialización desde cero, BuiltinToolSeeds ya siembra list_assets/insert_assets/report_finding/list_findings/
+	// list_companies junto con pentest (el proyecto todavía no tiene BD antiguas, así que no se migra).
 }
 
-// refreshBuiltinToolSchemas propagates code schema/description changes on the
-// orchestration + platform tools into already-seeded rows ONCE per version flag —
-// SeedTool is first-insert-only, so a new param (e.g. spawn_task 的 llm_profile) never
-// reaches an old DB otherwise. Preserves each tool's agent binding + enabled flag.
-// Bump the flag whenever these tools' schemas/descriptions change in code.
+// refreshBuiltinToolSchemas propaga UNA VEZ por cada marca de versión los cambios de schema/descripción hechos en
+// el código de las herramientas de orquestación + plataforma a las filas ya sembradas: SeedTool solo actúa en la
+// primera inserción, así que, de otro modo, un parámetro nuevo (p. ej., llm_profile de spawn_task) nunca llega a
+// una BD antigua. Conserva la vinculación con agentes + la marca de habilitado de cada herramienta.
+// Incrementa la marca cada vez que cambien en el código los schemas o las descripciones de estas herramientas.
 func (s *Server) refreshBuiltinToolSchemas() {
 	const flag = "tool_schema_refresh_v7_list_facts_paging"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
@@ -525,13 +533,16 @@ func (s *Server) refreshBuiltinToolSchemas() {
 			log.Printf("[tools] refresh %s schema failed: %v", t.Name(), err)
 		}
 	}
-	// 同时把部分内置 agent 工具刷成代码默认：
-	//   - goal_met：旧库 seed 的描述带“结束本轮规划”的误导，会让 planner 把它当成
-	//     “结束空轮”的手段、刚开跑就误判整个任务完成。
-	//   - insert_assets：新增 related 入参(标记资产是否与当前任务相关、决定是否入覆盖度)，
-	//     SeedTool 首插入only，旧库已 seed 的 schema 否则收不到这个新参数。
-	//   - list_facts：改为分页，新增 limit/before/q 入参；旧库已 seed 的空 schema 否则
-	//     在工具管理页显示「无参数」，模型也拿不到这几个参数说明。
+	// Además, lleva algunas herramientas integradas de los agentes a los valores predeterminados del código:
+	//   - goal_met: la descripción sembrada en las BD antiguas incluía la frase engañosa «terminar la planificación de
+	//     esta ronda», que hacía que el planner la tomara como un medio para «terminar una ronda vacía» y diera por
+	//     completada toda la tarea apenas empezaba.
+	//   - insert_assets: suma el parámetro de entrada related (marca si el activo está relacionado con la tarea actual
+	//     y decide si cuenta para la cobertura); como SeedTool solo actúa en la primera inserción, el schema ya
+	//     sembrado en las BD antiguas no recibiría este parámetro nuevo.
+	//   - list_facts: pasa a ser paginada y suma los parámetros limit/before/q; de otro modo, el schema vacío ya
+	//     sembrado en las BD antiguas aparece como «sin parámetros» en la página de gestión de herramientas y el modelo
+	//     tampoco recibe la explicación de estos parámetros.
 	refreshBuiltin := map[string]bool{"goal_met": true, "insert_assets": true, "list_facts": true}
 	for _, sd := range agent.BuiltinToolSeeds() {
 		if !refreshBuiltin[sd.Key] {
@@ -543,230 +554,261 @@ func (s *Server) refreshBuiltinToolSchemas() {
 		}
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
-	log.Printf("[tools] 已刷新 orchestration/platform 工具 schema 到代码默认(一次性)")
+	log.Printf("[tools] los schema de las herramientas orchestration/platform se actualizaron a los del código (una sola vez)")
 }
 
-// unbindGoalMetDefault removes goal_met's default "planner" binding ONCE (guarded by
-// a settings flag), so existing DBs match the new default of NO agent. goal_met bypasses
-// per-goal prove_goal to declare the whole task done — powerful/risky and redundant with
-// the prove_goal→auto-complete path — so it ships unbound; users can re-bind it per agent
-// in the UI. A user's own binding to another agent is untouched (we only strip planner).
+// unbindGoalMetDefault quita UNA SOLA VEZ la vinculación predeterminada "planner" de goal_met (protegido por una
+// marca en settings), para que las BD existentes coincidan con el nuevo valor predeterminado de NINGÚN agente.
+// goal_met se salta el prove_goal de cada objetivo para declarar terminada toda la tarea: es potente y riesgoso, y
+// redundante con el camino prove_goal→auto-complete, por eso viene sin vincular; los usuarios pueden volver a
+// vincularlo por agente en la interfaz. Una vinculación propia del usuario con otro agente no se toca (solo
+// quitamos planner).
 func (s *Server) unbindGoalMetDefault() {
 	const flag = "goal_met_unbind_default_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
 	if err := s.m.pg.RemoveAgentFromTool("planner", "goal_met"); err != nil {
-		log.Printf("[tools] goal_met 解绑 planner 失败: %v", err)
+		log.Printf("[tools] falló al desvincular goal_met del planner: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
 }
 
-// reseedGoalsPrompt 把 goals 目标拆解器的提示词刷成【当前代码默认】——因为默认正文新增了
-// 「先抽操作约束(set_constraints)再拆目标」这一步,而 SeedPromptIfEmpty 首插入only,旧库
-// 已有的 version 1 收不到这步。这里用版本管理【追加一个新版本】并切过去(ResetPromptToDefault),
-// 旧的版本仍保留在历史里,用户若自定义过可从版本记录找回。settings flag 守卫 → 只做一次;
-// 以后默认再变就 bump 这个 flag。全新库无需处理(SeedPromptIfEmpty 已 seed 最新默认)。
+// reseedGoalsPrompt lleva el prompt de goals, el descomponedor de objetivos, al [valor predeterminado actual del
+// código]: el texto predeterminado suma el paso «primero extraer las restricciones de operación
+// (set_constraints) y después separar los objetivos», y como SeedPromptIfEmpty solo actúa en la primera inserción,
+// la version 1 que ya existe en las BD antiguas no recibe ese paso. Aquí se usa la gestión de versiones para
+// [agregar una versión nueva] y pasar a ella (ResetPromptToDefault); la versión anterior se conserva en el
+// historial y, si el usuario la había personalizado, puede recuperarla desde el registro de versiones. Protegido
+// por un flag en settings → se hace una sola vez; si el valor predeterminado vuelve a cambiar, se incrementa este
+// flag. Las BD nuevas no necesitan tratamiento (SeedPromptIfEmpty ya sembró el predeterminado más reciente).
 func (s *Server) reseedGoalsPrompt() {
 	const flag = "goals_prompt_constraint_step_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
-	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // 无论成功与否只尝试一次
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // se intenta una sola vez, tenga éxito o no
 	a, err := s.m.pg.GetAgentByKey("goals")
 	if err != nil || a == nil {
-		return // 全新库尚未建 agent 行时,seedPrompts 会直接 seed 最新默认,无需此迁移
+		return // si una BD nueva aún no tiene la fila del agente, seedPrompts siembra directamente el predeterminado más reciente; esta migración no hace falta
 	}
 	tmpl := agent.BuiltinPromptSeeds()["goals"]
 	if tmpl == "" {
 		return
 	}
-	// 全新库 seedPrompts 已 seed 最新默认 → 当前版本已等于代码默认,不必再追加重复版本。
+	// En una BD nueva, seedPrompts ya sembró el predeterminado más reciente → la versión actual ya es igual al valor
+	// predeterminado del código, así que no hace falta agregar otra versión repetida.
 	if cur, err := s.m.pg.CurrentPrompt(a.ID); err == nil && cur == tmpl {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] goals 提示词重刷为新默认失败: %v", err)
+		log.Printf("[prompts] falló al actualizar el prompt de goals al nuevo predeterminado: %v", err)
 		return
 	}
-	log.Printf("[prompts] goals 提示词已追加新默认版本(加入抽操作约束步,一次性)")
+	log.Printf("[prompts] se agregó la nueva versión predeterminada del prompt de goals (con el paso para extraer restricciones de operación; una sola vez)")
 }
 
-// reseedMainAgentPrompt 把 mainagent 提示词刷成【当前代码默认】——默认正文新增了「目标全部
-// 达成后 add_intent 直投意图时,反问人是否登记为正式目标」这段引导,而 SeedPromptIfEmpty 首插入
-// only,旧库已有版本收不到。用版本管理【追加一个新版本】并切过去(ResetPromptToDefault),旧版本仍
-// 保留在历史里,用户若自定义过可从版本记录找回。settings flag 守卫 → 只做一次。全新库无需处理
-// (SeedPromptIfEmpty 已 seed 最新默认)。与 reseedGoalsPrompt 完全同构。
+// reseedMainAgentPrompt lleva el prompt mainagent al [valor predeterminado actual del código]: el texto
+// predeterminado suma la indicación «cuando ya se cumplieron todos los objetivos y se envía directamente una
+// intención con add_intent, preguntar a la persona si se registra como objetivo formal», y como SeedPromptIfEmpty
+// solo actúa en la primera inserción, la versión que ya existe en las BD antiguas no la recibe. Se usa la gestión
+// de versiones para [agregar una versión nueva] y pasar a ella (ResetPromptToDefault); la versión anterior se
+// conserva en el historial y, si el usuario la había personalizado, puede recuperarla desde el registro de
+// versiones. Protegido por un flag en settings → se hace una sola vez. Las BD nuevas no necesitan tratamiento
+// (SeedPromptIfEmpty ya sembró el predeterminado más reciente). Es totalmente isomorfo a reseedGoalsPrompt.
 func (s *Server) reseedMainAgentPrompt() {
 	const flag = "mainagent_prompt_goalless_intent_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
-	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // 无论成功与否只尝试一次
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // se intenta una sola vez, tenga éxito o no
 	a, err := s.m.pg.GetAgentByKey("mainagent")
 	if err != nil || a == nil {
-		return // 全新库尚未建 agent 行时,seedPrompts 会直接 seed 最新默认,无需此迁移
+		return // si una BD nueva aún no tiene la fila del agente, seedPrompts siembra directamente el predeterminado más reciente; esta migración no hace falta
 	}
 	tmpl := agent.BuiltinPromptSeeds()["mainagent"]
 	if tmpl == "" {
 		return
 	}
-	// 全新库 seedPrompts 已 seed 最新默认 → 当前版本已等于代码默认,不必再追加重复版本。
+	// En una BD nueva, seedPrompts ya sembró el predeterminado más reciente → la versión actual ya es igual al valor
+	// predeterminado del código, así que no hace falta agregar otra versión repetida.
 	if cur, err := s.m.pg.CurrentPrompt(a.ID); err == nil && cur == tmpl {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] mainagent 提示词重刷为新默认失败: %v", err)
+		log.Printf("[prompts] falló al actualizar el prompt de mainagent al nuevo predeterminado: %v", err)
 		return
 	}
-	log.Printf("[prompts] mainagent 提示词已追加新默认版本(加入目标达成后反问建目标,一次性)")
+	log.Printf("[prompts] se agregó la nueva versión predeterminada del prompt de mainagent (pregunta si crear un objetivo después de cumplirlos; una sola vez)")
 }
 
-// reseedPlannerPrompt 把 planner 提示词刷成【当前代码默认】——默认正文做了精简重构,并把「克制」降级为
-// 仅去重、新增「深度优先于覆盖度」「硬底线:目标未达成且无在跑意图必须产出」、给否定结论复核加上界。
-// 每次默认有实质变更就 bump 下面的 flag(当前 v2)让存量旧库再刷一次。SeedPromptIfEmpty 首插入only,旧库已有版本收不到,故用版本管理
-// 【追加一个新版本】并切过去(ResetPromptToDefault),旧版本仍保留在历史里,用户若自定义过可从版本记录
-// 找回。settings flag 守卫 → 只做一次。全新库无需处理(SeedPromptIfEmpty 已 seed 最新默认)。与
-// reseedGoalsPrompt 完全同构。
+// reseedPlannerPrompt lleva el prompt planner al [valor predeterminado actual del código]: el texto predeterminado
+// se reestructuró y simplificó, y además degrada la «moderación» a solo evitar duplicados, suma «la profundidad va
+// antes que la cobertura» y «línea mínima firme: si el objetivo no se cumplió y no hay intenciones en marcha, hay
+// que producir», y pone un límite superior a la revisión de conclusiones negativas.
+// Cada vez que el valor predeterminado cambia de forma sustancial, se incrementa el flag de abajo (actualmente v2)
+// para actualizar otra vez las BD antiguas existentes. SeedPromptIfEmpty solo actúa en la primera inserción y la
+// versión que ya existe en las BD antiguas no recibe el cambio, así que se usa la gestión de versiones para
+// [agregar una versión nueva] y pasar a ella (ResetPromptToDefault); la versión anterior se conserva en el
+// historial y, si el usuario la había personalizado, puede recuperarla desde el registro de versiones. Protegido
+// por un flag en settings → se hace una sola vez. Las BD nuevas no necesitan tratamiento (SeedPromptIfEmpty ya
+// sembró el predeterminado más reciente). Es totalmente isomorfo a reseedGoalsPrompt.
 func (s *Server) reseedPlannerPrompt() {
 	const flag = "planner_prompt_compact_realistic_v2"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
-	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // 无论成功与否只尝试一次
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // se intenta una sola vez, tenga éxito o no
 	a, err := s.m.pg.GetAgentByKey("planner")
 	if err != nil || a == nil {
-		return // 全新库尚未建 agent 行时,seedPrompts 会直接 seed 最新默认,无需此迁移
+		return // si una BD nueva aún no tiene la fila del agente, seedPrompts siembra directamente el predeterminado más reciente; esta migración no hace falta
 	}
 	tmpl := agent.BuiltinPromptSeeds()["planner"]
 	if tmpl == "" {
 		return
 	}
-	// 全新库 seedPrompts 已 seed 最新默认 → 当前版本已等于代码默认,不必再追加重复版本。
+	// En una BD nueva, seedPrompts ya sembró el predeterminado más reciente → la versión actual ya es igual al valor
+	// predeterminado del código, así que no hace falta agregar otra versión repetida.
 	if cur, err := s.m.pg.CurrentPrompt(a.ID); err == nil && cur == tmpl {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] planner 提示词重刷为新默认失败: %v", err)
+		log.Printf("[prompts] falló al actualizar el prompt de planner al nuevo predeterminado: %v", err)
 		return
 	}
-	log.Printf("[prompts] planner 提示词已追加新默认版本(精简重构+克制降级去重+深度优先+否定复核上界,一次性)")
+	log.Printf("[prompts] se agregó la nueva versión predeterminada del prompt de planner (reorganización más breve + moderación solo contra duplicados + profundidad primero + límite de revisiones de negativos; una sola vez)")
 }
 
-// reseedWorkerPrompt 把 worker 提示词刷成【当前代码默认】——默认正文 record_fact 段删掉了「否定类结论
-// 写观察+试探性读法」整句、并把 confidence(observed/inferred)与「是否穷尽本意图手段」解耦(这些易误导规划者),
-// 同时把 facts 数组分条收紧为「彼此完全独立、无法归并」的极少数例外。bump flag 至 v3 让存量旧库再刷一次。
-// SeedPromptIfEmpty 首插入only,旧库已有版本收不到,故用版本管理【追加一个新版本】并切过去,旧版本仍保留在历史里可找回。
-// settings flag 守卫 → 只做一次。全新库无需处理。与 reseedGoalsPrompt 完全同构。
+// reseedWorkerPrompt lleva el prompt worker al [valor predeterminado actual del código]: en la sección record_fact
+// del texto predeterminado se eliminó la frase completa «en las conclusiones negativas, escribir la observación +
+// una lectura tentativa» y se desacopló confidence (observed/inferred) de «si se agotaron los medios de esta
+// intención» (ambas cosas podían confundir al planificador); además, la separación en elementos del array facts se
+// restringió a las contadas excepciones «totalmente independientes entre sí e imposibles de agrupar». El flag sube
+// a v3 para actualizar otra vez las BD antiguas existentes.
+// SeedPromptIfEmpty solo actúa en la primera inserción y la versión que ya existe en las BD antiguas no recibe el
+// cambio, así que se usa la gestión de versiones para [agregar una versión nueva] y pasar a ella; la versión
+// anterior se conserva en el historial y se puede recuperar.
+// Protegido por un flag en settings → se hace una sola vez. Las BD nuevas no necesitan tratamiento. Es totalmente
+// isomorfo a reseedGoalsPrompt.
 func (s *Server) reseedWorkerPrompt() {
 	const flag = "worker_prompt_compact_v4"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
-	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // 无论成功与否只尝试一次
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // se intenta una sola vez, tenga éxito o no
 	a, err := s.m.pg.GetAgentByKey("worker")
 	if err != nil || a == nil {
-		return // 全新库尚未建 agent 行时,seedPrompts 会直接 seed 最新默认,无需此迁移
+		return // si una BD nueva aún no tiene la fila del agente, seedPrompts siembra directamente el predeterminado más reciente; esta migración no hace falta
 	}
 	tmpl := agent.BuiltinPromptSeeds()["worker"]
 	if tmpl == "" {
 		return
 	}
-	// 全新库 seedPrompts 已 seed 最新默认 → 当前版本已等于代码默认,不必再追加重复版本。
+	// En una BD nueva, seedPrompts ya sembró el predeterminado más reciente → la versión actual ya es igual al valor
+	// predeterminado del código, así que no hace falta agregar otra versión repetida.
 	if cur, err := s.m.pg.CurrentPrompt(a.ID); err == nil && cur == tmpl {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] worker 提示词重刷为新默认失败: %v", err)
+		log.Printf("[prompts] falló al actualizar el prompt de worker al nuevo predeterminado: %v", err)
 		return
 	}
-	log.Printf("[prompts] worker 提示词已追加新默认版本(查上下文段收敛为 list_assets/list_findings,去掉 list_facts/node_detail/asset_neighbors,一次性)")
+	log.Printf("[prompts] se agregó la nueva versión predeterminada del prompt de worker (la sección de consulta de contexto se reduce a list_assets/list_findings, sin list_facts/node_detail/asset_neighbors; una sola vez)")
 }
 
-// reporterToolCallMessage 必须无条件要求先读一次 get_finding_traffic 再写报告。
-// 该工具是只读的、「不依赖捕获开关」,自动绑定关不关都能读到人工绑定的证据。若这里
-// 写成「启用自动绑定才读」,默认关闭配置下 reporter 就不会传 evidence_version,
-// SetFindingReportVersionByNodeID 便按 legacy 语义写 -1,漏洞详情与 Markdown 导出
-// 从此常驻「证据已变更，报告待更新」,而 UI 上没有任何入口能把它清掉。
-const reporterToolCallMessage = "上面刚有一个漏洞被 report_finding 登记。请读取返回 JSON 的 finding_id（独立漏洞记录 ID）与 finding_node_id（探索节点 ID），" +
-	"先用 get_finding_traffic(finding_id) 读取当前证据清单及其 version（空清单是正常情况，照常写报告）；" +
-	"若运行指引启用自动绑定，在读取前先核实并关联本次漏洞的流量。节点详情使用 finding_node_id。" +
-	"最后调用 update_finding_report(finding_id=finding_node_id, report, evidence_version=实际读取版本) 保存，" +
-	"evidence_version 必须传，否则报告会被永久标记为待更新。不要混用两种编号。"
+// reporterToolCallMessage debe exigir sin condiciones que primero se lea get_finding_traffic y después se escriba
+// el informe. Esa herramienta es de solo lectura y «no depende del interruptor de captura»: con la vinculación
+// automática activada o no, puede leer la evidencia vinculada a mano. Si aquí se escribiera «leer solo si la
+// vinculación automática está activada», con la configuración predeterminada (desactivada) reporter no enviaría
+// evidence_version, SetFindingReportVersionByNodeID escribiría -1 según la semántica legacy, y el detalle de la
+// vulnerabilidad y la exportación a Markdown mostrarían para siempre «la evidencia cambió; el informe está
+// pendiente de actualización», sin ninguna opción en la interfaz para quitarlo.
+const reporterToolCallMessage = "Se acaba de registrar una vulnerabilidad con report_finding. Lee en el JSON devuelto finding_id (ID del registro independiente de la vulnerabilidad) y finding_node_id (ID del nodo de exploración), " +
+	"y usa primero get_finding_traffic(finding_id) para leer la lista actual de evidencia y su version (una lista vacía es normal: redacta el informe igual); " +
+	"si las instrucciones de ejecución activan la vinculación automática, verifica y vincula el tráfico de esta vulnerabilidad antes de leerla. El detalle del nodo usa finding_node_id. " +
+	"Por último, llama a update_finding_report(finding_id=finding_node_id, report, evidence_version=version realmente leída) para guardar; " +
+	"evidence_version es obligatorio: sin él, el informe queda marcado para siempre como pendiente de actualización. No mezcles los dos números."
 
-// 旧版触发消息(0.3.8 及更早)。只有仍与它逐字相同的记录才会被迁移覆盖，用户改过的保持原样。
+// Mensaje de disparo de la versión anterior (0.3.8 y previas). La migración solo sobrescribe los registros que
+// siguen siendo idénticos a él carácter por carácter; los que el usuario modificó quedan como están.
 const reporterToolCallMessageV1 = "上面刚有一个漏洞被 report_finding 登记。请从触发上下文里取出 finding_id" +
 	"（工具返回 \"finding recorded: <id>\" 里的数字）与任务 id，按你的职责撰写该漏洞的详细报告，" +
 	"最后调用 update_finding_report(finding_id, report) 保存。"
 
-// upgradeReporterTriggerMessage 把老库里仍是默认文案的 reporter 触发消息刷成新版本。
-// seedReporterAgent 受 reporter_agent_seed_v1 守卫且只在新建 agent 时写触发器，所以
-// 升级上来的库拿不到新文案 —— 工具 schema 由 seedFindingTrafficTools 补齐了
-// evidence_version，但没有任何东西告诉 reporter 去用它。一次性，且只覆盖未被改动的文案。
+// upgradeReporterTriggerMessage lleva a la versión nueva los mensajes de disparo de reporter que en las BD antiguas
+// siguen con el texto predeterminado. seedReporterAgent está protegido por reporter_agent_seed_v1 y solo escribe el
+// disparador al crear el agente, así que las BD que vienen de una actualización no reciben el texto nuevo:
+// seedFindingTrafficTools ya completó evidence_version en el schema de la herramienta, pero nada le dice a reporter
+// que lo use. Es de una sola vez y solo sobrescribe el texto que no se modificó.
 func (s *Server) upgradeReporterTriggerMessage() {
 	const flag = "reporter_trigger_evidence_version_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
-	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // 只尝试一次
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // se intenta una sola vez
 	triggers, err := s.m.pg.ListTriggersFor("reporter")
 	if err != nil {
-		log.Printf("[reporter] 读取触发器失败: %v", err)
+		log.Printf("[reporter] falló la lectura de los activadores: %v", err)
 		return
 	}
 	for _, t := range triggers {
 		if !t.OnToolCall || t.ToolCallMessage != reporterToolCallMessageV1 {
-			continue // 用户改过或不是 finding 触发器，不动。
+			continue // lo modificó el usuario o no es el disparador de finding: no se toca.
 		}
 		t.ToolCallMessage = reporterToolCallMessage
 		if err := s.m.pg.UpdateTrigger(t); err != nil {
-			log.Printf("[reporter] 升级触发消息失败: %v", err)
+			log.Printf("[reporter] falló la actualización del mensaje del activador: %v", err)
 			return
 		}
-		log.Printf("[reporter] 触发消息已升级为读取并回传 evidence_version")
+		log.Printf("[reporter] el mensaje del activador ahora lee y devuelve evidence_version")
 	}
 }
 
-// seedReporterAgent 预置一个「报告撰写」自定义 agent(builtin=false，可在 UI 编辑/删除)：
-// 绑定 update_finding_report + 任务查询工具，并挂一个「report_finding 被调用即触发」的
-// 触发器 —— 每登记一个漏洞就唤起它写详细报告。一次性(settings flag 守卫)：用户删掉后不再重建。
-// 依赖：orchestration 工具已在本函数上方 SeedTool 入库，故绑定得上。
+// seedReporterAgent preinstala un agente personalizado de «redacción de informes» (builtin=false, se puede editar o
+// eliminar en la interfaz): le vincula update_finding_report + herramientas de consulta de tareas, y le asocia un
+// disparador que «se activa en cuanto se llama a report_finding»: cada vez que se registra una vulnerabilidad, lo
+// despierta para escribir el informe detallado. Es de una sola vez (protegido por un flag en settings): si el
+// usuario lo elimina, no se vuelve a crear.
+// Dependencia: las herramientas de orchestration ya se guardaron en la BD con SeedTool más arriba en esta función,
+// por eso se pueden vincular.
 func (s *Server) seedReporterAgent() {
 	const flag = "reporter_agent_seed_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
-	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // 无论成功与否只尝试一次
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // se intenta una sola vez, tenga éxito o no
 
 	if exist, _ := s.m.pg.GetAgentByKey("reporter"); exist != nil {
-		return // key 已被占用(用户手建过)——不覆盖
+		return // la key ya está ocupada (el usuario lo creó a mano): no se sobrescribe
 	}
-	a, err := s.m.pg.CreateAgent("reporter", "报告撰写",
-		"漏洞详细报告撰写：发现漏洞时自动触发，查取证据与执行过程后写 Markdown 报告并回写。")
+	a, err := s.m.pg.CreateAgent("reporter", "Redacción de informes",
+		"Redacta el informe detallado de las vulnerabilidades: se activa automáticamente al encontrar una, consulta la evidencia y la ejecución, escribe el informe en Markdown y lo guarda.")
 	if err != nil {
-		log.Printf("[reporter] 创建 agent 失败: %v", err)
+		log.Printf("[reporter] falló la creación del agente: %v", err)
 		return
 	}
 	if err := s.m.pg.SeedPromptIfEmpty(a.ID, agent.ReporterDefaultPrompt); err != nil {
-		log.Printf("[reporter] seed prompt 失败: %v", err)
+		log.Printf("[reporter] falló seed prompt: %v", err)
 	}
-	// 触发运行策略：parallel + none —— 一漏洞一报告、多个 finding 并发各写各的。
-	// merge 必须为 none：否则(默认 all)一波 finding 会被合并成一次运行，并行就没意义。
-	// maxParallel=5：同时最多 5 个报告会话，避免瞬时太多 LLM 调用。
+	// Política de ejecución del disparador: parallel + none: un informe por vulnerabilidad, y varios finding
+	// concurrentes escriben cada uno el suyo.
+	// merge debe ser none: de lo contrario (all, el predeterminado), una oleada de finding se fusionaría en una sola
+	// ejecución y el paralelismo no tendría sentido.
+	// maxParallel=5: como máximo 5 sesiones de informe a la vez, para evitar demasiadas llamadas al LLM en un instante.
 	if err := s.m.pg.SetAgentTriggerBehavior("reporter", "parallel", "none", 5); err != nil {
-		log.Printf("[reporter] 设置触发运行策略失败: %v", err)
+		log.Printf("[reporter] falló la configuración de la política de activación: %v", err)
 	}
-	// 绑定它需要的工具：写报告 + 读证据/执行过程/态势。
+	// Vincula las herramientas que necesita: escribir el informe + leer la evidencia, el proceso de ejecución y la situación.
 	if err := s.m.pg.AddAgentToToolBinding("reporter", []string{
 		"update_finding_report", "get_task_node_detail", "list_task_findings",
 		"get_task_worker_trace", "list_task_worker_traces", "search_task_worker_traces",
 		"get_task_graph",
 	}); err != nil {
-		log.Printf("[reporter] 绑定工具失败: %v", err)
+		log.Printf("[reporter] falló la vinculación de herramientas: %v", err)
 	}
-	// 触发器：report_finding 被调用即触发（工具返回 "finding recorded: <id>" 带上 finding_id，
-	// 任务 id 也在触发消息里）。
+	// Disparador: se activa en cuanto se llama a report_finding (la herramienta devuelve "finding recorded: <id>" con el
+	// finding_id, y el id de la tarea también está en el mensaje de disparo).
 	if _, err := s.m.pg.CreateTrigger(&db.AgentTrigger{
 		AgentKey:        "reporter",
 		Enabled:         true,
@@ -774,92 +816,91 @@ func (s *Server) seedReporterAgent() {
 		ToolNames:       []string{"report_finding"},
 		ToolCallMessage: reporterToolCallMessage,
 	}); err != nil {
-		log.Printf("[reporter] 创建触发器失败: %v", err)
+		log.Printf("[reporter] falló la creación del activador: %v", err)
 	}
-	log.Printf("[reporter] 已预置「报告撰写」agent + finding 触发器")
+	log.Printf("[reporter] se preconfiguró el agente «Redacción de informes» + activador de finding")
 }
 
-// seedAutoReportFindingBinding adds "auto" to report_finding's binding ONCE so
-// conversation-context agents can call it without requiring an intent_id.
+// seedAutoReportFindingBinding agrega "auto" a la vinculación de report_finding UNA SOLA VEZ, para que los agentes
+// con contexto de conversación puedan llamarla sin necesitar un intent_id.
 func (s *Server) seedAutoReportFindingBinding() {
 	const flag = "auto_report_finding_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("auto", []string{"report_finding"}); err != nil {
-		log.Printf("[auto] report_finding 默认绑定失败: %v", err)
+		log.Printf("[auto] falló la vinculación predeterminada de report_finding: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
 }
 
-// seedPlannerDefaultBindings adds "planner" to report_finding's binding ONCE
-// (guarded by a settings flag), so existing DBs — whose report_finding row was
-// seeded as worker-only — also let the planner record findings. Fresh DBs already
-// get it via PlannerTools(); this only backfills without overriding a user unbind.
+// seedPlannerDefaultBindings agrega "planner" a la vinculación de report_finding UNA SOLA VEZ (protegido por una
+// marca en settings), para que las BD existentes, cuya fila de report_finding se sembró solo para worker, también
+// permitan que el planner registre hallazgos. Las BD nuevas ya lo obtienen con PlannerTools(); esto solo completa
+// lo que falta, sin pasar por encima de una desvinculación del usuario.
 func (s *Server) seedPlannerDefaultBindings() {
 	const flag = "planner_report_finding_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"report_finding"}); err != nil {
-		log.Printf("[planner] report_finding 默认绑定失败: %v", err)
+		log.Printf("[planner] falló la vinculación predeterminada de report_finding: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
 }
 
-// seedPlannerListAssetsBinding adds "planner" to list_assets's binding ONCE
-// (guarded by a settings flag), so existing DBs — whose list_assets row was seeded
-// as auto/pentest-only — also let the planner query the asset store by DSL. Fresh
-// DBs already get it via PlannerTools(); this only backfills without overriding a
-// user unbind.
+// seedPlannerListAssetsBinding agrega "planner" a la vinculación de list_assets UNA SOLA VEZ (protegido por una
+// marca en settings), para que las BD existentes, cuya fila de list_assets se sembró solo para auto/pentest,
+// también permitan que el planner consulte el almacén de activos por DSL. Las BD nuevas ya lo obtienen con
+// PlannerTools(); esto solo completa lo que falta, sin pasar por encima de una desvinculación del usuario.
 func (s *Server) seedPlannerListAssetsBinding() {
 	const flag = "planner_list_assets_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"list_assets"}); err != nil {
-		log.Printf("[planner] list_assets 默认绑定失败: %v", err)
+		log.Printf("[planner] falló la vinculación predeterminada de list_assets: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
 }
 
-// seedCompanyScopeRebind changes add_company_scope's default binding ONCE on
-// existing DBs (guarded by a settings flag): the tool moves off worker and onto
-// planner — defining a company's asset scope is a planning/main/auto concern, not
-// something a worker does mid-exploration. Fresh DBs already get planner via
-// PlannerTools() and lack worker via WorkerTools(); this only backfills old rows.
-// One-shot + flag-guarded so a user who later re-binds worker isn't overridden.
+// seedCompanyScopeRebind cambia UNA SOLA VEZ la vinculación predeterminada de add_company_scope en las BD existentes
+// (protegido por una marca en settings): la herramienta sale de worker y pasa a planner; definir el alcance de
+// activos de una empresa es asunto de la planificación, del agente principal o de auto, no algo que un worker haga
+// en plena exploración. Las BD nuevas ya tienen planner por PlannerTools() y no tienen worker por WorkerTools();
+// esto solo actualiza las filas antiguas.
+// Es de una sola vez y está protegido por una marca, para no pasar por encima de un usuario que después vuelva a
+// vincular worker.
 func (s *Server) seedCompanyScopeRebind() {
-	const flag = "company_scope_rebind_v1" // worker→planner 默认绑定切换
+	const flag = "company_scope_rebind_v1" // cambio de la vinculación predeterminada worker→planner
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"add_company_scope"}); err != nil {
-		log.Printf("[planner] add_company_scope 默认绑定失败: %v", err)
+		log.Printf("[planner] falló la vinculación predeterminada de add_company_scope: %v", err)
 		return
 	}
 	if err := s.m.pg.RemoveAgentFromTool("worker", "add_company_scope"); err != nil {
-		log.Printf("[worker] add_company_scope 解绑失败: %v", err)
+		log.Printf("[worker] falló al desvincular add_company_scope: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
 }
 
-// seedWorkerReadToolsUnbind strips the read-context tools off worker's default
-// binding ONCE on existing DBs (guarded by a settings flag): a worker executes one
-// intent and writes back — reading facts/companies and listing all workers' traces is
-// a planning/main concern, not the executor's. Fresh DBs already lack these via
-// WorkerTools(); this only backfills old rows without overriding a user who
-// deliberately re-binds worker. Each RemoveAgentFromTool is per-tool +
-// membership-guarded, so planner/mainagent bindings of the same tool are untouched.
+// seedWorkerReadToolsUnbind quita UNA SOLA VEZ de la vinculación predeterminada de worker las herramientas de
+// lectura de contexto en las BD existentes (protegido por una marca en settings): un worker ejecuta una
+// intención y escribe el resultado; leer hechos o empresas y listar los rastros de todos los workers es asunto
+// de la planificación o del agente principal, no de quien ejecuta. Las BD nuevas ya no las traen gracias a
+// WorkerTools(); esto solo actualiza las filas antiguas sin pasar por encima de un usuario que vuelve a
+// vincular worker a propósito. Cada RemoveAgentFromTool actúa por herramienta y comprueba la pertenencia, así
+// que las vinculaciones de planner/mainagent con la misma herramienta no se tocan.
 //
-// NOTE: search_all_worker_traces / get_worker_trace / node_detail are intentionally NOT
-// unbound — worker owns them for cross-work look-back + node drill-down (see WorkerTools).
-// They used to be in this list back when worker lacked them; seedWorkerReadbackRebind
-// repairs DBs whose old run stripped them.
+// NOTA: search_all_worker_traces / get_worker_trace / node_detail NO se desvinculan, a propósito: son de
+// worker para consultar trabajos anteriores de otros work y profundizar en nodos (ver WorkerTools). Estaban en
+// esta lista cuando worker no las tenía; seedWorkerReadbackRebind repara las BD cuya ejecución antigua las quitó.
 func (s *Server) seedWorkerReadToolsUnbind() {
 	const flag = "worker_readtools_unbind_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
@@ -869,39 +910,40 @@ func (s *Server) seedWorkerReadToolsUnbind() {
 		"list_facts", "list_companies", "list_worker_traces",
 	} {
 		if err := s.m.pg.RemoveAgentFromTool("worker", k); err != nil {
-			log.Printf("[worker] %s 从 worker 解绑失败: %v", k, err)
-			return // 出错则不落 flag，下次启动重试
+			log.Printf("[worker] falló al desvincular %s de worker: %v", k, err)
+			return // si hay error no se guarda el flag; se reintenta en el próximo arranque
 		}
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
 }
 
-// seedWorkerReadbackRebind re-binds the cross-work look-back / drill-down tools onto
-// worker ONCE (guarded by a settings flag): an earlier seedWorkerReadToolsUnbind wrongly
-// stripped search_all_worker_traces / get_worker_trace / node_detail from worker after
-// they had been added to WorkerTools(), so any DB that ran that migration lost them.
-// Fresh DBs already have them via WorkerTools() and this is a harmless no-op there.
-// One-shot + flag-guarded so a user who later deliberately unbinds them isn't overridden.
+// seedWorkerReadbackRebind vuelve a vincular a worker UNA SOLA VEZ (protegido por una marca en settings) las
+// herramientas para consultar trabajos anteriores de otros work y profundizar en nodos: un
+// seedWorkerReadToolsUnbind anterior le quitó por error search_all_worker_traces / get_worker_trace /
+// node_detail a worker después de que se agregaran a WorkerTools(), así que toda BD que corrió esa migración
+// las perdió. Las BD nuevas ya las tienen por WorkerTools() y ahí esto es una operación inofensiva sin efecto.
+// Es de una sola vez y está protegido por una marca, para no pasar por encima de un usuario que más adelante
+// las desvincule a propósito.
 func (s *Server) seedWorkerReadbackRebind() {
-	const flag = "worker_readback_rebind_v2" // v2: 追加 node_detail
+	const flag = "worker_readback_rebind_v2" // v2: agrega node_detail
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("worker", []string{
 		"search_all_worker_traces", "get_worker_trace", "node_detail",
 	}); err != nil {
-		log.Printf("[worker] 回看/详情工具补绑失败: %v", err)
-		return // 出错则不落 flag，下次启动重试
+		log.Printf("[worker] falló al vincular las herramientas de consulta/detalle: %v", err)
+		return // si hay error no se guarda el flag; se reintenta en el próximo arranque
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
 }
 
-// seedAutoDefaultBindings adds "auto" to the task-op + platform tools' bindings
-// ONCE (guarded by a settings flag), so existing DBs whose tool rows were seeded
-// before Auto existed still give Auto its default toolset — without re-adding it
-// after a user deliberately unbinds.
+// seedAutoDefaultBindings agrega "auto" a las vinculaciones de las herramientas de operación de tareas y de
+// plataforma UNA SOLA VEZ (protegido por una marca en settings), para que las BD existentes cuyas filas de
+// herramientas se sembraron antes de que existiera Auto también le den su conjunto predeterminado, sin volver a
+// agregarlo después de que un usuario lo desvincule a propósito.
 func (s *Server) seedAutoDefaultBindings() {
-	const flag = "auto_default_bindings_v3" // v3: 替换旧资产工具名，加入 insert_assets/add_company_scope
+	const flag = "auto_default_bindings_v3" // v3: reemplaza los nombres antiguos de herramientas de activos y agrega insert_assets/add_company_scope
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
@@ -910,10 +952,11 @@ func (s *Server) seedAutoDefaultBindings() {
 		keys = append(keys, t.Name())
 	}
 	keys = append(keys, platformToolKeys...)
-	// 资产工具：Auto 操作平台常要看/登记资产、管理公司范围。
+	// Herramientas de activos: al operar la plataforma, Auto suele necesitar ver o registrar activos y gestionar
+	// el alcance de las empresas.
 	keys = append(keys, "insert_assets", "add_company_scope", "list_assets")
 	if err := s.m.pg.AddAgentToToolBinding("auto", keys); err != nil {
-		log.Printf("[auto] 默认绑定失败: %v", err)
+		log.Printf("[auto] falló la vinculación predeterminada: %v", err)
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")

@@ -1,10 +1,12 @@
-// Package guard implements the safety boundary layer (docs §11): an audit log,
-// user-configured intercept-rule evaluation, and Observer/G5 failure attribution.
-// Every tool call passes through the PreToolUse hook before executing.
-// (The RoE authorization-scope mechanism was removed; a replacement may be added
-// later.) Destructive/exfil gating is no longer hard-coded here — it lives in the
-// DB intercept rules (seeded as ordinary [内置] rules, so users can disable or
-// delete them), evaluated via applyIntercept.
+// Package guard implementa la capa de límites de seguridad (docs §11): un log de
+// auditoría, la evaluación de las reglas de intercepción configuradas por el usuario y la
+// atribución de fallos Observer/G5. Cada llamada a herramienta pasa por el hook PreToolUse
+// antes de ejecutarse.
+// (El mecanismo de alcance de autorización RoE se eliminó; más adelante se podría agregar
+// un reemplazo.) El control de acciones destructivas o de exfiltración ya no está escrito
+// de forma fija aquí: vive en las reglas de intercepción de la base de datos (sembradas
+// como reglas [Integrada] comunes, para que los usuarios puedan desactivarlas o eliminarlas) y
+// se evalúa mediante applyIntercept.
 package guard
 
 import (
@@ -18,7 +20,7 @@ import (
 	"github.com/Autumn-27/norma/hook"
 )
 
-// AuditEntry records one gated tool call.
+// AuditEntry registra una llamada a herramienta sometida a control.
 type AuditEntry struct {
 	TS      int64  `json:"ts"`
 	Tool    string `json:"tool"`
@@ -27,20 +29,20 @@ type AuditEntry struct {
 	Command string `json:"command,omitempty"`
 }
 
-// Guard enforces the side-effect policy via agent-core hooks.
+// Guard aplica la política de efectos secundarios mediante los hooks de agent-core.
 type Guard struct {
 	mu          sync.Mutex
 	audit       []AuditEntry
-	attrib      map[string]int // failure attribution counts (Observer / G5)
+	attrib      map[string]int // contadores de atribución de fallos (Observer / G5)
 	reg         *hook.Registry
-	interceptor *intercept.Interceptor // optional; nil disables user-configured rules
+	interceptor *intercept.Interceptor // opcional; nil desactiva las reglas configuradas por el usuario
 }
 
-// New creates a Guard without user-configured intercept rules (used for pentest
-// tasks where the Interceptor is not yet available).
+// New crea un Guard sin reglas de intercepción configuradas por el usuario (se usa para
+// tareas de pentest en las que el Interceptor todavía no está disponible).
 func New() *Guard { return newGuard(nil) }
 
-// NewWithInterceptor creates a Guard with user-configured intercept rules.
+// NewWithInterceptor crea un Guard con reglas de intercepción configuradas por el usuario.
 func NewWithInterceptor(ic *intercept.Interceptor) *Guard { return newGuard(ic) }
 
 func newGuard(ic *intercept.Interceptor) *Guard {
@@ -51,14 +53,15 @@ func newGuard(ic *intercept.Interceptor) *Guard {
 	return g
 }
 
-// Hooks returns the hook registry to attach to an agent session.
+// Hooks devuelve el registro de hooks que se adjunta a una sesión de agente.
 func (g *Guard) Hooks() *hook.Registry { return g.reg }
 
 func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
-	// Extract the shell-command surface for the audit log: Bash + the interactive-shell
-	// tools (shell_open's command, shell_send's text). Destructive/exfil gating is no
-	// longer hard-coded here — it now lives in the DB intercept rules, evaluated by
-	// applyIntercept below. Other tools record an empty command.
+	// Extraer la superficie de comandos de shell para el log de auditoría: Bash + las
+	// herramientas de shell interactivo (el command de shell_open, el text de shell_send). El
+	// control de acciones destructivas o de exfiltración ya no está escrito de forma fija aquí:
+	// ahora vive en las reglas de intercepción de la base de datos, evaluadas por applyIntercept
+	// más abajo. Las demás herramientas registran un comando vacío.
 	var cmd string
 	switch ev.ToolName {
 	case "Bash", "shell_open":
@@ -78,8 +81,9 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	return g.applyIntercept(ctx, ev)
 }
 
-// applyIntercept evaluates user-configured intercept rules against the tool call.
-// Both rules and the fallback judge receive the complete tool input.
+// applyIntercept evalúa las reglas de intercepción configuradas por el usuario frente a la
+// llamada a la herramienta. Tanto las reglas como el juez de respaldo reciben la entrada
+// completa de la herramienta.
 func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 	if g.interceptor == nil {
 		return hook.Result{}
@@ -90,8 +94,8 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 	ctx = intercept.WithCall(ctx, ev.ToolName, ev.Input)
 	dec, matched := g.interceptor.Match(ev.ToolName, ev.Input)
 	if !matched {
-		// No rule matched. Ask the LLM fallback judge (if enabled); when it is off
-		// or unwired, keep current behavior and allow.
+		// Ninguna regla coincidió. Consultar al juez LLM de respaldo (si está activado); cuando
+		// está desactivado o no está conectado, se mantiene el comportamiento actual y se permite.
 		d, judged := g.interceptor.Judge(ctx, ev.ToolName, ev.Input)
 		if !judged {
 			return hook.Result{}
@@ -100,51 +104,54 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 	}
 	switch dec.Action {
 	case "deny":
-		// 观测:deny 命中不阻塞审批,直接记一条 denied（历史/任务拦截页可见）。
+		// Observabilidad: una coincidencia deny no se bloquea a la espera de aprobación; se registra
+		// directamente como denied (visible en el historial y en la página de intercepciones de la
+		// tarea).
 		g.interceptor.Log(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input, "denied")
 		return g.block(ev.ToolName, systemBlockMessage(dec.Message), "")
 	case "allow":
-		// Record explicit rule and model approvals so review details remain auditable.
+		// Registrar las aprobaciones explícitas de reglas y del modelo para que los detalles de la
+		// revisión sigan siendo auditables.
 		g.interceptor.Log(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input, "allowed")
 		return hook.Result{}
 	case "ask":
-		// If the worker context is already cancelled (task stopped / killed), block
-		// immediately without creating a pending record — avoids orphaned DB entries
-		// and makes execOne complete fast, reducing the race against drainSynthetic.
+		// Si el contexto del worker ya está cancelado (tarea detenida / terminada), bloquear de
+		// inmediato sin crear un registro pendiente: evita entradas huérfanas en la base de datos y
+		// hace que execOne termine rápido, lo que reduce la condición de carrera con drainSynthetic.
 		if ctx.Err() != nil {
-			return g.block(ev.ToolName, systemBlockMessage("工作已取消，平台安全管控阻止执行"), "")
+			return g.block(ev.ToolName, systemBlockMessage("El trabajo se canceló; el control de seguridad de la plataforma impidió la ejecución"), "")
 		}
 		convID := intercept.ConvIDFromContext(ctx)
 		if !g.interceptor.HandleAsk(ctx, convID, dec, ev.ToolName, ev.Input) {
-			return g.block(ev.ToolName, systemBlockMessage("人工审批未通过（用户拒绝或审批超时）"), "")
+			return g.block(ev.ToolName, systemBlockMessage("No se obtuvo la aprobación humana (el usuario la rechazó o se agotó el tiempo)"), "")
 		}
 		return hook.Result{}
 	}
 	return hook.Result{}
 }
 
-// systemBlockMessage frames an intercept block as an ARTEX platform-governance
-// decision so the agent does not mistake it for a target-side defense.
+// systemBlockMessage presenta un bloqueo de intercepción como una decisión de gobernanza de
+// la plataforma ARTEX, para que el agente no lo confunda con una defensa del objetivo.
 //
-// The bare reasons ("禁止执行此工具" / "用户拒绝") read exactly like a WAF/403 on
-// the target, so a pentest agent's instinct is to bypass them — rewrite the
-// command, swap the payload, re-encode, retry. That is both futile (the platform
-// blocks the class of action, not one string) and wrong (it's a policy decision,
-// not an obstacle to defeat). This prefix states plainly that the block comes
-// from the platform, is not the target's protection, and that the operation is
-// forbidden — so the agent pivots to another approach instead of evading it.
-// Audit/history rows keep the raw reason (see Interceptor.Log); only the
-// model-facing tool_result carries this framing.
+// Los motivos sin contexto («Prohibido ejecutar esta herramienta» / «Rechazado por el
+// usuario») se leen exactamente como un WAF/403 del objetivo, así que el instinto de un
+// agente de pentest es evadirlos: reescribir el comando, cambiar el payload, recodificar,
+// reintentar. Eso es inútil (la plataforma bloquea la clase de acción, no una cadena
+// concreta) y además incorrecto (es una decisión de política, no un obstáculo que haya que
+// vencer). Este prefijo dice claramente que el bloqueo viene de la plataforma, que no es la
+// protección del objetivo y que la operación está prohibida, para que el agente pase a otro
+// enfoque en lugar de evadirlo. Las filas de auditoría/historial conservan el motivo
+// original (ver Interceptor.Log); solo el tool_result que ve el modelo lleva este marco.
 func systemBlockMessage(reason string) string {
-	return "【ARTEX 平台管控·非目标防御】此调用被平台拦截。" +
-		"原因：" + reason + "。此操作被禁止。"
+	return "[Control de la plataforma ARTEX · no es una defensa del objetivo] La plataforma interceptó esta llamada. " +
+		"Motivo: " + reason + ". Esta operación está prohibida."
 }
 
 var reBlocked = regexp.MustCompile(`(?i)\b(403|forbidden|waf|blocked|rate.?limit|429|captcha|denied)\b`)
 
-// postToolUse is the Observer failure-attribution hook (G5): it classifies tool
-// results into blocked / error / ok so the planner can change strategy instead
-// of giving up at a WAF.
+// postToolUse es el hook de atribución de fallos Observer (G5): clasifica los resultados de
+// las herramientas en blocked / error / ok para que el planner pueda cambiar de estrategia
+// en lugar de rendirse ante un WAF.
 func (g *Guard) postToolUse(_ context.Context, ev hook.Event) hook.Result {
 	if ev.ToolName != "Bash" {
 		return hook.Result{}
@@ -162,7 +169,7 @@ func (g *Guard) postToolUse(_ context.Context, ev hook.Event) hook.Result {
 	return hook.Result{}
 }
 
-// Attributions returns failure-attribution counts (Observer / G5).
+// Attributions devuelve los contadores de atribución de fallos (Observer / G5).
 func (g *Guard) Attributions() map[string]int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -187,7 +194,7 @@ func (g *Guard) record(tool, action, reason, cmd string) {
 	}
 }
 
-// Audit returns a snapshot of recent gated calls (most recent last).
+// Audit devuelve un snapshot de las llamadas controladas recientes (la más reciente al final).
 func (g *Guard) Audit() []AuditEntry {
 	g.mu.Lock()
 	defer g.mu.Unlock()

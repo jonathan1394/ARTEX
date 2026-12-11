@@ -15,17 +15,17 @@ func TestTaskLifecycleAndDeleteCascade(t *testing.T) {
 	}
 	defer d.Close()
 
-	tk, err := d.CreateTask("迁移测试", "目标X", nil, 0, 0)
+	tk, err := d.CreateTask("Prueba de migración", "Objetivo X", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// populate the exploration subgraph
+	// poblar el subgrafo de exploración
 	es := d.Exploration(tk.ExplorationID)
 	if _, err := es.AddIntent(map[string]any{"summary": "x"}, 5, nil, "planner"); err != nil {
 		t.Fatal(err)
 	}
 
-	// pause + status
+	// pausa + estado
 	if err := d.SetPaused(tk.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestTaskLifecycleAndDeleteCascade(t *testing.T) {
 		t.Fatalf("new task should not be queued: %+v", got)
 	}
 
-	// queued (concurrency-hold) flag round-trips independently of paused
+	// el indicador queued (retención por concurrencia) se guarda y se lee de forma independiente de paused
 	if err := d.SetQueued(tk.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestTaskLifecycleAndDeleteCascade(t *testing.T) {
 		t.Fatalf("queued not cleared: %+v", g)
 	}
 
-	// list contains it
+	// la lista la contiene
 	list, _ := d.ListTasks()
 	found := false
 	for _, x := range list {
@@ -63,7 +63,7 @@ func TestTaskLifecycleAndDeleteCascade(t *testing.T) {
 		t.Fatalf("task not in list")
 	}
 
-	// delete cascades exploration subgraph
+	// el borrado elimina en cascada el subgrafo de exploración
 	if err := d.DeleteTask(tk.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -89,11 +89,11 @@ func TestTaskDeleteCascadeAssets(t *testing.T) {
 	}
 	defer d.Close()
 
-	first, err := d.CreateTask("级联删除测试", "目标A", nil, 0, 0)
+	first, err := d.CreateTask("Prueba de borrado en cascada", "Objetivo A", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := d.CreateTask("共享资产保留测试", "目标B", nil, 0, 0)
+	second, err := d.CreateTask("Prueba de conservación de activos compartidos", "Objetivo B", nil, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,8 +326,8 @@ func TestTaskRelationsAndLLMFailoverChain(t *testing.T) {
 		t.Fatalf("chain exhaustion was not persisted: %+v", got)
 	}
 
-	// Two requests can observe the same last active profile. Only the transaction
-	// that clears the cursor may report an advance; the late one is idempotent.
+	// Dos solicitudes pueden observar el mismo último perfil activo. Solo la transacción que
+	// vacía el cursor puede informar un avance; la que llega tarde es idempotente.
 	if err := d.ReplaceTaskLLMProfiles(child.ID, []int64{profileIDs[2]}, profileIDs[2]); err != nil {
 		t.Fatal(err)
 	}
@@ -365,8 +365,9 @@ func TestTaskRelationsAndLLMFailoverChain(t *testing.T) {
 		t.Fatalf("last profile advanced %d times, want exactly once", advanced)
 	}
 
-	// Starting manually from the middle consumes only candidates after that cursor.
-	// Earlier ready profiles must not be revived by hydration or unrelated deletes.
+	// Empezar manualmente desde la mitad consume solo los candidatos posteriores a ese cursor.
+	// Los perfiles anteriores que estén listos no deben revivir por la hidratación ni por borrados
+	// que no tienen relación.
 	if err := d.ReplaceTaskLLMProfiles(child.ID, []int64{profileIDs[2], profileIDs[0], profileIDs[1]}, profileIDs[0]); err != nil {
 		t.Fatal(err)
 	}
@@ -400,8 +401,8 @@ func TestTaskRelationsAndLLMFailoverChain(t *testing.T) {
 		t.Fatalf("deleting an unrelated profile revived an exhausted chain: %+v", got)
 	}
 
-	// A call that finishes after its profile was removed from the chain is stale:
-	// preserve the new cursor and surface the original provider error upstream.
+	// Una llamada que termina después de que su perfil se quitó de la cadena está obsoleta:
+	// se conserva el nuevo cursor y se devuelve hacia arriba el error original del proveedor.
 	if err := d.ReplaceTaskLLMProfiles(child.ID, []int64{profileIDs[2], profileIDs[1]}, profileIDs[2]); err != nil {
 		t.Fatal(err)
 	}
@@ -480,8 +481,9 @@ func TestTaskContextRejectsDuplicatesAndAllowsTerminalLLMEdits(t *testing.T) {
 		t.Fatal("duplicate source task ids should be rejected")
 	}
 
-	// 终态任务仍然可以改 LLM 配置链:任务结束后主 Agent 对话继续走这条链,
-	// 链上模型不可用时必须还能换。
+	// Una tarea en estado final aún puede cambiar su cadena de configuraciones LLM: al terminar la
+	// tarea, la conversación del agente principal sigue usando esa cadena, y debe poder cambiarse
+	// cuando un modelo de la cadena no está disponible.
 	profileID, err := d.SaveProfile(&LLMProfile{
 		Name: fmt.Sprintf("terminal-chain-%d", time.Now().UnixNano()), Format: "openai",
 		Model: "terminal-model", APIKey: "test-key",
@@ -607,7 +609,7 @@ RETURNING id`, domainB, companyB).Scan(&companyAssetB); err != nil {
 			t.Errorf("company asset %d missing from task", assetID)
 			continue
 		}
-		if asset.TaskSource != taskCompanyAssetSource || asset.TaskSourceSummary != "任务创建时关联企业："+companyName {
+		if asset.TaskSource != taskCompanyAssetSource || asset.TaskSourceSummary != "Empresa vinculada al crear la tarea: "+companyName {
 			t.Errorf("asset %d provenance=%q/%q", assetID, asset.TaskSource, asset.TaskSourceSummary)
 		}
 	}
@@ -665,9 +667,9 @@ RETURNING id`, domainB, companyB).Scan(&companyAssetB); err != nil {
 	}
 }
 
-// TestListTasksOrderByIDDesc pins list ordering to id-descending. created_at is
-// deliberately not the sort key: tasks created in the same instant share a
-// timestamp and would reorder between polls; id is unique and monotonic.
+// TestListTasksOrderByIDDesc fija el orden de la lista en id descendente. created_at no es la
+// clave de orden a propósito: las tareas creadas en el mismo instante comparten marca de tiempo
+// y cambiarían de orden entre consultas; id es único y monótono.
 func TestListTasksOrderByIDDesc(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -690,7 +692,7 @@ func TestListTasksOrderByIDDesc(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Reduce to just the ids created here; other rows may exist in the shared DB.
+	// Se reduce a solo los ids creados aquí; en la BD compartida puede haber otras filas.
 	mine := map[int64]bool{ids[0]: true, ids[1]: true, ids[2]: true}
 	var seen []int64
 	for _, task := range list {
@@ -701,7 +703,7 @@ func TestListTasksOrderByIDDesc(t *testing.T) {
 	if len(seen) != 3 {
 		t.Fatalf("found %d of the created tasks in the list, want 3", len(seen))
 	}
-	// Newest (largest id) first.
+	// Primero la más nueva (id mayor).
 	if seen[0] != ids[2] || seen[1] != ids[1] || seen[2] != ids[0] {
 		t.Fatalf("order=%v, want descending %v", seen, []int64{ids[2], ids[1], ids[0]})
 	}

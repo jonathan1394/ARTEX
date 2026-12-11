@@ -17,7 +17,8 @@ import { SearchDialog } from "./sidebar/search-dialog";
 import { ThemeSwitcher } from "./sidebar/theme-switcher";
 import { UpdateBadge } from "./update-badge";
 
-// 任务详情页保持原样：它自带头部/Tabs 与内边距，这里不再叠加全局头部和 padding。
+// La página de detalle de tarea se deja como está: trae su propio encabezado/Tabs y margen interno; aquí
+// no se le suman el encabezado global ni el padding.
 function isFullBleed(pathname: string) {
   const p = (() => {
     try {
@@ -26,8 +27,9 @@ function isFullBleed(pathname: string) {
       return pathname;
     }
   })();
-  // 静态导出开了 trailingSlash，列表页自身的 pathname 是 "/function/tasks/"，
-  // 先去掉尾斜杠再判前缀，否则列表页会被误判成详情页而丢掉全局头部。
+  // La exportación estática activa trailingSlash, y el pathname de la propia página de lista es
+  // "/function/tasks/"; primero se quita la barra final y luego se evalúa el prefijo; de lo contrario la
+  // página de lista se tomaría por una de detalle y perdería el encabezado global.
   const normalized = p.replace(/\/+$/, "");
   return normalized.startsWith("/function/tasks/");
 }
@@ -67,7 +69,7 @@ export function MainContent({ children }: { children: ReactNode }) {
           </div>
           <div className="flex items-center gap-2">
             {version && (
-              <span className="font-medium text-muted-foreground text-xs tabular-nums">Version · {version}</span>
+              <span className="font-medium text-muted-foreground text-xs tabular-nums">Versión · {version}</span>
             )}
             <UpdateBadge />
             <LayoutControls />

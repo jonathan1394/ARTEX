@@ -8,43 +8,49 @@ import (
 	"strings"
 )
 
-// Channel 是一个通知渠道的适配器。实现必须**无状态**：同一个实例会被多个渠道
-// 配置并发复用，凭据一律从 cfg 参数传入。
+// Channel es el adaptador de un canal de notificación. La implementación debe ser **sin estado**: una
+// misma instancia se reutiliza de forma concurrente con varias configuraciones de canal, y las
+// credenciales siempre llegan por el parámetro cfg.
 type Channel interface {
-	// Kind 返回渠道类型标识，须与注册表的键一致。
+	// Kind devuelve el identificador del tipo de canal; debe coincidir con la clave del registro.
 	Kind() string
-	// Validate 在保存配置时调用，校验必填字段与格式。返回的错误会直接展示给
-	// 配置者，所以文案要说明「缺哪个字段」而不是泛泛的「配置无效」。
+	// Validate se llama al guardar la configuración y valida los campos obligatorios y su formato. El error
+	// devuelto se muestra directamente a quien configura, así que el texto debe decir «qué campo falta» y no
+	// un vago «configuración no válida».
 	Validate(cfg map[string]any) error
-	// Send 投递一次消息，返回**实际送达的条目数**与错误。
+	// Send entrega un mensaje una vez y devuelve la **cantidad de elementos entregados de verdad** y el error.
 	//
-	// 为什么要返回条数：各平台都有消息长度上限，汇总消息装不下整批时会被截断。
-	// 若调用方无条件把整批标记为已送达，被截掉的那些条目就消失了——消息里看不到、
-	// 投递历史里也显示成功，没有任何地方能发现漏洞从未发出。返回 kept 后，
-	// 调用方只标记前 kept 条，其余留待下一批。
+	// Por qué hay que devolver la cantidad: cada plataforma limita la longitud del mensaje, y un mensaje de
+	// resumen se trunca cuando no cabe el lote completo. Si el llamador marcara todo el lote como entregado
+	// sin condiciones, los elementos recortados desaparecerían: no se ven en el mensaje y el historial de
+	// envíos también muestra éxito, así que no habría forma de descubrir que una vulnerabilidad nunca se
+	// envió. Al devolver kept, el llamador solo marca los primeros kept y deja el resto para el siguiente lote.
 	//
-	// 返回错误表示投递失败，其中 *PermanentError 表示不该重试。
-	// 失败时 kept 无意义，调用方应忽略它。
+	// Un error indica que el envío falló; si es *PermanentError, no se debe reintentar.
+	// Cuando falla, kept no tiene significado y el llamador debe ignorarlo.
 	Send(ctx context.Context, cfg map[string]any, m Message) (int, error)
-	// DefaultRatePerMin 返回该渠道官方建议的每分钟投递上限，作为新建渠道实例
-	// 时的默认限流值。返回 0 表示无已知限制。
+	// DefaultRatePerMin devuelve el máximo de envíos por minuto que recomienda oficialmente el canal; se usa
+	// como límite de velocidad predeterminado al crear una instancia. 0 significa que no hay límite conocido.
 	DefaultRatePerMin() int
-	// SecretKeys 返回该渠道配置里属于凭据的键名。API 回显时这些键的值会被掩码，
-	// 更新时收到掩码值则保留库中的原值。只有实现自己清楚哪些字段算凭据
-	// （企业微信的整个 Webhook 地址就是凭据，而钉钉的只是其中的 secret），
-	// 所以这个知识必须由渠道提供，不能由上层猜测。
+	// SecretKeys devuelve los nombres de las claves de la configuración del canal que son credenciales. Sus
+	// valores se enmascaran cuando la API los devuelve y, si una actualización trae el valor enmascarado, se
+	// conserva el valor original de la base. Solo la implementación sabe qué campos son credenciales (en WeCom
+	// lo es la dirección completa del Webhook; en DingTalk, solo el secret que la acompaña), así que este
+	// dato debe aportarlo el canal y la capa superior no puede adivinarlo.
 	SecretKeys() []string
-	// DestinationKeys 返回该渠道配置里决定「消息发往哪里」的键名。
+	// DestinationKeys devuelve los nombres de las claves de la configuración que deciden «a dónde va el mensaje».
 	//
-	// 与 SecretKeys 一样是安全相关的东西：目标地址与凭据是两套独立字段，
-	// 若允许「只改地址、凭据原样保留」，任何能改渠道配置的人都能把库里的真凭据
-	// 发到自己控制的服务器，渠道配置的掩码就完全失去意义。
-	// 详见 PrepareConfigUpdate。
+	// Igual que SecretKeys, es algo relacionado con la seguridad: la dirección de destino y las credenciales son
+	// dos grupos de campos independientes. Si se permitiera «cambiar solo la dirección y dejar las credenciales
+	// como están», cualquiera que pueda modificar el canal podría enviar las credenciales reales de la base a un
+	// servidor bajo su control, y enmascarar la configuración perdería todo sentido.
+	// Detalles en PrepareConfigUpdate.
 	DestinationKeys() []string
 }
 
-// registry 是渠道注册表。刻意用显式字面量而不是 init() 自注册：这样「有哪些渠道」
-// 在一个地方就能看全，且新增渠道会在编译期暴露遗漏，而不是靠运行时副作用。
+// registry es el registro de canales. Se usa a propósito un literal explícito en lugar del autorregistro con
+// init(): así «qué canales hay» se ve completo en un solo lugar, y al agregar un canal las omisiones salen a
+// la luz en tiempo de compilación en vez de depender de efectos secundarios en ejecución.
 var registry = map[string]Channel{
 	KindDingTalk: dingTalkChannel{},
 	KindFeishu:   feishuChannel{},
@@ -54,19 +60,20 @@ var registry = map[string]Channel{
 	KindEmail:    emailChannel{},
 }
 
-// Get 按类型取渠道实现。
+// Get obtiene la implementación del canal según su tipo.
 func Get(kind string) (Channel, bool) {
 	c, ok := registry[kind]
 	return c, ok
 }
 
-// ValidKind 报告 kind 是否为受支持的渠道类型。
+// ValidKind informa si kind es un tipo de canal admitido.
 func ValidKind(kind string) bool {
 	_, ok := registry[kind]
 	return ok
 }
 
-// Kinds 返回全部受支持的渠道类型，按字典序排列（供 UI 下拉稳定展示）。
+// Kinds devuelve todos los tipos de canal admitidos en orden alfabético (para que el desplegable de la UI
+// sea estable).
 func Kinds() []string {
 	out := make([]string, 0, len(registry))
 	for k := range registry {
@@ -76,16 +83,17 @@ func Kinds() []string {
 	return out
 }
 
-// PermanentError 标记一个不该重试的投递失败：凭据错误、目标拒绝、请求体非法等。
-// 重试只对瞬时故障（网络抖动、限流、对端 5xx）有意义；对永久失败反复退避重试
-// 既不会成功，又会把真正的错误刷没在重试日志里。
+// PermanentError marca un fallo de envío que no se debe reintentar: credenciales incorrectas, rechazo del
+// destino, cuerpo de solicitud no válido, etc. Reintentar solo tiene sentido ante fallos transitorios
+// (inestabilidad de red, límite de velocidad, 5xx del otro extremo); insistir con espera progresiva ante un
+// fallo permanente no va a funcionar y además entierra el error real entre los registros de reintentos.
 type PermanentError struct{ Err error }
 
 func (e *PermanentError) Error() string { return e.Err.Error() }
 func (e *PermanentError) Unwrap() error { return e.Err }
 
-// Permanent 把 err 标记为永久失败。err 为 nil 时返回 nil，
-// 方便写成 `return Permanent(someCheck())`。
+// Permanent marca err como fallo permanente. Si err es nil devuelve nil,
+// para poder escribir `return Permanent(someCheck())`.
 func Permanent(err error) error {
 	if err == nil {
 		return nil
@@ -93,19 +101,21 @@ func Permanent(err error) error {
 	return &PermanentError{Err: err}
 }
 
-// IsPermanent 报告 err 链上是否带有永久失败标记。
+// IsPermanent informa si la cadena de err lleva la marca de fallo permanente.
 func IsPermanent(err error) bool {
 	var pe *PermanentError
 	return errors.As(err, &pe)
 }
 
-// ---- 配置读取helper ----
+// ---- helpers de lectura de configuración ----
 //
-// 渠道配置来自数据库的 JSONB 列，经 encoding/json 反序列化后是 map[string]any，
-// 数值一律是 float64、数组是 []any。下面这些 helper 统一这层转换，并容忍用户
-// 在 UI 里留空导致的类型偏差（如把端口填成字符串）。
+// La configuración del canal viene de una columna JSONB de la base; tras deserializarla con encoding/json es
+// un map[string]any en el que todos los números son float64 y los arreglos son []any. Los siguientes helpers
+// unifican esa conversión y toleran las desviaciones de tipo que aparecen cuando el usuario deja campos
+// vacíos en la UI (p. ej., escribir el puerto como cadena).
 
-// cfgString 取字符串配置项，前后空白一律裁掉——从网页表单复制粘贴很容易带上。
+// cfgString obtiene un valor de tipo cadena y siempre recorta los espacios de los extremos: es muy fácil
+// arrastrarlos al copiar y pegar desde un formulario web.
 func cfgString(cfg map[string]any, key string) string {
 	v, ok := cfg[key]
 	if !ok {
@@ -118,7 +128,7 @@ func cfgString(cfg map[string]any, key string) string {
 	return strings.TrimSpace(s)
 }
 
-// cfgInt 取整数配置项，兼容 float64（JSON 默认）与字符串两种来源。
+// cfgInt obtiene un valor entero; acepta tanto float64 (lo normal en JSON) como cadena.
 func cfgInt(cfg map[string]any, key string) int {
 	switch v := cfg[key].(type) {
 	case float64:
@@ -136,7 +146,7 @@ func cfgInt(cfg map[string]any, key string) int {
 	}
 }
 
-// cfgBool 取布尔配置项，兼容字符串 "true"/"1"。
+// cfgBool obtiene un valor booleano; también acepta las cadenas "true"/"1".
 func cfgBool(cfg map[string]any, key string) bool {
 	switch v := cfg[key].(type) {
 	case bool:
@@ -149,11 +159,11 @@ func cfgBool(cfg map[string]any, key string) bool {
 	}
 }
 
-// cfgStrings 取字符串数组配置项，自动裁空白并丢弃空串。
+// cfgStrings obtiene un arreglo de cadenas; recorta los espacios y descarta las cadenas vacías.
 func cfgStrings(cfg map[string]any, key string) []string {
 	raw, ok := cfg[key].([]any)
 	if !ok {
-		// 也接受单个字符串，方便只有一个值时的表单提交。
+		// También acepta una sola cadena, para facilitar el envío del formulario cuando hay un único valor.
 		if s := cfgString(cfg, key); s != "" {
 			return []string{s}
 		}
@@ -172,7 +182,8 @@ func cfgStrings(cfg map[string]any, key string) []string {
 	return out
 }
 
-// cfgMap 取字符串映射配置项（如自定义 HTTP 头），键值都裁空白，丢弃空键。
+// cfgMap obtiene un mapa de cadenas (p. ej., encabezados HTTP personalizados); recorta los espacios de claves
+// y valores y descarta las claves vacías.
 func cfgMap(cfg map[string]any, key string) map[string]string {
 	raw, ok := cfg[key].(map[string]any)
 	if !ok {

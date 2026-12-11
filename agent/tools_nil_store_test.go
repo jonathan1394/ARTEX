@@ -9,11 +9,11 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 )
 
-// The server-level ToolSet behind buildDomainReg carries a nil ExplorationStore,
-// and the tools table can bind any of its tools to any agent — including agents
-// that never run inside a task. Every domain tool must therefore survive being
-// called with nil stores: a nil deref here runs on the harness's own goroutine,
-// out of reach of every recover() in the server, and kills the whole process.
+// El ToolSet a nivel de servidor detrás de buildDomainReg lleva un ExplorationStore nil, y la tabla
+// tools puede vincular cualquiera de sus herramientas a cualquier agente, incluidos los que nunca se
+// ejecutan dentro de una tarea. Por eso toda herramienta de dominio debe sobrevivir a que la llamen con
+// stores nil: aquí una desreferencia de nil ocurre en la goroutine propia del harness, fuera del alcance
+// de todos los recover() del servidor, y mata el proceso completo.
 func TestDomainToolsSurviveNilStores(t *testing.T) {
 	inputs := []string{
 		`{}`,
@@ -36,21 +36,22 @@ func TestDomainToolsSurviveNilStores(t *testing.T) {
 	}
 }
 
-// node_detail is the one that took the process down; assert it now answers with a
-// usable refusal rather than dying.
+// node_detail es la que tumbó el proceso; comprueba que ahora responda con un rechazo útil en vez de
+// morir.
 func TestExplorationToolRefusesWithoutTask(t *testing.T) {
 	ts := NewToolSet(nil, "")
 	res, err := ts.NodeDetailTool().Call(context.Background(), json.RawMessage(`{"id":379}`), nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !res.IsError || !strings.Contains(res.Flatten(), "任务上下文") {
+	if !res.IsError || !strings.Contains(res.Flatten(), "contexto de una tarea") {
 		t.Fatalf("want an explanatory tool error, got IsError=%v %q", res.IsError, res.Flatten())
 	}
 }
 
-// A panicking tool must degrade to a tool error: the run continues and the process
-// survives, instead of the supervisor restarting into the same crash on replay.
+// Una herramienta que entra en panic debe degradarse a un error de herramienta: la ejecución continúa y
+// el proceso sobrevive, en lugar de que el supervisor reinicie y vuelva a caer en el mismo fallo al
+// reproducir.
 func TestGuardPanicConvertsPanicToToolError(t *testing.T) {
 	boom := actool.Build(actool.Spec{
 		Name: "boom",

@@ -186,7 +186,7 @@ func TestSideOverflowRecoveryOnceAndFailureUsage(t *testing.T) {
 			}
 		})
 	}
-	// A stream that already exposed text must never replay it as a fresh answer.
+	// Un stream que ya mostró texto nunca debe repetirlo como si fuera una respuesta nueva.
 	count := 0
 	p := fakeProvider{stream: func(context.Context, llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
 		return func(y func(llm.StreamEvent, error) bool) {
@@ -305,7 +305,7 @@ func TestSideOverflowWithoutReductionDoesNotRepeatAnswer(t *testing.T) {
 	}}
 	snapshot := Snapshot{Request: llm.CompletionRequest{MaxTokens: 128, Messages: []llm.Message{llm.UserText("tiny")}}}
 	out, _, err := (SideQuestionService{p}).Respond(t.Context(), snapshot, "question", Replay{}, ContextOptions{}, nil)
-	if err == nil || !strings.Contains(err.Error(), "未能进一步缩减") || answers != 1 || summaries != 1 || out.Usage.InputTokens != 8 {
+	if err == nil || !strings.Contains(err.Error(), "no logró reducir más") || answers != 1 || summaries != 1 || out.Usage.InputTokens != 8 {
 		t.Fatalf("no-progress recovery: %d %d %+v %v", answers, summaries, out, err)
 	}
 }

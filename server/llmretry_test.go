@@ -8,8 +8,8 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// 没有任何配置时，解析结果必须是全零 —— 也就是 SDK 与 task_llm 各自的内置默认，
-// 与「重试可配」这个特性上线之前逐字节一致。
+// Sin ninguna configuración, el resultado debe ser todo ceros, es decir, los valores predeterminados integrados del SDK y de
+// task_llm, idéntico byte por byte al comportamiento anterior a la función «reintentos configurables».
 func TestResolveRetryUnconfigured(t *testing.T) {
 	got := resolveRetry(db.RetryOverride{}, db.LLMRetryPolicy{})
 	if got != (agent.RetryConfig{}) {
@@ -24,7 +24,7 @@ func TestResolveRetryUnconfigured(t *testing.T) {
 	}
 }
 
-// The global policy applies to a profile that overrides nothing.
+// La política global se aplica a un perfil que no cambia nada.
 func TestResolveRetryFromGlobal(t *testing.T) {
 	pol := db.LLMRetryPolicy{
 		Connect: db.RetryRule{Attempts: 5, IntervalMS: 2000},
@@ -51,8 +51,8 @@ func TestResolveRetryFromGlobal(t *testing.T) {
 	}
 }
 
-// A profile override wins field by field: the pinned count replaces the global
-// one, while the interval it left alone still comes from the global policy.
+// Los valores de un perfil prevalecen campo por campo: el número fijado reemplaza al
+// global, mientras que el intervalo que no tocó sigue viniendo de la política global.
 func TestResolveRetryProfileOverridesPerField(t *testing.T) {
 	pol := db.LLMRetryPolicy{
 		Connect: db.RetryRule{Attempts: 5, IntervalMS: 2000},
@@ -71,8 +71,8 @@ func TestResolveRetryProfileOverridesPerField(t *testing.T) {
 	}
 }
 
-// -1 turns the same-provider layer off entirely (0 retries), rather than being
-// mistaken for "unset".
+// -1 desactiva por completo la capa del mismo proveedor (0 reintentos), en vez de
+// confundirse con «sin definir».
 func TestSameProviderRetryDisabled(t *testing.T) {
 	retries, _ := sameProviderRetryPolicy(agent.RetryConfig{StreamAttempts: -1})
 	if retries != 0 {
@@ -80,8 +80,8 @@ func TestSameProviderRetryDisabled(t *testing.T) {
 	}
 }
 
-// Values beyond the sane range are clamped on the way into the DB, so a hostile
-// or fat-fingered payload can't park a worker for a day.
+// Los valores fuera del rango razonable se limitan al entrar en la base de datos, para que un
+// payload hostil o mal tecleado no pueda dejar detenido a un worker durante un día.
 func TestRetryRuleClamp(t *testing.T) {
 	pol := db.LLMRetryPolicy{
 		Connect: db.RetryRule{Attempts: -50, IntervalMS: -1},

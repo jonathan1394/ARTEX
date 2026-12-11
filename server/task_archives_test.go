@@ -30,8 +30,8 @@ func TestTaskArchiveAPIQueueListAndLimits(t *testing.T) {
 		_ = m.pg.DeleteTask(taskID)
 	}()
 
-	// Start with an already-cancelled context so the background archive worker
-	// exits before these route-contract assertions enqueue work.
+	// Empieza con un contexto ya cancelado para que el worker de archivado en segundo plano
+	// termine antes de que estas aserciones del contrato de rutas pongan trabajo en la cola.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	dataDir := t.TempDir()

@@ -14,18 +14,19 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
-// Go 的 archive/zip 只内置 Store(0) 和 Deflate(8) 两种解压器，遇到别的方法会返回
-// "zip: unsupported compression algorithm"。压缩软件在非默认档位下经常写出别的方法
-// (7-Zip 的 bzip2、WinZip 的 zstd)，所以这里把纯 Go 能解的两种补上；真的解不了的
-// (Deflate64 / LZMA / XZ / PPMd / 加密包) 在解压前就报出中文提示，而不是把底层
-// 错误原样甩给用户。
+// archive/zip de Go solo trae los descompresores Store(0) y Deflate(8); ante cualquier otro método devuelve
+// "zip: unsupported compression algorithm". Los programas de compresión suelen escribir otros métodos cuando
+// no se usa el nivel predeterminado (bzip2 en 7-Zip, zstd en WinZip), así que aquí se agregan los dos que se
+// pueden descomprimir con Go puro; los que de verdad no se pueden abrir (Deflate64 / LZMA / XZ / PPMd /
+// archivos cifrados) se informan con un mensaje en el idioma del usuario antes de descomprimir, en lugar de
+// entregarle tal cual el error de la biblioteca.
 const (
 	zipMethodStore     = 0
 	zipMethodDeflate   = 8
 	zipMethodDeflate64 = 9
 	zipMethodBzip2     = 12
 	zipMethodLZMA      = 14
-	zipMethodZstdPKW   = 20 // PKWARE 早期给 zstd 分配的编号
+	zipMethodZstdPKW   = 20 // número que PKWARE asignó a zstd en un principio
 	zipMethodZstd      = 93
 	zipMethodXZ        = 95
 	zipMethodJPEG      = 96
@@ -46,22 +47,22 @@ var zipMethodNames = map[uint16]string{
 	zipMethodJPEG:      "JPEG",
 	zipMethodWavPack:   "WavPack",
 	zipMethodPPMd:      "PPMd",
-	zipMethodAES:       "AES 加密",
+	zipMethodAES:       "Cifrado AES",
 }
 
 func zipMethodName(m uint16) string {
 	if n, ok := zipMethodNames[m]; ok {
 		return n
 	}
-	return "未知"
+	return "Desconocido"
 }
 
-// newSkillZipReader parses an uploaded archive and registers the extra decompressors
-// we can support beyond the stdlib's Store/Deflate.
+// newSkillZipReader interpreta un archivo subido y registra los descompresores adicionales
+// que podemos admitir, además de Store/Deflate de la biblioteca estándar.
 func newSkillZipReader(buf []byte) (*zip.Reader, error) {
 	zr, err := zip.NewReader(bytes.NewReader(buf), int64(len(buf)))
 	if err != nil {
-		return nil, fmt.Errorf("无法解析压缩包(需为 zip 格式)：%w", err)
+		return nil, fmt.Errorf("no se pudo interpretar el archivo comprimido (debe ser zip): %w", err)
 	}
 	zr.RegisterDecompressor(zipMethodBzip2, func(r io.Reader) io.ReadCloser {
 		return io.NopCloser(bzip2.NewReader(r))
@@ -72,15 +73,15 @@ func newSkillZipReader(buf []byte) (*zip.Reader, error) {
 	return zr, nil
 }
 
-// skillZipEntry pairs a zip entry with its decoded (UTF-8) name — f.Name may hold
-// raw GBK bytes, see zipEntryName.
+// skillZipEntry asocia una entrada del zip con su nombre decodificado (UTF-8): f.Name puede
+// contener bytes GBK sin convertir; consulta zipEntryName.
 type skillZipEntry struct {
 	f    *zip.File
 	name string
 }
 
-// skillZipEntries lists the archive's real files (no directory entries, no archiver
-// junk) with their names decoded to UTF-8.
+// skillZipEntries enumera los archivos reales del zip (sin entradas de directorio ni residuos
+// del programa de compresión), con sus nombres decodificados a UTF-8.
 func skillZipEntries(zr *zip.Reader) []skillZipEntry {
 	out := make([]skillZipEntry, 0, len(zr.File))
 	for _, f := range zr.File {
@@ -90,16 +91,17 @@ func skillZipEntries(zr *zip.Reader) []skillZipEntry {
 		name := zipEntryName(f)
 		if strings.HasPrefix(name, "__MACOSX/") || strings.Contains(name, "/__MACOSX/") ||
 			path.Base(name) == ".DS_Store" {
-			continue // macOS 打包残留
+			continue // residuos del empaquetado de macOS
 		}
 		out = append(out, skillZipEntry{f: f, name: name})
 	}
 	return out
 }
 
-// zipEntryName returns the entry path as UTF-8. Windows 上的 7-Zip / WinRAR / 资源管理器
-// 在不置 UTF-8 标志位时会把中文文件名按 GBK 写进 zip，Go 原样保留这些字节，于是名字
-// 既不是合法 UTF-8 也过不了路径校验 —— 这里按 GBK 兜底解码。
+// zipEntryName devuelve la ruta de la entrada en UTF-8. En Windows, 7-Zip / WinRAR / el Explorador de
+// archivos escriben los nombres chinos en GBK dentro del zip cuando no activan el indicador UTF-8. Go
+// conserva esos bytes tal cual, de modo que el nombre no es UTF-8 válido ni pasa la validación de rutas;
+// aquí se decodifica como GBK a modo de respaldo.
 func zipEntryName(f *zip.File) string {
 	if utf8.ValidString(f.Name) {
 		return f.Name
@@ -110,19 +112,19 @@ func zipEntryName(f *zip.File) string {
 	return f.Name
 }
 
-// checkSkillZipMethods rejects archives we cannot extract, naming the offending
-// entry and method instead of letting f.Open() fail with an opaque English error.
+// checkSkillZipMethods rechaza los archivos que no podemos extraer e indica la entrada y el método
+// culpables, en lugar de dejar que f.Open() falle con un error opaco en inglés.
 func checkSkillZipMethods(entries []skillZipEntry) error {
 	for _, e := range entries {
 		if e.f.Flags&0x1 != 0 || e.f.Method == zipMethodAES {
-			return fmt.Errorf("压缩包已加密(%s)，请上传未加密的 zip", e.name)
+			return fmt.Errorf("El archivo comprimido está cifrado (%s); sube un zip sin cifrar", e.name)
 		}
 		switch e.f.Method {
 		case zipMethodStore, zipMethodDeflate, zipMethodBzip2, zipMethodZstd, zipMethodZstdPKW:
 		default:
-			return fmt.Errorf("压缩包使用了不支持的压缩方式 %s(method %d)：%s。"+
-				"请改用「存储」或「Deflate」重新打包(7-Zip/WinRAR 的压缩方式选 Deflate，"+
-				"或直接用系统自带的“压缩/发送到压缩文件夹”、命令行 zip -r)",
+			return fmt.Errorf("El archivo comprimido usa un método de compresión no compatible %s (method %d): %s. "+
+				"Vuelve a empaquetarlo con «Almacenar» o «Deflate» (en 7-Zip/WinRAR elige Deflate como método de compresión, "+
+				"o usa la opción del sistema “Comprimir/Enviar a carpeta comprimida” o zip -r en la línea de comandos)",
 				zipMethodName(e.f.Method), e.f.Method, e.name)
 		}
 	}

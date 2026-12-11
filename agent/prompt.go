@@ -6,35 +6,35 @@ import (
 	"time"
 )
 
-// PromptOverride, if set, returns the stored system-prompt template for an agent
-// key and whether one exists. The server wires it to the PG agent_prompts table.
-// When nil or no override exists, agents use their built-in default prompt — so
-// behavior is identical until a user edits a prompt in the UI.
+// PromptOverride, si está definido, devuelve la plantilla guardada del prompt de sistema para una clave
+// de agente y si existe. El servidor lo conecta a la tabla PG agent_prompts. Cuando es nil o no existe
+// un reemplazo, los agentes usan su prompt integrado por defecto, así que el comportamiento es idéntico
+// hasta que un usuario edita un prompt en la interfaz.
 var PromptOverride func(agentKey string) (string, bool)
 
-// Prompt-variable structs — fields mirror each agent's catalog (docs §5a) so a
-// user template referencing a catalog variable renders; referencing anything else
-// fails template execution and falls back to the built-in default.
+// Structs de variables de prompt: los campos reflejan el catálogo de cada agente (docs §5a) para que una
+// plantilla de usuario que haga referencia a una variable del catálogo se renderice; si hace referencia a
+// cualquier otra cosa, falla la ejecución de la plantilla y se recurre al valor integrado por defecto.
 type PlannerVars struct{ Goal, Scope, AssetSummary, DataDir, Now string }
 type WorkerVars struct{ ProxyAddr, WorkerName, DataDir, Now string }
 type MainVars struct{ Goal, AssetSummary, FindingsSummary, DataDir, Now string }
 type GoalsVars struct{ EngagementDescription, DataDir, Now string }
 
-// nowStr is the server-local wall-clock string exposed as the universal {{.Now}}
-// prompt variable. renderSystem runs on every agent turn/round, so this is fresh
-// each run — a prompt can subtract it from a fixed start stamp to reason about
-// elapsed time (e.g. a timed benchmark's "last N hours" window).
+// nowStr es la cadena con la hora local del servidor que se expone como la variable de prompt universal
+// {{.Now}}. renderSystem corre en cada turno/ronda del agente, así que está actualizada en cada
+// ejecución: un prompt puede restarle una marca de inicio fija para razonar sobre el tiempo transcurrido
+// (p. ej., la ventana de las «últimas N horas» de un benchmark con tiempo).
 func nowStr() string { return time.Now().Format("2006-01-02 15:04:05 MST") }
 
-// renderSystem returns the rendered system-prompt BODY (段 [A]) for agentKey.
-// Precedence: the DB-stored template (if any) over the built-in default template
-// (def). BOTH are Go templates now — the built-in default is seeded into the DB
-// verbatim, so the two paths render identically until a user edits the prompt.
-// Rendering always runs (def used to be pre-substituted plain text; it is now a
-// {{.Var}} template like the DB one). On any render error we fall back to the
-// default template, then to the raw default string — an agent never starts with a
-// half-rendered prompt. Callers append the code-owned tail (trafficTool / 中间产物
-// 输出规约) AFTER this, so those can't be edited away via the DB body.
+// renderSystem devuelve el CUERPO renderizado del prompt de sistema (segmento [A]) para agentKey.
+// Precedencia: la plantilla guardada en la DB (si hay) sobre la plantilla integrada por defecto (def).
+// AMBAS son ahora plantillas de Go: la integrada por defecto se siembra tal cual en la DB, así que las
+// dos rutas se renderizan igual hasta que un usuario edita el prompt. El renderizado siempre se ejecuta
+// (antes def era texto plano ya sustituido; ahora es una plantilla {{.Var}} como la de la DB). Ante
+// cualquier error de renderizado se recurre a la plantilla por defecto y luego a la cadena por defecto sin
+// procesar: un agente nunca arranca con un prompt a medio renderizar. Quienes llaman agregan el final
+// controlado por el código (trafficTool / norma para los productos intermedios) DESPUÉS de esto, para que
+// no se pueda eliminar editando el cuerpo en la DB.
 func renderSystem(agentKey, def string, vars any) string {
 	tmpl := def
 	if PromptOverride != nil {
@@ -45,7 +45,8 @@ func renderSystem(agentKey, def string, vars any) string {
 	if out, err := renderTmpl(tmpl, vars); err == nil {
 		return out
 	}
-	// DB template broke (e.g. references an out-of-catalog var) → code default.
+	// La plantilla de la DB falló (p. ej., hace referencia a una variable fuera del catálogo) → valor por
+	// defecto del código.
 	if out, err := renderTmpl(def, vars); err == nil {
 		return out
 	}

@@ -7,8 +7,8 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// 任务级资产拦截/允许规则的 CRUD。规则按 task_id 归属，仅对该任务生效：
-// action=block 拦截(禁止测试)，action=allow 允许(白名单)。执行判定见 db.EvaluateAssetGate。
+// CRUD de las reglas de intercepción/permiso de activos a nivel de tarea. Cada regla pertenece a un task_id y solo afecta a esa tarea:
+// action=block intercepta (prohíbe probar) y action=allow permite (lista blanca). La decisión al ejecutar está en db.EvaluateAssetGate.
 
 type taskInterceptRuleReq struct {
 	Enabled bool   `json:"enabled"`
@@ -18,23 +18,23 @@ type taskInterceptRuleReq struct {
 	Note    string `json:"note"`
 }
 
-// validateTaskInterceptRuleReq 归一并校验；复用全局规则的 kind/pattern 校验器。
+// validateTaskInterceptRuleReq normaliza y valida; reutiliza el validador de kind/pattern de las reglas globales.
 func validateTaskInterceptRuleReq(req *taskInterceptRuleReq) error {
 	if req.Action == "" {
 		req.Action = "block"
 	}
 	if req.Action != "block" && req.Action != "allow" {
-		return fmt.Errorf("action 必须是 block 或 allow")
+		return fmt.Errorf("action debe ser block o allow")
 	}
 	v := assetInterceptRuleReq{Enabled: req.Enabled, Kind: req.Kind, Pattern: req.Pattern, Note: req.Note}
 	if err := validateAssetInterceptRuleReq(&v); err != nil {
 		return err
 	}
-	req.Pattern = v.Pattern // 已 trim
+	req.Pattern = v.Pattern // ya pasó por trim
 	return nil
 }
 
-// buildTaskInterceptRules 校验创建任务时录入的任务级规则并转换为 db 输入形态。
+// buildTaskInterceptRules valida las reglas a nivel de tarea ingresadas al crearla y las convierte a la forma de entrada de db.
 func buildTaskInterceptRules(reqs []taskInterceptRuleReq) ([]db.TaskInterceptRuleInput, error) {
 	if len(reqs) == 0 {
 		return nil, nil
@@ -63,7 +63,7 @@ func (s *Server) taskInterceptListRules(w http.ResponseWriter, r *http.Request) 
 	}
 	taskID, ok := pathInt(r, "id")
 	if !ok || taskID <= 0 {
-		writeErr(w, 400, "bad task id")
+		writeErr(w, 400, "El id de la tarea no es válido")
 		return
 	}
 	rules, err := pg.Assets().ListTaskInterceptRules(taskID)
@@ -84,7 +84,7 @@ func (s *Server) taskInterceptCreateRule(w http.ResponseWriter, r *http.Request)
 	}
 	taskID, ok := pathInt(r, "id")
 	if !ok || taskID <= 0 {
-		writeErr(w, 400, "bad task id")
+		writeErr(w, 400, "El id de la tarea no es válido")
 		return
 	}
 	var req taskInterceptRuleReq
@@ -111,12 +111,12 @@ func (s *Server) taskInterceptUpdateRule(w http.ResponseWriter, r *http.Request)
 	}
 	taskID, ok := pathInt(r, "id")
 	if !ok || taskID <= 0 {
-		writeErr(w, 400, "bad task id")
+		writeErr(w, 400, "El id de la tarea no es válido")
 		return
 	}
 	ruleID, ok := pathInt(r, "rid")
 	if !ok || ruleID <= 0 {
-		writeErr(w, 400, "bad rule id")
+		writeErr(w, 400, "El id de la regla no es válido")
 		return
 	}
 	var req taskInterceptRuleReq
@@ -143,12 +143,12 @@ func (s *Server) taskInterceptDeleteRule(w http.ResponseWriter, r *http.Request)
 	}
 	taskID, ok := pathInt(r, "id")
 	if !ok || taskID <= 0 {
-		writeErr(w, 400, "bad task id")
+		writeErr(w, 400, "El id de la tarea no es válido")
 		return
 	}
 	ruleID, ok := pathInt(r, "rid")
 	if !ok || ruleID <= 0 {
-		writeErr(w, 400, "bad rule id")
+		writeErr(w, 400, "El id de la regla no es válido")
 		return
 	}
 	deleted, err := pg.Assets().DeleteTaskInterceptRule(taskID, ruleID)
@@ -166,12 +166,12 @@ func (s *Server) taskInterceptToggleRule(w http.ResponseWriter, r *http.Request)
 	}
 	taskID, ok := pathInt(r, "id")
 	if !ok || taskID <= 0 {
-		writeErr(w, 400, "bad task id")
+		writeErr(w, 400, "El id de la tarea no es válido")
 		return
 	}
 	ruleID, ok := pathInt(r, "rid")
 	if !ok || ruleID <= 0 {
-		writeErr(w, 400, "bad rule id")
+		writeErr(w, 400, "El id de la regla no es válido")
 		return
 	}
 	var req struct {

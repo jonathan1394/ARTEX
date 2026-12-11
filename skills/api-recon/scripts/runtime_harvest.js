@@ -2,32 +2,33 @@
 /*
  * runtime_harvest.js <config.json>
  *
- * 参考模板 — 非通用成品。执行前须按目标站点调整 config.json 及脚本内逻辑：
- *   cookies/localStorage、neutralize 字段、stubs 结构、loginUrlPattern、apiPattern
+ * Plantilla de referencia: no es un producto terminado de uso general. Antes de ejecutarla hay que ajustar
+ * config.json y la lógica del script al sitio objetivo:
+ *   cookies/localStorage, campos de neutralize, estructura de stubs, loginUrlPattern, apiPattern
  *
- * Drives a headless browser through an authorized SPA to capture the live API
- * surface (method + url + body) by defeating three client-side gates:
- *   1. render gate    -> inject fake auth state (cookies / localStorage)
- *   2. interceptor gate-> rewrite the "unauthorized" code field to success
- *   3. content gate   -> stub the menu/permission endpoint with a full-feature payload
+ * Conduce un navegador sin interfaz por una SPA autorizada para capturar la superficie real de la API
+ * (method + url + body), superando tres barreras del lado del cliente:
+ *   1. barrera de renderizado  -> inyecta un estado de autenticación falso (cookies / localStorage)
+ *   2. barrera del interceptor -> reescribe el campo de código «no autorizado» como éxito
+ *   3. barrera de contenido    -> simula el endpoint de menú/permisos con un payload con todas las funciones
  *
- * Requires puppeteer-core + a system Chromium.  ( cd scripts && npm install )
+ * Requiere puppeteer-core + un Chromium del sistema.  ( cd scripts && npm install )
  *
- * config.json schema (all fields optional except baseUrl):
+ * Esquema de config.json (todos los campos son opcionales, salvo baseUrl):
  * {
  *   "baseUrl": "https://target/",
- *   "chromium": "/usr/bin/chromium",            // or env CHROMIUM
+ *   "chromium": "/usr/bin/chromium",            // o la variable de entorno CHROMIUM
  *   "cookies":   [{"name":"auth","value":"b64json:{\"id\":1,\"username\":\"admin\"}"}],
  *   "localStorage": {"token":"x","isLogin":"1"},
  *   "neutralize": { "fields":["response_code","code","errno","ret"], "success":0,
  *                   "flags":{"success":true,"message":"ok"} },
- *   "forward": true,                            // forward real req then rewrite code; false = offline stub
- *   "loginUrlPattern": "/login",               // navigations matching this are suppressed as a fallback
- *   "stubs": [ {"match":"permission|menu|role", "body": { ...full-feature menu... }} ],
- *   "routes": ["/dashboard","/device", ...],   // from routes.txt or the forged menu
- *   "apiPattern": "/api/|/rest/|/graphql",      // what counts as an API call to record
- *   "proxy": "http://127.0.0.1:8080",           // optional; also HTTP_PROXY / HTTPS_PROXY
- *   "waitUntil": "domcontentloaded",            // prefer over networkidle2 for large SPAs
+ *   "forward": true,                            // reenvía la solicitud real y luego reescribe el código; false = stub sin conexión
+ *   "loginUrlPattern": "/login",               // como respaldo, se suprimen las navegaciones que coincidan con esto
+ *   "stubs": [ {"match":"permission|menu|role", "body": { ...menú con todas las funciones... }} ],
+ *   "routes": ["/dashboard","/device", ...],   // de routes.txt o del menú falsificado
+ *   "apiPattern": "/api/|/rest/|/graphql",      // qué cuenta como llamada a la API que se debe registrar
+ *   "proxy": "http://127.0.0.1:8080",           // opcional; también HTTP_PROXY / HTTPS_PROXY
+ *   "waitUntil": "domcontentloaded",            // preferible a networkidle2 en SPA grandes
  *   "routeTimeout": 12000,
  *   "waitMs": 1200, "perRouteMs": 900, "headless": true
  * }
@@ -53,9 +54,9 @@ function loadCfg(p) {
   c.headless = c.headless !== false;
   c.waitUntil = c.waitUntil || 'domcontentloaded';
   c.routeTimeout = c.routeTimeout || 12000;
-  c.captureResponses = c.captureResponses !== false; // record response body samples (forward mode)
-  c.recordWs = c.recordWs !== false;                 // record WebSocket frames + SSE endpoints
-  c.respMax = c.respMax || 600;                       // truncation length for captured bodies
+  c.captureResponses = c.captureResponses !== false; // registra muestras del cuerpo de las respuestas (modo forward)
+  c.recordWs = c.recordWs !== false;                 // registra tramas WebSocket + endpoints SSE
+  c.respMax = c.respMax || 600;                       // longitud de truncado de los cuerpos capturados
   c.proxy = c.proxy || process.env.HTTP_PROXY || process.env.HTTPS_PROXY || '';
   (c.stubs || []).forEach(s => s._re = new RegExp(s.match));
   return c;
@@ -87,8 +88,8 @@ function neutralize(txt, n) {
   const host = new URL(cfg.baseUrl).hostname;
   const rec = [];           // {m,u,b,resp,ct}
   const chunks = new Set();
-  const ws = [];            // {url,dir,data}  WebSocket frames
-  const sse = new Set();    // SSE (text/event-stream) endpoints
+  const ws = [];            // {url,dir,data}  tramas WebSocket
+  const sse = new Set();    // endpoints SSE (text/event-stream)
 
   if (cfg.proxy) {
     process.env.HTTP_PROXY = cfg.proxy;
@@ -102,7 +103,7 @@ function neutralize(txt, n) {
   });
   const page = await browser.newPage();
 
-  // ---- WebSocket frame capture via CDP (fetch/XHR interception can't see WS) ----
+  // ---- Captura de tramas WebSocket mediante CDP (la intercepción de fetch/XHR no ve los WS) ----
   if (cfg.recordWs) {
     try {
       const cdp = await page.target().createCDPSession();
@@ -118,13 +119,13 @@ function neutralize(txt, n) {
     } catch (e) { console.log('[ws] CDP capture unavailable:', e.message); }
   }
 
-  // inject localStorage on every document
+  // inyecta localStorage en cada documento
   if (cfg.localStorage) {
     await page.evaluateOnNewDocument((kv) => {
       try { for (const k in kv) localStorage.setItem(k, kv[k]); } catch (e) {}
     }, cfg.localStorage);
   }
-  // fallback: block full-page navigations to the login url
+  // respaldo: bloquea las navegaciones de página completa hacia la url de login
   await page.evaluateOnNewDocument((pat) => {
     const bad = u => { try { return String(u).indexOf(pat) >= 0; } catch (e) { return false; } };
     try {
@@ -143,7 +144,7 @@ function neutralize(txt, n) {
     const u = req.url(), m = req.method();
     if (/\.js(\?|$)/.test(u) && /\/assets\/|\/static\/|\/js\//.test(u)) chunks.add(u.split('/').pop());
 
-    // suppress fallback login navigations (after the app has bootstrapped)
+    // respaldo: suprime las navegaciones al login (una vez que la aplicación ya arrancó)
     if (req.isNavigationRequest() && req.frame() === page.mainFrame()
         && u.includes(cfg.loginUrlPattern) && rec.length > 3) {
       return req.respond({ status: 204, body: '' });
@@ -153,11 +154,11 @@ function neutralize(txt, n) {
     const entry = { m, u: u.replace(origin, '').split('?')[0], full: u, b: req.postData() ? req.postData().slice(0, 400) : null };
     rec.push(entry);
 
-    // explicit stubs (menu / permission forgery) win
+    // los stubs explícitos (falsificación de menú / permisos) tienen prioridad
     const stub = (cfg.stubs || []).find(s => s._re.test(u));
     if (stub) return req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(stub.body) });
 
-    // SSE: forwarding a text/event-stream would hang the handler — record + short-circuit
+    // SSE: reenviar un text/event-stream colgaría el manejador; se registra y se corta ahí
     const accept = (req.headers().accept || '');
     if (/text\/event-stream/.test(accept)) { sse.add(entry.u); return req.respond({ status: 200, contentType: 'application/json', body: '{}' }); }
 
@@ -165,7 +166,7 @@ function neutralize(txt, n) {
       return req.respond({ status: 200, contentType: 'application/json',
         body: neutralize('{"data":{},"list":[],"total":0}', cfg.neutralize) });
     }
-    // forward real request, then rewrite the unauthorized code field
+    // reenvía la solicitud real y luego reescribe el campo de código «no autorizado»
     try {
       const headers = Object.assign({}, req.headers());
       if (cfg.cookies) headers.cookie = cfg.cookies.map(c => `${c.name}=${cookieValue(c.value)}`).join('; ');
@@ -178,13 +179,13 @@ function neutralize(txt, n) {
     }
   });
 
-  // set auth cookies
+  // define las cookies de autenticación
   if (cfg.cookies) {
     for (const c of cfg.cookies)
       await page.setCookie({ name: c.name, value: cookieValue(c.value), domain: host, path: c.path || '/' });
   }
 
-  // boot
+  // arranque
   await page.goto(cfg.baseUrl, { waitUntil: cfg.waitUntil, timeout: 45000 }).catch(e => console.log('[goto]', e.message));
   await new Promise(r => setTimeout(r, cfg.waitMs));
   const shell = await page.evaluate(() => ({
@@ -195,7 +196,7 @@ function neutralize(txt, n) {
   console.log(`[*] after boot: url=${shell.url}  loginForm=${shell.loginForm}`);
   if (shell.loginForm) console.log('[!] still on login — recheck render-gate facts (cookies/localStorage) in config');
 
-  // discovered menu links extend the route list
+  // los enlaces de menú descubiertos amplían la lista de rutas
   const routes = [...new Set([...cfg.routes, ...shell.links.filter(h => h && h.length > 1)])];
   const perRoute = {};
   for (const rt of routes) {
@@ -212,7 +213,7 @@ function neutralize(txt, n) {
   fs.writeFileSync(path.join(outdir, 'runtime_api.json'),
     JSON.stringify({ shell, uniq, perRoute, rec, ws, wsEndpoints: wsUniq, sse: [...sse] }, null, 2));
 
-  // merge with static
+  // combina con lo estático
   let merged = new Set(uniq.map(x => x.split(' ')[1]));
   const staticFile = path.join(outdir, 'api_static.txt');
   if (fs.existsSync(staticFile)) fs.readFileSync(staticFile, 'utf8').split('\n').filter(Boolean).forEach(p => merged.add(p));

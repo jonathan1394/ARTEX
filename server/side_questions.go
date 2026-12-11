@@ -31,7 +31,7 @@ type sideRun struct {
 }
 type sideQuestionState struct {
 	mu           sync.Mutex
-	commands     sync.Mutex // short admission / clear operations only, never inference
+	commands     sync.Mutex // solo operaciones cortas de admisión / limpieza, nunca inferencia
 	pending      map[string]sidequestion.Snapshot
 	latest       map[string]sidequestion.Snapshot
 	seen         map[string][2]int64
@@ -145,8 +145,10 @@ func (s *Server) cancelSideWhere(match func(sidequestion.Parent) bool) []<-chan 
 	return done
 }
 
-// Called after the task admission barrier closes and the main loops drain.
-// Wait for final answer/usage writes before taking the archive snapshot.
+// Se llama después de que se cierra la barrera de admisión de la tarea y terminan los bucles
+// principales.
+// Espera las escrituras de la respuesta final y del uso antes de tomar la instantánea para el
+// archivado.
 func (s *Server) drainTaskSideQuestions(ctx context.Context, taskID string) error {
 	if s.side == nil {
 		return nil
@@ -163,12 +165,12 @@ func (s *Server) drainTaskSideQuestions(ctx context.Context, taskID string) erro
 		}
 	}
 	s.flushSideSnapshots()
-	// A failed flush must not silently leave the latest checkpoint out of archive.
+	// Un volcado fallido no debe dejar en silencio el último punto de control fuera del archivado.
 	s.side.mu.Lock()
 	defer s.side.mu.Unlock()
 	for _, snap := range s.side.pending {
 		if snap.Parent.TaskID == id {
-			return errors.New("旁路上下文尚未保存，请重试")
+			return errors.New("El contexto de la pregunta paralela todavía no se guardó; inténtalo de nuevo")
 		}
 	}
 	return nil
@@ -190,10 +192,10 @@ func (s *Server) sideProvider(model sidequestion.Model) (llm.Provider, error) {
 	var cfg agent.Config
 	var ok bool
 	if model.ProfileID > 0 {
-		// Validate the persisted reference even if a previous provider is cached.
+		// Valida la referencia persistida aunque haya un proveedor anterior en caché.
 		current, exists := s.loadProfileConfig(model.ProfileID)
 		if !exists || sideModel(current, model.ProfileID, model.Name).Identity != model.Identity {
-			return nil, errors.New("模型配置已删除或变化，请先运行主 Agent 更新上下文")
+			return nil, errors.New("La configuración del modelo se eliminó o cambió; ejecuta primero el agente principal para actualizar el contexto")
 		}
 		p, cfg, ok = s.providerForProfile(model.ProfileID)
 	} else {
@@ -202,7 +204,7 @@ func (s *Server) sideProvider(model sidequestion.Model) (llm.Provider, error) {
 		s.cfgMu.Unlock()
 	}
 	if !ok || p == nil || sideModel(cfg, model.ProfileID, model.Name).Identity != model.Identity {
-		return nil, errors.New("模型配置已删除或变化，请先运行主 Agent 更新上下文")
+		return nil, errors.New("La configuración del modelo se eliminó o cambió; ejecuta primero el agente principal para actualizar el contexto")
 	}
 	return p, nil
 }
@@ -210,12 +212,12 @@ func (s *Server) sideProvider(model sidequestion.Model) (llm.Provider, error) {
 func (s *Server) sideParent(w http.ResponseWriter, r *http.Request, kind string) (sidequestion.Parent, bool) {
 	p := sidequestion.Parent{}
 	if s.side == nil || s.m.pg == nil {
-		writeErr(w, 503, "旁路服务不可用")
+		writeErr(w, 503, "El servicio de preguntas paralelas no está disponible")
 		return p, false
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
-		writeErr(w, 400, "bad id")
+		writeErr(w, 400, "El id no es válido")
 		return p, false
 	}
 	if kind == "conversation" {
@@ -225,7 +227,7 @@ func (s *Server) sideParent(w http.ResponseWriter, r *http.Request, kind string)
 			return p, false
 		}
 		if c == nil {
-			writeErr(w, 404, "conversation not found")
+			writeErr(w, 404, "La conversación no existe")
 			return p, false
 		}
 		p.ConversationID = id
@@ -233,7 +235,7 @@ func (s *Server) sideParent(w http.ResponseWriter, r *http.Request, kind string)
 	}
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
-		writeErr(w, 404, "task not found")
+		writeErr(w, 404, "La tarea no existe")
 		return p, false
 	}
 	pt, err := s.m.pg.GetTask(id)
@@ -242,14 +244,14 @@ func (s *Server) sideParent(w http.ResponseWriter, r *http.Request, kind string)
 		return p, false
 	}
 	if pt == nil || s.engine.IsDeleting(t.ID) {
-		writeErr(w, 409, "任务已归档或正在删除")
+		writeErr(w, 409, "La tarea está archivada o se está eliminando")
 		return p, false
 	}
 	p.TaskID, p.ExplorationID = id, t.ExpID
 	if kind == "worker" {
 		iid, err := strconv.ParseInt(r.PathValue("iid"), 10, 64)
 		if err != nil || iid <= 0 {
-			writeErr(w, 400, "bad intent id")
+			writeErr(w, 400, "El id de la intención no es válido")
 			return p, false
 		}
 		n, err := t.Store.GetNode(iid)
@@ -258,11 +260,11 @@ func (s *Server) sideParent(w http.ResponseWriter, r *http.Request, kind string)
 			return p, false
 		}
 		if n == nil || n.Kind != db.KindIntent {
-			writeErr(w, 404, "intent not found")
+			writeErr(w, 404, "La intención no existe")
 			return p, false
 		}
 		if n.State == "stopped" {
-			writeErr(w, 409, "Worker 已删除")
+			writeErr(w, 409, "El Worker se eliminó")
 			return p, false
 		}
 		p.IntentID = iid
@@ -344,18 +346,18 @@ func (s *Server) handleSideQuestions(w http.ResponseWriter, r *http.Request, p s
 		ClientID string `json:"client_request_id"`
 	}
 	if json.NewDecoder(r.Body).Decode(&in) != nil {
-		writeErr(w, 400, "bad json")
+		writeErr(w, 400, "JSON no válido")
 		return
 	}
 	in.Question = strings.TrimSpace(in.Question)
 	if in.Question == "" || len([]rune(in.Question)) > 4000 || !validWorkerMessageRequestID(in.ClientID) {
-		writeErr(w, 400, "问题须为 1–4000 字符，并提供有效请求 ID")
+		writeErr(w, 400, "La pregunta debe tener entre 1 y 4000 caracteres e incluir un ID de solicitud válido")
 		return
 	}
 	s.side.commands.Lock()
 	defer s.side.commands.Unlock()
 	if p.TaskID > 0 && s.engine.IsDeleting(strconv.FormatInt(p.TaskID, 10)) {
-		writeErr(w, 409, "任务正在归档或删除")
+		writeErr(w, 409, "La tarea se está archivando o eliminando")
 		return
 	}
 	if existing, err := s.m.pg.ExistingSideRequest(r.Context(), key, in.ClientID); err != nil {
@@ -363,14 +365,14 @@ func (s *Server) handleSideQuestions(w http.ResponseWriter, r *http.Request, p s
 		return
 	} else if existing != nil {
 		if existing.Question != in.Question {
-			writeErr(w, 409, "同一请求 ID 不能用于不同问题")
+			writeErr(w, 409, "Un mismo ID de solicitud no se puede usar para preguntas distintas")
 			return
 		}
 		writeJSON(w, 200, existing)
 		return
 	}
 	if snap == nil {
-		writeErr(w, 409, "尚无上下文快照，请先运行主 Agent")
+		writeErr(w, 409, "Todavía no hay una copia del contexto; ejecuta primero el agente principal")
 		return
 	}
 	provider, err := s.sideProvider(snap.Model)
@@ -392,7 +394,7 @@ func (s *Server) handleSideQuestions(w http.ResponseWriter, r *http.Request, p s
 		return
 	}
 	if full {
-		writeErr(w, 429, "旁路请求已达并发上限，请稍后重试")
+		writeErr(w, 429, "Se alcanzó el límite de preguntas paralelas simultáneas; inténtalo más tarde")
 		return
 	}
 	agentQuestion, ok := s.prepareChatMentionMessage(w, in.Question)
@@ -432,8 +434,8 @@ func (s *Server) runSide(ctx context.Context, cancel context.CancelFunc, e sideq
 	if parent.TaskID > 0 {
 		ctx = llmrec.WithTaskID(ctx, strconv.FormatInt(parent.TaskID, 10))
 	}
-	// Deletions can race between request insertion and registration. Observe the
-	// persisted lifecycle even while a provider is blocked without emitting text.
+	// Las eliminaciones pueden competir entre la inserción de la solicitud y su registro. Se observa el
+	// ciclo de vida persistido incluso mientras un proveedor está bloqueado sin emitir texto.
 	go func() {
 		tick := time.NewTicker(500 * time.Millisecond)
 		defer tick.Stop()
@@ -488,10 +490,10 @@ func (s *Server) runSide(ctx context.Context, cancel context.CancelFunc, e sideq
 	e.Status = "completed"
 	if ctx.Err() != nil {
 		e.Status = "cancelled"
-		e.Error = "回答已停止"
+		e.Error = "La respuesta se detuvo"
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			e.Status = "failed"
-			e.Error = "旁路回答超过 120 秒，已停止"
+			e.Error = "La respuesta paralela superó los 120 segundos y se detuvo"
 		}
 	} else if runErr != nil {
 		e.Status = "failed"
@@ -514,7 +516,7 @@ func (s *Server) cancelSideRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if e == nil {
-		writeErr(w, 404, "side question not found")
+		writeErr(w, 404, "La pregunta paralela no existe")
 		return
 	}
 	s.side.mu.Lock()
@@ -528,7 +530,7 @@ func (s *Server) cancelSideRequest(w http.ResponseWriter, r *http.Request) {
 func (s *Server) sideEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeErr(w, 500, "streaming unavailable")
+		writeErr(w, 500, "El streaming no está disponible")
 		return
 	}
 	id := r.PathValue("requestID")
@@ -538,7 +540,7 @@ func (s *Server) sideEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if first == nil {
-		writeErr(w, 404, "side question not found")
+		writeErr(w, 404, "La pregunta paralela no existe")
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")

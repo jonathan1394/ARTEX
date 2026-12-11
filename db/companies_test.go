@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// cleanup helpers to remove test data
+// funciones auxiliares de limpieza para eliminar datos de prueba
 func cleanupCompany(d *DB, id int64) {
 	d.Exec(`DELETE FROM company_scope WHERE company_id = $1`, id)
 	d.Exec(`DELETE FROM companies WHERE id = $1`, id)
@@ -31,7 +31,7 @@ func TestCompanyUpsertAndGet(t *testing.T) {
 		t.Error("first upsert should report created=true")
 	}
 
-	// duplicate: same nkey, should not create new
+	// duplicado: mismo nkey, no debe crear uno nuevo
 	id2, created2, err := cs.UpsertCompany("Test Corp", "")
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestCompanyUpsertAndGet(t *testing.T) {
 	}
 
 	// GetCompanyByName
-	c2, err := cs.GetCompanyByName("test corp") // normalised
+	c2, err := cs.GetCompanyByName("test corp") // normalizado
 	if err != nil || c2 == nil {
 		t.Fatalf("GetCompanyByName: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestCompanyScope(t *testing.T) {
 		t.Errorf("unexpected skipped=%d invalid=%d", skipped, invalid)
 	}
 
-	// Adding again should skip (duplicate)
+	// Agregar de nuevo debe omitirse (duplicado)
 	added2, skipped2, invalid2, _ := cs.AddScope(id, lines, "test")
 	if added2 != 0 || skipped2 != 3 {
 		t.Errorf("want 0 added 3 skipped, got %d added %d skipped %d invalid", added2, skipped2, invalid2)
@@ -177,8 +177,8 @@ func TestCompanyScopeInvalid(t *testing.T) {
 	}
 	defer cleanupCompany(d, id)
 
-	// Explicitly typed TLD-only domains and overly broad CIDRs should be
-	// rejected. Untyped plain text is intentionally classified as a keyword.
+	// Los dominios con tipo explícito que son solo un TLD y los CIDR demasiado amplios deben
+	// rechazarse. El texto simple sin tipo se clasifica a propósito como palabra clave.
 	inputs := []ScopeInput{
 		{Kind: "domain", Value: "com"},
 		{Kind: "cidr", Value: "1.2.3.4/8"},
@@ -208,25 +208,25 @@ func TestResolveCompany(t *testing.T) {
 
 	cs.AddScope(id, []string{"resolve-test.io", "10.20.0.0/16"}, "test")
 
-	// domain match
+	// coincidencia de dominio
 	cid, err := cs.ResolveCompany("resolve-test.io", "")
 	if err != nil || cid == nil || *cid != id {
 		t.Errorf("domain resolve: want %d, got %v (err %v)", id, cid, err)
 	}
 
-	// no match
+	// sin coincidencia
 	cid2, err := cs.ResolveCompany("notinscope.com", "")
 	if err != nil || cid2 != nil {
 		t.Errorf("no-match: want nil, got %v", cid2)
 	}
 
-	// IP/CIDR match
+	// coincidencia de IP/CIDR
 	cid3, err := cs.ResolveCompany("", "10.20.5.1")
 	if err != nil || cid3 == nil || *cid3 != id {
 		t.Errorf("cidr resolve: want %d, got %v (err %v)", id, cid3, err)
 	}
 
-	// IP outside CIDR
+	// IP fuera del CIDR
 	cid4, err := cs.ResolveCompany("", "10.30.0.1")
 	if err != nil || cid4 != nil {
 		t.Errorf("cidr no-match: want nil, got %v", cid4)
@@ -249,7 +249,7 @@ func TestUpdateScope(t *testing.T) {
 
 	cs.AddScope(id, []string{"old-domain.com"}, "initial")
 
-	// UpdateScope replaces
+	// UpdateScope reemplaza
 	added, invalid, errs := cs.UpdateScope(id, []string{"new-domain.com"}, "replacement")
 	if added != 1 || invalid != 0 || len(errs) != 0 {
 		t.Errorf("UpdateScope: added=%d invalid=%d errs=%v", added, invalid, errs)
@@ -260,8 +260,8 @@ func TestUpdateScope(t *testing.T) {
 		t.Errorf("UpdateScope: expected new-domain.com only, got %+v", scope)
 	}
 
-	// Invalid replacement input must not turn a partial validation response into
-	// a destructive replacement of the existing rules.
+	// Una entrada de reemplazo no válida no debe convertir una respuesta de validación parcial en
+	// un reemplazo destructivo de las reglas existentes.
 	added, invalid, validationErrors, err := cs.UpdateScopeInputsChecked(id, []ScopeInput{
 		{Kind: "domain", Value: "co.uk"},
 	}, "invalid replacement")
@@ -334,7 +334,7 @@ func TestDeleteCompany(t *testing.T) {
 	if err != nil || c != nil {
 		t.Error("expected company to be gone")
 	}
-	// scope should be cascade-deleted
+	// el alcance debe eliminarse en cascada
 	scope, _ := cs.GetScope(id)
 	if len(scope) != 0 {
 		t.Errorf("expected scope cascade-deleted, got %d rules", len(scope))
@@ -404,21 +404,21 @@ func TestRecomputeAttribution(t *testing.T) {
 	defer cleanupCompany(d, id)
 	defer d.Exec(`DELETE FROM assets WHERE root_domain = 'attr-test.com'`)
 
-	// insert asset before adding scope
+	// insertar el activo antes de agregar el alcance
 	assetID, err := as.UpsertRootDomain(UpsertRootDomainReq{Domain: "attr-test.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer d.Exec(`DELETE FROM assets WHERE id = $1`, assetID)
 
-	// asset should not be attributed yet
+	// el activo aún no debe estar atribuido
 	var companyID *int64
 	d.QueryRow(`SELECT company_id FROM assets WHERE id = $1`, assetID).Scan(&companyID)
 	if companyID != nil {
 		t.Error("expected no company before scope added")
 	}
 
-	// add scope and recompute
+	// agregar el alcance y recalcular
 	cs.AddScope(id, []string{"attr-test.com"}, "test")
 	if err := cs.RecomputeAttribution(); err != nil {
 		t.Fatal(err)

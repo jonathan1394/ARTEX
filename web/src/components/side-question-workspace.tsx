@@ -30,19 +30,19 @@ import { cn } from "@/lib/utils";
 type ComposerLayout = "inline" | "stacked";
 
 const preparationLabels = {
-  preparing: "Preparing context...…",
-  summarizing_history: "Organizing early bypass Q&A…",
-  compressing_snapshot: "Compressing bypass context copy…",
-  retrying: "Model context limit exceeded; trimming and retrying…",
-  answering: "Answering...…",
+  preparing: "Preparando el contexto…",
+  summarizing_history: "Organizando preguntas paralelas anteriores…",
+  compressing_snapshot: "Comprimiendo la copia del contexto…",
+  retrying: "Se superó el límite de contexto del modelo; recortando y reintentando…",
+  answering: "Respondiendo…",
 };
 
 export function SideQuestionButton({ side }: { side: SideQuestions }) {
   if (!side.enabled) return null;
   return (
-    <Button variant="outline" size="sm" onClick={() => side.setOpen(true)} title="/btw Bypass question">
+    <Button variant="outline" size="sm" onClick={() => side.setOpen(true)} title="/btw Pregunta paralela">
       <MessageCircleQuestionIcon data-icon="inline-start" />
-      Bypass question
+      Pregunta paralela
     </Button>
   );
 }
@@ -65,13 +65,19 @@ function SidePanel({
   useEffect(() => {
     if (pinned.current && viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
   }, [tail?.answer, tail?.id]);
-  const status = { running: "Responding", completed: "Completed", failed: "Failed", cancelled: "Stopped", interrupted: "Interrupted" };
+  const status = {
+    running: "Respondiendo",
+    completed: "Completada",
+    failed: "Fallida",
+    cancelled: "Detenida",
+    interrupted: "Interrumpida",
+  };
   return (
-    <section className="flex h-full min-h-0 flex-col bg-background" aria-label="Bypass question panel">
+    <section className="flex h-full min-h-0 flex-col bg-background" aria-label="Panel de preguntas paralelas">
       <div className="flex items-center gap-2 border-b p-3">
         <div className="min-w-0 flex-1">
           <p className="font-medium">
-            Bypass question <span className="text-muted-foreground">/btw</span>
+            Preguntas paralelas <span className="text-muted-foreground">/btw</span>
           </p>
           <p className="truncate text-muted-foreground text-xs">{label}</p>
         </div>
@@ -80,11 +86,16 @@ function SidePanel({
           size="icon-sm"
           onClick={() => setConfirm(true)}
           disabled={!side.items.length || side.busy}
-          aria-label="Clear bypass history"
+          aria-label="Borrar historial de preguntas paralelas"
         >
           <Trash2Icon />
         </Button>
-        <Button variant="ghost" size="icon-sm" onClick={() => side.setOpen(false)} aria-label="Close bypass panel">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => side.setOpen(false)}
+          aria-label="Cerrar panel de preguntas paralelas"
+        >
           <XIcon />
         </Button>
       </div>
@@ -92,10 +103,10 @@ function SidePanel({
         {side.snapshot ? (
           <>
             <p>{side.snapshot.model.model}</p>
-            <p>Context updated at {new Date(side.snapshot.captured_at).toLocaleString()}</p>
+            <p>Contexto actualizado: {new Date(side.snapshot.captured_at).toLocaleString()}</p>
           </>
         ) : (
-          "Can ask after main Agent runs once"
+          "Podrás preguntar cuando el agente principal se ejecute una vez"
         )}
       </div>
       <div
@@ -108,15 +119,17 @@ function SidePanel({
       >
         {side.nextCursor > 0 && (
           <Button variant="ghost" size="sm" onClick={() => void side.load(side.nextCursor)}>
-            Load earlier bypass Q&A
+            Cargar preguntas paralelas anteriores
           </Button>
         )}
         {side.loading && <Skeleton className="h-16 w-full" />}
         {!side.loading && side.items.length === 0 && (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>Ask a question anytime</EmptyTitle>
-              <EmptyDescription>Answer using current Agent context; main task continues.</EmptyDescription>
+              <EmptyTitle>Pregunta cuando quieras</EmptyTitle>
+              <EmptyDescription>
+                Responde con el contexto actual del agente; la tarea principal continúa.
+              </EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
@@ -128,14 +141,14 @@ function SidePanel({
                 <Badge variant="secondary">{status[item.status]}</Badge>
                 <span className="truncate">{item.model.model}</span>
                 <time dateTime={item.snapshot_at} title={new Date(item.snapshot_at).toLocaleString()}>
-                  Context {new Date(item.snapshot_at).toLocaleTimeString()}
+                  Contexto {new Date(item.snapshot_at).toLocaleTimeString()}
                 </time>
               </div>
               {item.context?.estimated_input_tokens != null && (
                 <p className="text-muted-foreground text-xs">
-                  Recent {item.context.recent_exchanges} Original group Q&A
-                  {item.context.history_summarized && " · Includes early Q&A summary"}
-                  {item.context.snapshot_summarized && " · Use main context summary"}
+                  Últimas {item.context.recent_exchanges} preguntas y respuestas originales
+                  {item.context.history_summarized && " · Incluye un resumen de preguntas anteriores"}
+                  {item.context.snapshot_summarized && " · Usa el resumen del contexto principal"}
                 </p>
               )}
               {item.answer && <Markdown text={item.answer} />}
@@ -163,8 +176,8 @@ function SidePanel({
           <InputGroupTextarea
             rows={1}
             className={cn("overflow-y-auto", inlineComposer ? "max-h-40 min-h-0" : "max-h-36 min-h-9")}
-            aria-label="Bypass issue"
-            placeholder="Query current context…"
+            aria-label="Pregunta paralela"
+            placeholder="Pregunta sobre el contexto actual…"
             value={side.draft}
             maxLength={4000}
             disabled={side.busy}
@@ -177,14 +190,16 @@ function SidePanel({
             }}
           />
           <InputGroupAddon align={inlineComposer ? "inline-end" : "block-end"}>
-            {!inlineComposer && <span className="text-muted-foreground text-xs">Independent Q&A · No tool execution</span>}
+            {!inlineComposer && (
+              <span className="text-muted-foreground text-xs">Preguntas aparte · No ejecuta herramientas</span>
+            )}
             {side.running ? (
               <InputGroupButton
                 className="ml-auto"
                 variant="destructive"
                 size="icon-xs"
                 onClick={() => void side.stop()}
-                aria-label="Stop bypass answer"
+                aria-label="Detener respuesta paralela"
               >
                 <SquareIcon />
               </InputGroupButton>
@@ -195,7 +210,7 @@ function SidePanel({
                 size="icon-xs"
                 onClick={() => void side.ask(side.draft)}
                 disabled={side.busy || !side.draft.trim() || !side.snapshot?.available}
-                aria-label="Send bypass issue"
+                aria-label="Enviar pregunta paralela"
               >
                 <ArrowUpIcon />
               </InputGroupButton>
@@ -204,19 +219,22 @@ function SidePanel({
         </InputGroup>
       </div>
       {inlineComposer && (
-        <div className="shrink-0 truncate px-3 pt-0.5 pb-1 text-muted-foreground text-xs">Independent Q&A · No tool execution</div>
+        <div className="shrink-0 truncate px-3 pt-0.5 pb-1 text-muted-foreground text-xs">
+          Preguntas aparte · No ejecuta herramientas
+        </div>
       )}
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Clear bypass history?</AlertDialogTitle>
+            <AlertDialogTitle>¿Borrar el historial de preguntas paralelas?</AlertDialogTitle>
             <AlertDialogDescription>
-              Delete this Agent's bypass Q&A and stop generating answer; main session and snapshot are retained.
+              Se eliminan las preguntas paralelas de este agente y se detiene la respuesta en curso; la sesión principal
+              y su copia se conservan.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void side.clear()}>Clear history</AlertDialogAction>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void side.clear()}>Borrar historial</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -254,8 +272,8 @@ export function SideQuestionWorkspace({
       <Drawer open={mobile && side.open && side.enabled} onOpenChange={side.setOpen}>
         <DrawerContent className="h-[85svh]">
           <DrawerHeader className="sr-only">
-            <DrawerTitle>Bypass question</DrawerTitle>
-            <DrawerDescription>{label} Independent Q&A of</DrawerDescription>
+            <DrawerTitle>Pregunta paralela</DrawerTitle>
+            <DrawerDescription>Preguntas aparte de {label}</DrawerDescription>
           </DrawerHeader>
           <SidePanel side={side} label={label} composerLayout={composerLayout} />
         </DrawerContent>

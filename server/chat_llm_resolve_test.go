@@ -8,9 +8,9 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// TestChatUnavailableReasonDistinguishesStates pins the operator-facing message
-// to the actual configuration state: nothing configured vs. configured-but-not-
-// activated must read differently so the user knows what to do.
+// TestChatUnavailableReasonDistinguishesStates ata el mensaje que ve el operador
+// al estado real de la configuración: «nada configurado» y «configurado pero sin
+// activar» deben leerse distinto para que el usuario sepa qué hacer.
 func TestChatUnavailableReasonDistinguishesStates(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
@@ -20,18 +20,18 @@ func TestChatUnavailableReasonDistinguishesStates(t *testing.T) {
 	td := t.TempDir()
 	s := New(context.Background(), m, td, td, td)
 
-	// Start from a clean profile table; other tests in the shared DB may have left rows.
+	// Se parte de una tabla de perfiles limpia; otras pruebas en la base de datos compartida pudieron dejar filas.
 	existing, _ := m.pg.ListProfiles()
 	for _, p := range existing {
 		if p.IsDefault {
-			// The active profile cannot be deleted directly; clear the flag first.
+			// El perfil activo no se puede eliminar directamente; primero se quita la marca.
 			_, _ = m.pg.Exec(`UPDATE llm_profiles SET is_default=false WHERE id=$1`, p.ID)
 		}
 		_ = m.pg.DeleteProfile(p.ID)
 	}
 
-	if reason := s.chatUnavailableReason(); !strings.Contains(reason, "尚未配置") {
-		t.Fatalf("no-profile reason=%q, want 尚未配置", reason)
+	if reason := s.chatUnavailableReason(); !strings.Contains(reason, "Todavía no hay un LLM") {
+		t.Fatalf("sin perfiles: reason=%q, se esperaba «Todavía no hay un LLM»", reason)
 	}
 
 	id, err := m.pg.SaveProfile(&db.LLMProfile{Name: "p1", Format: "anthropic", Model: "claude-x", APIKey: "sk-test"})
@@ -43,24 +43,24 @@ func TestChatUnavailableReasonDistinguishesStates(t *testing.T) {
 		_ = m.pg.DeleteProfile(id)
 	})
 
-	// Profile exists but is not activated.
-	if reason := s.chatUnavailableReason(); !strings.Contains(reason, "没有已激活") {
-		t.Fatalf("inactive reason=%q, want 没有已激活", reason)
+	// El perfil existe, pero no está activado.
+	if reason := s.chatUnavailableReason(); !strings.Contains(reason, "No hay una configuración de LLM activa") {
+		t.Fatalf("perfil inactivo: reason=%q, se esperaba «No hay una configuración de LLM activa»", reason)
 	}
 
-	// Once activated, the reason no longer claims a missing/inactive config.
+	// Una vez activado, el motivo deja de afirmar que la configuración falta o está inactiva.
 	if err := m.pg.SetActiveProfile(id); err != nil {
 		t.Fatal(err)
 	}
-	if reason := s.chatUnavailableReason(); strings.Contains(reason, "尚未配置") || strings.Contains(reason, "没有已激活") {
+	if reason := s.chatUnavailableReason(); strings.Contains(reason, "Todavía no hay un LLM") || strings.Contains(reason, "No hay una configuración de LLM activa") {
 		t.Fatalf("active reason=%q should not report missing/inactive", reason)
 	}
 }
 
-// TestResolveChatAgentHonoursConversationProfile is the regression guard for the
-// reported bug: a conversation that picked a valid profile must resolve a chat
-// agent even when NO global profile is active, so the send precheck stops
-// rejecting it with "LLM 未配置".
+// TestResolveChatAgentHonoursConversationProfile es la protección contra la regresión del
+// error reportado: una conversación que eligió un perfil válido debe resolver un agente de
+// chat aunque NINGÚN perfil global esté activo, para que la comprobación previa al envío deje de
+// rechazarla con «LLM sin configurar».
 func TestResolveChatAgentHonoursConversationProfile(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
@@ -70,9 +70,9 @@ func TestResolveChatAgentHonoursConversationProfile(t *testing.T) {
 	td := t.TempDir()
 	s := New(context.Background(), m, td, td, td)
 
-	// Force the global fallback to nil so a non-nil result can ONLY come from the
-	// conversation's own profile — this is exactly the situation the user hit
-	// (no usable global config) and isolates the fix from the test host's env.
+	// Se fuerza el respaldo global a nil para que un resultado distinto de nil SOLO pueda venir del
+	// perfil propio de la conversación. Es exactamente la situación del usuario
+	// (sin configuración global utilizable) y aísla la corrección del entorno de la máquina de pruebas.
 	s.cfgMu.Lock()
 	s.chatAgent = nil
 	s.cfgMu.Unlock()
@@ -83,14 +83,14 @@ func TestResolveChatAgentHonoursConversationProfile(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = m.pg.DeleteProfile(id) })
 
-	// A conversation that pinned this profile resolves a chat agent despite the
-	// nil global fallback; without the fix the send precheck rejected it outright.
+	// Una conversación que fijó este perfil resuelve un agente de chat pese al respaldo
+	// global nil; sin la corrección, la comprobación previa al envío la rechazaba de plano.
 	conv := &db.Conversation{AgentKey: "mainagent", LLMProfileID: &id}
 	if s.resolveChatAgent(conv) == nil {
 		t.Fatalf("resolveChatAgent(conversation with valid profile) = nil; global fallback wrongly gates the pick")
 	}
 
-	// With neither a pick nor a global fallback there is genuinely nothing to run.
+	// Sin una elección ni un respaldo global, realmente no hay nada que ejecutar.
 	if s.resolveChatAgent(&db.Conversation{AgentKey: "mainagent"}) != nil {
 		t.Fatalf("resolveChatAgent with neither pick nor global config should be nil")
 	}

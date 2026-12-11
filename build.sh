@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# ARTEX cross-platform release builder.
+# Generador de versiones de ARTEX para varias plataformas.
 #
-# The default mode builds one target and embeds the already-exported frontend.
-# `./build.sh --release` builds and packages all supported desktop/server targets.
+# Por defecto compila un solo destino e incluye el frontend ya exportado.
+# `./build.sh --release` compila y empaqueta todos los destinos de escritorio/servidor admitidos.
 #
-# Environment variables:
-#   ARTEX_TARGET_OS=linux             One target OS in single-target mode.
-#   ARTEX_TARGET_ARCH=amd64           One target arch in single-target mode.
-#   ARTEX_TARGETS=linux/amd64,...     Comma-separated targets for multi-target mode.
-#   ARTEX_BUILD_VERSION=v0.3.3        Version embedded in the binary and archive name.
-#   ARTEX_OUTPUT=/path/to/artex       Explicit binary path in single-target mode.
-#   ARTEX_OUTPUT_DIR=dist             Directory for default binary paths.
-#   ARTEX_PACKAGE=1                   Create a zip archive for each target.
-#   ARTEX_PACKAGE_DIR=dist            Directory for release archives.
-#   ARTEX_COMPRESS=off                UPX mode: off, auto, or required.
-#   ARTEX_UPX_ARGS="--best --lzma"    Arguments passed to UPX.
-#   ARTEX_SKIP_FRONTEND=1             Reuse server/webui/dist (for CI artifact builds).
-#   ARTEX_SKIP_NPM_CI=1               Skip npm ci while rebuilding the frontend.
-#   ARTEX_GOSUMDB=sum.golang.org      Go checksum database.
+# Variables de entorno:
+#   ARTEX_TARGET_OS=linux             Sistema de destino en modo de un solo destino.
+#   ARTEX_TARGET_ARCH=amd64           Arquitectura de destino en modo de un solo destino.
+#   ARTEX_TARGETS=linux/amd64,...     Destinos separados por comas para el modo múltiple.
+#   ARTEX_BUILD_VERSION=v0.3.3        Versión incluida en el binario y en el nombre del archivo.
+#   ARTEX_OUTPUT=/path/to/artex       Ruta explícita del binario en modo de un solo destino.
+#   ARTEX_OUTPUT_DIR=dist             Directorio de las rutas predeterminadas de los binarios.
+#   ARTEX_PACKAGE=1                   Crea un archivo zip por cada destino.
+#   ARTEX_PACKAGE_DIR=dist            Directorio de los archivos de la versión.
+#   ARTEX_COMPRESS=off                Modo de UPX: off, auto o required.
+#   ARTEX_UPX_ARGS="--best --lzma"    Argumentos que se pasan a UPX.
+#   ARTEX_SKIP_FRONTEND=1             Reutiliza server/webui/dist (para compilar con artefactos de CI).
+#   ARTEX_SKIP_NPM_CI=1               Omite npm ci al recompilar el frontend.
+#   ARTEX_GOSUMDB=sum.golang.org      Base de datos de sumas de verificación de Go.
 set -euo pipefail
 
 cd "$(cd "$(dirname "$0")" && pwd)"
@@ -29,19 +29,19 @@ die() { printf '\033[31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<'EOF'
-用法：
-  ./build.sh                         编译当前系统当前架构
-  ./build.sh --target linux/amd64   编译一个指定目标
-  ./build.sh --release               编译并打包全部支持的目标
+Uso:
+  ./build.sh                         compila para el sistema y la arquitectura actuales
+  ./build.sh --target linux/amd64   compila un destino concreto
+  ./build.sh --release               compila y empaqueta todos los destinos admitidos
 
-选项：
-  --release              构建 Linux、macOS、Windows 的 amd64/arm64 目标并生成 zip
-  --target OS/ARCH       设置单个目标，例如 windows/amd64
-  --upx                  强制使用 UPX 压缩二进制（可能影响部分 Linux 环境兼容性）
-  --no-compress          不使用 UPX，仅使用 Go linker 裁剪并压缩 zip
-  --help                 显示帮助
+Opciones:
+  --release              compila para Linux y macOS (amd64/arm64) y Windows (amd64), y genera los zip
+  --target OS/ARCH       define un único destino, por ejemplo windows/amd64
+  --upx                  fuerza la compresión con UPX (puede dar problemas en algunos entornos Linux)
+  --no-compress          no usa UPX; solo el recorte del enlazador de Go y la compresión zip
+  --help                 muestra esta ayuda
 
-多目标列表可通过 ARTEX_TARGETS 覆盖，例如：
+La lista de destinos se puede cambiar con ARTEX_TARGETS, por ejemplo:
   ARTEX_TARGETS=linux/amd64,windows/amd64 ./build.sh --release
 EOF
 }
@@ -59,7 +59,7 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     --target)
-      [ "$#" -ge 2 ] || die "--target 需要 OS/ARCH 参数"
+      [ "$#" -ge 2 ] || die "--target requiere un valor OS/ARCH"
       target_arg="$2"
       case "$target_arg" in
         */*)
@@ -67,7 +67,7 @@ while [ "$#" -gt 0 ]; do
           ARTEX_TARGET_ARCH="${target_arg##*/}"
           ARTEX_TARGETS="$target_arg"
           ;;
-        *) die "目标必须是 OS/ARCH，例如 linux/amd64" ;;
+        *) die "el destino debe ser OS/ARCH, por ejemplo linux/amd64" ;;
       esac
       shift 2
       ;;
@@ -83,11 +83,11 @@ while [ "$#" -gt 0 ]; do
       usage
       exit 0
       ;;
-    *) die "未知参数：$1（使用 --help 查看用法）" ;;
+    *) die "argumento desconocido: $1 (usa --help para ver la ayuda)" ;;
   esac
 done
 
-command -v go >/dev/null 2>&1 || die "未检测到 Go（项目需要 Go 1.26 或更高版本）"
+command -v go >/dev/null 2>&1 || die "no se encontró Go (se requiere Go 1.26 o superior)"
 
 ARTEX_GOSUMDB="${ARTEX_GOSUMDB:-sum.golang.org}"
 if [ -z "${ARTEX_BUILD_VERSION:-}" ]; then
@@ -97,7 +97,7 @@ if [ -z "${ARTEX_BUILD_VERSION:-}" ]; then
     ARTEX_BUILD_VERSION="dev"
   fi
 fi
-# Release tags are commonly passed as v0.3.3; keep the binary version consistent.
+# Los tags de versión suelen llegar como v0.3.3; se normaliza para que la versión del binario sea uniforme.
 ARTEX_BUILD_VERSION="${ARTEX_BUILD_VERSION#v}"
 ARTEX_OUTPUT_DIR="${ARTEX_OUTPUT_DIR:-dist}"
 ARTEX_PACKAGE_DIR="${ARTEX_PACKAGE_DIR:-$ARTEX_OUTPUT_DIR}"
@@ -112,16 +112,16 @@ else
 fi
 
 if [ "${ARTEX_SKIP_FRONTEND:-0}" = "1" ]; then
-  [ -d server/webui/dist ] || die "ARTEX_SKIP_FRONTEND=1 但 server/webui/dist 不存在"
+  [ -d server/webui/dist ] || die "ARTEX_SKIP_FRONTEND=1 pero no existe server/webui/dist"
 else
-  command -v npm >/dev/null 2>&1 || die "未检测到 npm（前端静态构建需要 Node.js/npm）"
-  command -v rsync >/dev/null 2>&1 || die "未检测到 rsync"
-  info "构建前端静态资源"
+  command -v npm >/dev/null 2>&1 || die "no se encontró npm (compilar el frontend requiere Node.js/npm)"
+  command -v rsync >/dev/null 2>&1 || die "no se encontró rsync"
+  info "Compilando los archivos estáticos del frontend"
   if [ "${ARTEX_SKIP_NPM_CI:-0}" != "1" ]; then
     (cd web && npm ci)
   fi
   (cd web && npm run build:static)
-  info "同步前端资源到 server/webui/dist"
+  info "Sincronizando el frontend con server/webui/dist"
   mkdir -p server/webui/dist
   rsync -a --delete web/out/ server/webui/dist/
 fi
@@ -131,18 +131,18 @@ compress_binary() {
   goos="$2"
   case "$ARTEX_COMPRESS" in
     0|off|false|none)
-      info "跳过 UPX：$binary"
+      info "Se omite UPX: $binary"
       return 0
       ;;
     auto|required|true|1) ;;
-    *) die "ARTEX_COMPRESS 必须是 off、auto 或 required" ;;
+    *) die "ARTEX_COMPRESS debe ser off, auto o required" ;;
   esac
 
   if ! command -v upx >/dev/null 2>&1; then
     if [ "$ARTEX_COMPRESS" = "required" ]; then
-      die "ARTEX_COMPRESS=required 但未检测到 upx"
+      die "ARTEX_COMPRESS=required pero no se encontró upx"
     fi
-    warn "未检测到 upx，保留 linker 压缩结果：$binary"
+    warn "no se encontró upx; se conserva el resultado del enlazador: $binary"
     return 0
   fi
 
@@ -152,13 +152,13 @@ compress_binary() {
   # shellcheck disable=SC2086
   if ! upx $upx_args -- "$binary"; then
     if [ "$ARTEX_COMPRESS" = "required" ]; then
-      die "UPX 压缩失败：$binary"
+      die "falló la compresión con UPX: $binary"
     fi
-    warn "UPX 不支持该目标格式，保留未压缩二进制：$binary"
+    warn "UPX no admite este formato; se conserva el binario sin comprimir: $binary"
     return 0
   fi
   after=$(wc -c < "$binary" | tr -d ' ')
-  ok "UPX 压缩完成：$binary (${before} -> ${after} bytes)"
+  ok "Compresión con UPX completada: $binary (${before} -> ${after} bytes)"
 }
 
 package_binary() {
@@ -169,12 +169,12 @@ package_binary() {
   package_root="${ARTEX_PACKAGE_DIR}/${package_name}"
   archive="${ARTEX_PACKAGE_DIR}/${package_name}.zip"
 
-  command -v zip >/dev/null 2>&1 || die "打包需要 zip"
+  command -v zip >/dev/null 2>&1 || die "se necesita zip para empaquetar"
   rm -rf "$package_root" "$archive"
   mkdir -p "$package_root"
   cp "$binary" "$package_root/"
-  # 守护启动脚本是正式入口：页面上的一键更新要靠它在进程退出后重新拉起，
-  # 直接跑 artex 本体的话更新完就再也起不来了。按目标系统只带对应的那一份。
+  # El script supervisor es la entrada oficial: la actualización desde la web depende de que relance el proceso al terminar;
+  # si se ejecuta artex directamente, no vuelve a arrancar tras actualizar. Solo se incluye el del sistema de destino.
   if [ "$goos" = "windows" ]; then
     cp start.bat "$package_root/"
   else
@@ -186,20 +186,20 @@ package_binary() {
   if [ -f README.md ]; then cp README.md "$package_root/"; fi
   (cd "$ARTEX_PACKAGE_DIR" && zip -q -r -9 "$(basename "$archive")" "$(basename "$package_root")")
   rm -rf "$package_root"
-  ok "Release 压缩包：$archive"
+  ok "Paquete de la Release: $archive"
 }
 
 build_target() {
   target="$1"
   case "$target" in
     */*) ;;
-    *) die "无效目标：$target（必须是 OS/ARCH）" ;;
+    *) die "destino no válido: $target (debe ser OS/ARCH)" ;;
   esac
   goos="${target%%/*}"
   goarch="${target##*/}"
   case "$goos" in
     linux|darwin|windows) ;;
-    *) die "不支持的系统：$goos（支持 linux、darwin、windows）" ;;
+    *) die "sistema no admitido: $goos (se admiten linux, darwin y windows)" ;;
   esac
 
   binary_name="artex"
@@ -211,7 +211,7 @@ build_target() {
   fi
   mkdir -p "$(dirname "$output")"
 
-  info "编译 ${goos}/${goarch}，版本 ${ARTEX_BUILD_VERSION}"
+  info "Compilando ${goos}/${goarch}, versión ${ARTEX_BUILD_VERSION}"
   GOSUMDB="$ARTEX_GOSUMDB" \
   CGO_ENABLED=0 \
   GOOS="$goos" \
@@ -226,7 +226,7 @@ build_target() {
   compress_binary "$output" "$goos"
   if command -v file >/dev/null 2>&1; then file "$output"; fi
   if [ "$ARTEX_PACKAGE" = "1" ]; then package_binary "$output" "$goos" "$goarch"; fi
-  ok "编译完成：$output"
+  ok "Compilación completada: $output"
 }
 
 write_checksums() {
@@ -237,10 +237,10 @@ write_checksums() {
   elif command -v shasum >/dev/null 2>&1; then
     (cd "$ARTEX_PACKAGE_DIR" && for archive in *.zip; do shasum -a 256 "$archive"; done > "$(basename "$checksum_file")")
   else
-    warn "未检测到 sha256sum 或 shasum，跳过 SHA256SUMS"
+    warn "no se encontró sha256sum ni shasum; se omite SHA256SUMS"
     return 0
   fi
-  ok "校验文件：$checksum_file"
+  ok "Archivo de verificación: $checksum_file"
 }
 
 mkdir -p "$ARTEX_OUTPUT_DIR"
@@ -250,7 +250,7 @@ old_ifs="$IFS"
 IFS=','
 read -r -a targets <<< "$ARTEX_TARGETS"
 IFS="$old_ifs"
-[ "${#targets[@]}" -gt 0 ] || die "ARTEX_TARGETS 不能为空"
+[ "${#targets[@]}" -gt 0 ] || die "ARTEX_TARGETS no puede estar vacío"
 for target in "${targets[@]}"; do
   target="${target//[[:space:]]/}"
   [ -n "$target" ] || continue
@@ -259,5 +259,5 @@ done
 
 if [ "$ARTEX_PACKAGE" = "1" ]; then
   write_checksums
-  info "Release 包已生成于：$ARTEX_PACKAGE_DIR"
+  info "Paquetes de la Release generados en: $ARTEX_PACKAGE_DIR"
 fi

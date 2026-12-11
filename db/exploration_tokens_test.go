@@ -55,15 +55,15 @@ func TestTokenStatsBySessionUsesCompleteIntentHistory(t *testing.T) {
 
 	appendResult(nil, "mainagent", 11, 12, 13, 14)
 	appendResult(nil, "planner", 21, 22, 23, 24)
-	// More than ActivityPage's default limit proves this aggregate reads the
-	// persisted history directly instead of summing the currently loaded page.
+	// Superar el límite predeterminado de ActivityPage demuestra que este agregado lee directamente el
+	// historial persistido en lugar de sumar la página cargada en ese momento.
 	const completedRuns = 205
 	for i := 0; i < completedRuns; i++ {
 		appendResult(&intentID, fmt.Sprintf("work#%d", i%3+1), 1, 2, 3, 4)
 	}
 
-	// All three rows remain part of the legacy worker/whole-task totals, but none
-	// represents a local Worker session and therefore none may create intent:*.
+	// Las tres filas siguen formando parte de los totales heredados por worker/de toda la tarea, pero ninguna
+	// representa una sesión de Worker local y, por lo tanto, ninguna puede crear intent:*.
 	appendResult(&factID, "work#fact", 31, 32, 33, 34)
 	appendResult(nil, "work#missing-node", 41, 42, 43, 44)
 	appendResult(&foreignIntentID, "work#foreign", 51, 52, 53, 54)
@@ -97,7 +97,7 @@ func TestTokenStatsBySessionUsesCompleteIntentHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(workers) != 8 { // main, planner, 3 executors, and the 3 deliberately invalid session rows
+	if len(workers) != 8 { // main, planner, 3 ejecutores y las 3 filas de sesión deliberadamente no válidas
 		t.Fatalf("legacy workers changed: got %d entries: %+v", len(workers), workers)
 	}
 	total, err := store.TokenTotal()

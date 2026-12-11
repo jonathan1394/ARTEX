@@ -19,13 +19,13 @@ import { api } from "@/lib/api";
 import type { FindingRetest } from "@/lib/types";
 
 const statusLabels = {
-  pending: "Waiting to start",
-  running: "Retesting",
-  completed: "Completed",
-  failed: "Retest failed",
-  stopped: "Stopped",
+  pending: "En espera",
+  running: "Revalidando",
+  completed: "Completada",
+  failed: "Error en la revalidación",
+  stopped: "Detenida",
 };
-const verdictLabels = { reproduced: "Reproducible", fixed: "Resolved", inconclusive: "Cannot confirm" };
+const verdictLabels = { reproduced: "Reproducible", fixed: "Corregida", inconclusive: "No concluyente" };
 
 function active(r: FindingRetest) {
   return r.status === "pending" || r.status === "running";
@@ -84,21 +84,23 @@ export function FindingRetestPanel({
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1.5">
-          <CardTitle>Vulnerability retest</CardTitle>
-          <CardDescription>Validate current state in separate session; preserve each retest's conclusion and evidence.</CardDescription>
+          <CardTitle>Revalidación de vulnerabilidades</CardTitle>
+          <CardDescription>
+            Verifica el estado actual en una sesión aparte y conserva la conclusión y la evidencia de cada revalidación.
+          </CardDescription>
         </div>
         {running?.conversation_id != null ? (
           <Button asChild variant="outline" size="sm">
-            <Link href={`/chat?c=${running.conversation_id}`} title="View ongoing retest session">
+            <Link href={`/chat?c=${running.conversation_id}`} title="Ver la sesión de revalidación en curso">
               <Spinner data-icon="inline-start" aria-hidden="true" />
-              Retesting
+              Revalidando
             </Link>
           </Button>
         ) : null}
         {!running && !readOnly ? (
           <Button size="sm" onClick={() => setOpen(true)} disabled={items === null || !!error}>
             <RotateCcwIcon data-icon="inline-start" />
-            Start retest
+            Iniciar revalidación
           </Button>
         ) : null}
       </CardHeader>
@@ -106,9 +108,9 @@ export function FindingRetestPanel({
         {error ? (
           <Alert variant="destructive">
             <AlertDescription>
-              Failed to load retest records: {error}
+              No se pudieron cargar las revalidaciones: {error}
               <Button variant="outline" size="sm" onClick={() => void load()}>
-                Retry
+                Reintentar
               </Button>
             </AlertDescription>
           </Alert>
@@ -117,8 +119,10 @@ export function FindingRetestPanel({
         {!error && items?.length === 0 ? (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>No retest records</EmptyTitle>
-              <EmptyDescription>After remediation, you may start retest and compare new vs. old evidence.</EmptyDescription>
+              <EmptyTitle>Sin revalidaciones</EmptyTitle>
+              <EmptyDescription>
+                Después de corregirla, puedes iniciar una revalidación y comparar la evidencia nueva con la anterior.
+              </EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : null}
@@ -134,14 +138,14 @@ export function FindingRetestPanel({
                       : statusLabels[item.status]}
                   </Badge>
                   <span className="text-muted-foreground text-xs">
-                    #{item.id} · {new Date(item.created_at).toLocaleString("zh-CN")}
+                    #{item.id} · {new Date(item.created_at).toLocaleString("es-419")}
                   </span>
                   {item.conversation_id != null ? (
                     <Button asChild variant="ghost" size="sm" className="ml-auto">
-                      <Link href={`/chat?c=${item.conversation_id}`}>View session</Link>
+                      <Link href={`/chat?c=${item.conversation_id}`}>Ver sesión</Link>
                     </Button>
                   ) : (
-                    <span className="text-muted-foreground text-xs">Session deleted</span>
+                    <span className="text-muted-foreground text-xs">Sesión eliminada</span>
                   )}
                 </div>
                 {item.status === "completed" && item.summary ? (
@@ -152,12 +156,12 @@ export function FindingRetestPanel({
                 ) : null}
                 {item.notes ? (
                   <p className="whitespace-pre-wrap break-words text-muted-foreground text-xs">
-                    Additional notes: {item.notes}
+                    Nota adicional: {item.notes}
                   </p>
                 ) : null}
                 {item.status === "completed" && item.evidence ? (
                   <details className="min-w-0">
-                    <summary className="cursor-pointer text-sm">Retest evidence</summary>
+                    <summary className="cursor-pointer text-sm">Evidencia de la revalidación</summary>
                     <div className="mt-3 overflow-x-auto">
                       <Markdown text={item.evidence} />
                     </div>

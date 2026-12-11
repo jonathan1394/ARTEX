@@ -12,9 +12,10 @@ import (
 	"time"
 )
 
-// CompleteTaskArchive performs the hot-store compaction only after the external
-// package has been fully written and checksummed. The task/exploration rows remain
-// as minimal ID stubs; all heavyweight task-owned rows move into the package.
+// CompleteTaskArchive compacta el almacén caliente solo después de que el paquete externo se haya
+// escrito por completo y se haya calculado su suma de verificación. Las filas de tarea/exploración
+// quedan como registros mínimos con solo el ID; todas las filas pesadas que pertenecen a la tarea
+// pasan al paquete.
 func (d *DB) CompleteTaskArchive(
 	archiveID int64,
 	snapshot *TaskArchiveSnapshot,
@@ -60,7 +61,7 @@ WHERE relation.source_task_id=$1 LIMIT 1`, taskID).Scan(&dependent)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	// Prevent task/asset ownership from changing while exclusivity is rechecked.
+	// Evita que cambie la pertenencia de tareas/activos mientras se vuelve a comprobar la exclusividad.
 	if _, err := tx.Exec(`LOCK TABLE assets, exploration_anchors IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 		return err
 	}
@@ -137,15 +138,15 @@ WHERE id=$1`, archiveID, ArchiveReady, archivePath, sha256, originalSize, compre
 	return tx.Commit()
 }
 
-// RestoreTaskArchive restores PostgreSQL rows from a verified manifest. It is
-// idempotent for accounting/traffic retry scenarios and returns non-fatal
-// warnings for global objects that intentionally are not recreated.
+// RestoreTaskArchive restaura las filas de PostgreSQL a partir de un manifiesto verificado. Es
+// idempotente en escenarios de reintento de contabilidad/tráfico y devuelve advertencias no fatales
+// para los objetos globales que intencionalmente no se vuelven a crear.
 func (d *DB) RestoreTaskArchive(archiveID int64, snapshot *TaskArchiveSnapshot, remainingTimeoutSeconds int64) ([]string, error) {
 	return d.restoreTaskArchive(archiveID, snapshot, remainingTimeoutSeconds, nil)
 }
 
-// RestoreTaskArchiveWithLLMRecords restores a v2 package whose heavyweight LLM
-// record history is stored as a sequence of JSON objects outside manifest.json.
+// RestoreTaskArchiveWithLLMRecords restaura un paquete v2 cuyo pesado historial de registros de LLM
+// se almacena como una secuencia de objetos JSON fuera de manifest.json.
 func (d *DB) RestoreTaskArchiveWithLLMRecords(
 	archiveID int64,
 	snapshot *TaskArchiveSnapshot,
@@ -201,8 +202,8 @@ WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID
 	}
 	warnings = append(warnings, assetWarnings...)
 
-	// The task row exists as an archived stub. Restore its global references only
-	// when the current instance still owns them; never recreate categories/profiles.
+	// La fila de la tarea existe como registro mínimo archivado. Restaura sus referencias globales solo
+	// cuando la instancia actual aún las posee; nunca vuelvas a crear categorías/perfiles.
 	taskRows, err := decodeArchiveRows(snapshot.Tables["tasks"])
 	if err != nil || len(taskRows) != 1 {
 		return nil, fmt.Errorf("restore task row: expected one row: %w", err)
@@ -211,18 +212,18 @@ WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID
 	categoryID, _ := jsonInt64(taskRow["category_id"])
 	if categoryID > 0 && !rowExists(tx, "task_categories", categoryID) {
 		taskRow["category_id"] = nil
-		warnings = append(warnings, fmt.Sprintf("任务分类 %d 已删除，已恢复为未分类", categoryID))
+		warnings = append(warnings, fmt.Sprintf("La categoría de tareas %d se eliminó; la tarea se restauró sin categoría", categoryID))
 	}
 	companyID, _ := jsonInt64(taskRow["company_id"])
 	if companyID > 0 && !rowExists(tx, "companies", companyID) {
 		taskRow["company_id"] = nil
-		warnings = append(warnings, fmt.Sprintf("任务企业 %d 已删除，企业关联已跳过", companyID))
+		warnings = append(warnings, fmt.Sprintf("La empresa %d de la tarea se eliminó; se omitió la asociación", companyID))
 	}
 	for _, key := range []string{"llm_profile_id", "active_llm_profile_id"} {
 		profileID, _ := jsonInt64(taskRow[key])
 		if profileID > 0 && !rowExists(tx, "llm_profiles", profileID) {
 			taskRow[key] = nil
-			warnings = append(warnings, fmt.Sprintf("LLM 配置 %d 已删除，已从任务配置中移除", profileID))
+			warnings = append(warnings, fmt.Sprintf("La configuración de LLM %d se eliminó; se quitó de la configuración de la tarea", profileID))
 		}
 	}
 	if err := restoreExplorationStub(tx, snapshot.Tables["explorations"], expID); err != nil {
@@ -240,8 +241,9 @@ WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID
 	if err != nil {
 		return nil, err
 	}
-	// Insert graph rows in foreign-key order. The archived stub has no graph rows,
-	// so an ID conflict signals external corruption and must stop the restore.
+	// Inserta las filas del grafo en el orden de las claves foráneas. El registro mínimo archivado no
+	// tiene filas de grafo, así que un conflicto de ID indica corrupción externa y debe detener la
+	// restauración.
 	for _, table := range []string{"exploration_nodes", "exploration_edges", "exploration_anchors", "task_constraints", "activity"} {
 		if err := insertArchiveRows(tx, table, remappedTables[table]); err != nil {
 			return nil, fmt.Errorf("restore %s: %w", table, err)
@@ -362,8 +364,9 @@ func rowExists(tx *sql.Tx, table string, id int64) bool {
 }
 
 func insertArchiveRows(tx *sql.Tx, table string, raw json.RawMessage) error {
-	// json_populate_recordset inserts NULL for absent columns, bypassing SQL
-	// defaults. Preserve compatibility with v3 archives predating side memory.
+	// json_populate_recordset inserta NULL en las columnas ausentes y pasa por alto los valores
+	// predeterminados de SQL. Mantén la compatibilidad con los archivos v3 anteriores a la memoria
+	// lateral.
 	if (table == "side_question_sessions" || table == "side_question_requests") && len(raw) > 0 {
 		var rows []map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &rows); err != nil {
@@ -445,7 +448,7 @@ func restoreArchiveAssets(tx *sql.Tx, taskID int64, raw json.RawMessage) (map[in
 		if companyID, ok := jsonInt64(row["company_id"]); ok && companyID > 0 && !rowExists(tx, "companies", companyID) {
 			row["company_id"] = nil
 			row["company_source"] = "explicit"
-			warnings = append(warnings, fmt.Sprintf("资产 %d 的企业 %d 已删除，已恢复为未归属", oldID, companyID))
+			warnings = append(warnings, fmt.Sprintf("El activo %d pertenecía a la empresa %d, que se eliminó; se restauró sin atribuir", oldID, companyID))
 		}
 		if existing, found, err := findArchiveAssetNaturalID(tx, row); err != nil {
 			return nil, nil, err
@@ -462,7 +465,7 @@ func restoreArchiveAssets(tx *sql.Tx, taskID int64, raw json.RawMessage) (map[in
 				return nil, nil, err
 			}
 			row["id"] = candidate
-			warnings = append(warnings, fmt.Sprintf("资产 ID %d 已被占用，恢复为 %d", oldID, candidate))
+			warnings = append(warnings, fmt.Sprintf("El ID de activo %d ya está en uso; se restauró como %d", oldID, candidate))
 		}
 		row["task_ids"] = mergeJSONTaskID(row["task_ids"], taskID)
 		assetRaw, _ := json.Marshal(row)
@@ -603,7 +606,7 @@ func restoreTaskRelations(tx *sql.Tx, taskID int64, raw json.RawMessage) ([]stri
 	for _, row := range rows {
 		sourceID, ok := jsonInt64(row["source_task_id"])
 		if !ok || !liveTaskExists(tx, sourceID) {
-			warnings = append(warnings, fmt.Sprintf("来源任务 %d 不可用，继承关系已跳过", sourceID))
+			warnings = append(warnings, fmt.Sprintf("La tarea de origen %d no está disponible; se omitió la herencia", sourceID))
 			continue
 		}
 		created, _ := row["created_at"].(string)
@@ -623,7 +626,7 @@ func restoreTaskScopes(tx *sql.Tx, raw json.RawMessage) ([]string, error) {
 	kept := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		if companyID, ok := jsonInt64(row["company_id"]); ok && companyID > 0 && !rowExists(tx, "companies", companyID) {
-			warnings = append(warnings, fmt.Sprintf("企业 %d 已删除，关联范围已跳过", companyID))
+			warnings = append(warnings, fmt.Sprintf("La empresa %d se eliminó; se omitió el alcance asociado", companyID))
 			continue
 		}
 		kept = append(kept, row)
@@ -646,7 +649,7 @@ func restoreTaskLLMProfiles(tx *sql.Tx, raw json.RawMessage) ([]string, error) {
 	for _, row := range rows {
 		profileID, ok := jsonInt64(row["profile_id"])
 		if !ok || !rowExists(tx, "llm_profiles", profileID) {
-			warnings = append(warnings, fmt.Sprintf("LLM 配置 %d 已删除，配置链项已跳过", profileID))
+			warnings = append(warnings, fmt.Sprintf("La configuración de LLM %d se eliminó; se omitió ese elemento de la cadena", profileID))
 			continue
 		}
 		taskID, _ := jsonInt64(row["task_id"])
@@ -672,27 +675,27 @@ func restoreInterceptRows(tx *sql.Tx, raw json.RawMessage) error {
 		return err
 	}
 	for _, row := range rows {
-		// Archives predating approval snapshots lack this NOT NULL column.
+		// Los archivos anteriores a las instantáneas de aprobación no tienen esta columna NOT NULL.
 		if source, _ := row["decision_source"].(string); source == "" {
 			source = "unknown"
 			if row["rule_id"] != nil {
 				source = "rule"
-			} else if reason, _ := row["reason"].(string); strings.HasPrefix(reason, "[模型]") {
+			} else if reason, _ := row["reason"].(string); strings.HasPrefix(reason, "[Modelo]") || strings.HasPrefix(reason, "[模型]") {
 				source = "model"
 			}
 			row["decision_source"] = source
 		}
 		if status, _ := row["status"].(string); status == "pending" {
 			row["status"] = "timeout"
-			row["reason"] = "任务归档期间审批已超时"
+			row["reason"] = "La aprobación agotó su tiempo mientras la tarea estaba archivada"
 			row["decided_at"] = time.Now().UTC()
 			if audit, ok := row["audit"].(map[string]any); ok {
 				audit["effective_action"] = "deny"
-				audit["decision_reason"] = "任务归档期间审批已超时"
+				audit["decision_reason"] = "La aprobación agotó su tiempo mientras la tarea estaba archivada"
 				audit["execution_status"] = "not_executed"
 			}
 		} else if audit, ok := row["audit"].(map[string]any); ok && audit["execution_status"] == "awaiting_result" {
-			// An archived run cannot resume its former result callback.
+			// Una ejecución archivada no puede reanudar su antiguo callback de resultado.
 			audit["execution_status"] = "unknown"
 		}
 	}
@@ -717,8 +720,8 @@ func nilIfEmptyString(value string) any {
 	return value
 }
 
-// CompleteTaskArchiveRestore removes compact metadata after every external
-// component has been verified and the package has been consumed.
+// CompleteTaskArchiveRestore elimina los metadatos compactos después de que se hayan verificado
+// todos los componentes externos y se haya consumido el paquete.
 func (d *DB) CompleteTaskArchiveRestore(archiveID int64) error {
 	res, err := d.Exec(`DELETE FROM task_archives archive USING tasks task
 WHERE archive.id=$1 AND archive.task_id=task.id AND task.deleted_at IS NULL AND task.archived_at IS NULL`, archiveID)
@@ -732,8 +735,9 @@ WHERE archive.id=$1 AND archive.task_id=task.id AND task.deleted_at IS NULL AND 
 	return nil
 }
 
-// DeleteTaskArchiveStub permanently removes the cold task after its package has
-// been staged for deletion. Dependency protection is rechecked transactionally.
+// DeleteTaskArchiveStub elimina definitivamente la tarea fría después de que su paquete se haya
+// preparado para la eliminación. La protección de dependencias se vuelve a comprobar dentro de la
+// transacción.
 func (d *DB) DeleteTaskArchiveStub(archiveID int64) error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -770,8 +774,8 @@ WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID
 	return tx.Commit()
 }
 
-// ArchivedAggregateStats returns compact summaries used by global dashboards so
-// cold data does not disappear from historical totals.
+// ArchivedAggregateStats devuelve los resúmenes compactos que usan los paneles globales, para que
+// los datos fríos no desaparezcan de los totales históricos.
 func (d *DB) ArchivedAggregateStats() ([]json.RawMessage, error) {
 	rows, err := d.Query(`SELECT archive.aggregate_stats
 FROM task_archives archive

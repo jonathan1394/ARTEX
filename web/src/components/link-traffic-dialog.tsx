@@ -66,7 +66,7 @@ export function LinkTrafficDialog({
         selected.finding_id,
         trafficIds.map((traffic_id) => ({ traffic_id })),
       );
-      toast.success(`Associated ${trafficIds.length} Traffic entries to vulnerability #${selected.finding_id}`);
+      toast.success(`${trafficIds.length} registros de tráfico asociados a la vulnerabilidad #${selected.finding_id}`);
       onBound();
       onClose();
     } catch (e) {
@@ -84,15 +84,18 @@ export function LinkTrafficDialog({
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Link to Vulnerability</DialogTitle>
-          <DialogDescription>Apply selected {trafficIds.length} Save traffic entries as evidence for existing vulnerability.</DialogDescription>
+          <DialogTitle>Asociar a una vulnerabilidad</DialogTitle>
+          <DialogDescription>
+            Guarda los {trafficIds.length} registros de tráfico seleccionados como evidencia de una vulnerabilidad
+            existente.
+          </DialogDescription>
         </DialogHeader>
         <FieldGroup>
           <Field>
-            <FieldLabel htmlFor="link-finding-query">Find vulnerability</FieldLabel>
+            <FieldLabel htmlFor="link-finding-query">Buscar vulnerabilidad</FieldLabel>
             <Input
               id="link-finding-query"
-              placeholder="Name / Summary / Vulnerability Category"
+              placeholder="Nombre / resumen / tipo de vulnerabilidad"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -126,16 +129,16 @@ export function LinkTrafficDialog({
           ))}
           {!data?.items.length ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
-              {loading ? "Loading...…" : "No matching vulnerability, please register one first"}
+              {loading ? "Cargando…" : "Ninguna vulnerabilidad coincide; primero registra una"}
             </p>
           ) : null}
         </div>
         <div className="flex items-center justify-between gap-2">
           <Button variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => setPage((p) => p - 1)}>
-            Previous page
+            Página anterior
           </Button>
           <span className="text-xs">
-            Page {page} Page · Total {data?.total ?? 0} items
+            Página {page} · {data?.total ?? 0} en total
           </span>
           <Button
             variant="outline"
@@ -143,18 +146,20 @@ export function LinkTrafficDialog({
             disabled={loading || page * 20 >= (data?.total ?? 0)}
             onClick={() => setPage((p) => p + 1)}
           >
-            Next page
+            Página siguiente
           </Button>
         </div>
         <p className="text-sm">
-          {selected ? `Selected vulnerability: #${selected.finding_id} ${selected.name || selected.vulnclass}` : "Please select a vulnerability"}
+          {selected
+            ? `Vulnerabilidad seleccionada: #${selected.finding_id} ${selected.name || selected.vulnclass}`
+            : "Selecciona una vulnerabilidad"}
         </p>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>
-            Cancel
+            Cancelar
           </Button>
           <Button disabled={busy || !selected} onClick={() => void save()}>
-            {busy ? "Saving...…" : "Confirm association"}
+            {busy ? "Guardando…" : "Confirmar asociación"}
           </Button>
         </DialogFooter>
       </DialogContent>

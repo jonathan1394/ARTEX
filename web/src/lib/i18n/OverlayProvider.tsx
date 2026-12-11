@@ -59,13 +59,13 @@ function createTextWalker(root: Node): TreeWalker {
 }
 
 function translateContent(text: string): string {
-  // 1. Exact full-node match first (or trimmed match)
+  // 1. Primero, coincidencia exacta del nodo completo (o sin espacios al borde)
   const translated = translateTextNode(text);
   if (translated !== text) {
     return translated;
   }
 
-  // 2. Regex split on sentence boundaries only if trivial
+  // 2. División con regex en los límites de oración solo si es trivial
   if (text.includes(". ") || text.includes("? ") || text.includes("! ") || text.includes("; ")) {
     const parts = text.split(/(?<=[.!?])\s+/);
     if (parts.length > 1) {
@@ -115,7 +115,7 @@ export function OverlayProvider({ children }: OverlayProviderProps) {
   }, []);
 
   useEffect(() => {
-    if (!hydrated || locale !== "zh" || typeof document === "undefined") {
+    if (!hydrated || locale === "es" || typeof document === "undefined") {
       return;
     }
 
@@ -133,7 +133,7 @@ export function OverlayProvider({ children }: OverlayProviderProps) {
         activeWalker = createTextWalker(document.body);
       }
 
-      // Temporarily disconnect observer while swapping text nodes to prevent recursion
+      // Desconecta temporalmente el observer mientras se cambian los nodos de texto, para evitar recursión
       if (observer) {
         observer.disconnect();
       }

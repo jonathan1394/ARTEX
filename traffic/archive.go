@@ -13,9 +13,10 @@ import (
 	"strings"
 )
 
-// ArchiveSnapshot is the portable traffic subset embedded in one task archive.
-// Large content-addressed bodies are copied alongside this manifest rather than
-// base64-encoded, preserving deduplication and allowing the tar writer to stream.
+// ArchiveSnapshot es el subconjunto portable del tráfico incluido en el archivo de una tarea.
+// Los cuerpos grandes direccionados por contenido se copian junto a este manifiesto en lugar
+// de codificarse en base64, lo que conserva la deduplicación y permite que el escritor de tar
+// trabaje en stream.
 type ArchiveSnapshot struct {
 	Version   int               `json:"version"`
 	Exchanges []ArchiveExchange `json:"exchanges"`
@@ -41,9 +42,9 @@ type ArchiveExchange struct {
 	RespBlob    string `json:"resp_blob,omitempty"`
 }
 
-// ExportHosts writes an exact-host snapshot to dir. It holds the traffic writer
-// lock while reading SQLite and blobs, so each body and its index row come from
-// one consistent point in time.
+// ExportHosts escribe en dir una instantánea de hosts exactos. Mantiene el lock de escritura
+// del tráfico mientras lee SQLite y los blobs, de modo que cada cuerpo y su fila del índice
+// provienen de un mismo instante consistente.
 func (t *Traffic) ExportHosts(hosts []string, dir string) (int64, error) {
 	if t == nil || len(hosts) == 0 {
 		return 0, nil
@@ -127,8 +128,8 @@ FROM exchange_bodies WHERE id=?`, item.ID).Scan(&item.ReqHead, &item.ReqBody, &r
 	return int64(len(snapshot.Exchanges)), nil
 }
 
-// ImportArchive imports only missing exchange IDs. Current hot rows always win,
-// and repeated restore attempts are safe after a partial external failure.
+// ImportArchive importa solo los ID de intercambio que faltan. Las filas activas actuales
+// siempre tienen prioridad, y repetir la restauración tras un fallo externo parcial es seguro.
 func (t *Traffic) ImportArchive(dir string) (int64, error) {
 	if t == nil {
 		return 0, nil

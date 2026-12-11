@@ -1,23 +1,23 @@
-# Used to produce the ARTEX English UI build.
+# Se usó para generar la versión en inglés de la interfaz de ARTEX.
 import json, subprocess, time, os
 
 BASE = os.environ.get("ARTEX_I18N_BASE", "/Users/sungminnetworks/prj/ARTEX-web-en")
 DB = os.path.join(BASE, "db")
 
 def run_agy(prompt, timeout=2400):
-    """Run agy with model fallback: gpt-oss-120b-medium -> gemini-3.8-flash-low."""
+    """Ejecuta agy con modelo de respaldo: gpt-oss-120b-medium -> gemini-3.8-flash-low."""
     models = ["gpt-oss-120b-medium", "gemini-3.8-flash-low"]
     for m in models:
         cmd = ["agy", "--model", m, "--dangerously-skip-permissions", "-p", prompt]
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=BASE)
         except subprocess.TimeoutExpired:
-            print(f"[{m}] timeout", flush=True)
+            print(f"[{m}] tiempo límite agotado", flush=True)
             continue
         out = (r.stdout or "").strip()
         if out:
             return out, m
-        print(f"[{m}] empty", flush=True)
+        print(f"[{m}] salida vacía", flush=True)
     return "", None
 
 rows = json.load(open(os.path.join(DB, "prompts.json"), encoding='utf-8'))
@@ -25,7 +25,7 @@ outp = os.path.join(DB, "prompts_en.json")
 done = {}
 if os.path.exists(outp):
     done = json.load(open(outp, encoding='utf-8'))
-print(f"total={len(rows)} cached={len(done)}", flush=True)
+print(f"total={len(rows)} en caché={len(done)}", flush=True)
 
 def one(text, key):
     prompt = (
@@ -38,7 +38,7 @@ def one(text, key):
     for attempt in range(3):
         out, used = run_agy(prompt, timeout=2400)
         if used == "gemini-3.8-flash-low":
-            print(f"  [{key}] fallback model in use", flush=True)
+            print(f"  [{key}] se está usando el modelo de respaldo", flush=True)
         if out.startswith("{"):
             import json as _j
             best = ""
@@ -52,18 +52,18 @@ def one(text, key):
             out = best.strip()
         if len(out) > len(text) * 0.35:
             return out
-        print(f"  [{key}] retry {attempt+1} (len {len(out)} vs {len(text)})", flush=True)
+        print(f"  [{key}] reintento {attempt+1} (longitud {len(out)} frente a {len(text)})", flush=True)
         time.sleep(3)
     return None
 
 for key, pid, text in rows:
     if pid in done: continue
-    print(f"translating {key} (id {pid}, {len(text)} chars)...", flush=True)
+    print(f"traduciendo {key} (id {pid}, {len(text)} caracteres)...", flush=True)
     en = one(text, key)
     if en:
         done[pid] = {"key": key, "en": en}
         json.dump(done, open(outp, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
         print(f"  -> OK", flush=True)
     else:
-        print(f"  -> FAILED", flush=True)
-print("ALL DONE", len(done), "/", len(rows), flush=True)
+        print(f"  -> FALLÓ", flush=True)
+print("TODO LISTO", len(done), "/", len(rows), flush=True)

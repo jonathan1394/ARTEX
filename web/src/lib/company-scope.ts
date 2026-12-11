@@ -96,14 +96,14 @@ function domainHostname(value: string): string | null {
 
 export function companyScopeRuleError(rule: CompanyScopeRule): string {
   const value = rule.value.trim();
-  if (!value) return "Enter range value";
+  if (!value) return "Ingresa el valor del rango";
   if (Array.from(value).length > MAX_COMPANY_SCOPE_VALUE_LENGTH) {
-    return `Maximum ${MAX_COMPANY_SCOPE_VALUE_LENGTH} characters`;
+    return `Máximo ${MAX_COMPANY_SCOPE_VALUE_LENGTH} caracteres`;
   }
   if (rule.kind === "domain") {
-    if (/\s/.test(value)) return "Enter a valid domain without spaces or URL";
+    if (/\s/.test(value)) return "Ingresa un dominio válido, sin espacios ni URL";
     const hostname = domainHostname(value);
-    if (!hostname || ipVersion(hostname) !== null) return "Enter a valid domain or URL";
+    if (!hostname || ipVersion(hostname) !== null) return "Ingresa un dominio o URL válido";
     const labels = hostname.split(".");
     if (
       hostname.length > 253 ||
@@ -113,20 +113,20 @@ export function companyScopeRuleError(rule: CompanyScopeRule): string {
           !label || label.length > 63 || label.startsWith("-") || label.endsWith("-") || !/^[a-z0-9-]+$/i.test(label),
       )
     ) {
-      return "Enter a valid domain or URL";
+      return "Ingresa un dominio o URL válido";
     }
   }
-  if (rule.kind === "ip" && ipVersion(value) === null) return "Enter valid IP";
+  if (rule.kind === "ip" && ipVersion(value) === null) return "Ingresa una IP válida";
   if (rule.kind === "cidr") {
     const separator = value.lastIndexOf("/");
-    if (separator <= 0) return "Enter CIDR block";
+    if (separator <= 0) return "Ingresa un segmento CIDR";
     const address = value.slice(0, separator);
     const prefixText = value.slice(separator + 1);
     const version = ipVersion(address);
-    if (version === null || !/^\d+$/.test(prefixText)) return "Enter CIDR block";
+    if (version === null || !/^\d+$/.test(prefixText)) return "Ingresa un segmento CIDR";
     const prefix = Number(prefixText);
-    if (version === 4 && (prefix < 16 || prefix > 32)) return "IPv4 Prefix must be /16 to /32";
-    if (version === 6 && (prefix < 32 || prefix > 128)) return "IPv6 Network prefix must be /32 to /128";
+    if (version === 4 && (prefix < 16 || prefix > 32)) return "El prefijo IPv4 debe estar entre /16 y /32";
+    if (version === 6 && (prefix < 32 || prefix > 128)) return "El prefijo IPv6 debe estar entre /32 y /128";
   }
   return "";
 }
@@ -138,7 +138,7 @@ export function classifyCompanyScopeLine(
 ): CompanyScopeTextIssue {
   const value = raw.trim();
   if (Array.from(value).length > MAX_COMPANY_SCOPE_VALUE_LENGTH) {
-    return { line, error: `Maximum ${MAX_COMPANY_SCOPE_VALUE_LENGTH} characters` };
+    return { line, error: `Máximo ${MAX_COMPANY_SCOPE_VALUE_LENGTH} caracteres` };
   }
   if (preservedRule) {
     const rule = { kind: preservedRule.kind, value };
@@ -156,7 +156,7 @@ export function classifyCompanyScopeLine(
     return error ? { line, error } : { line, rule };
   }
   if (ipVersion(value) !== null) return { line, rule: { kind: "ip", value } };
-  if (looksLikeIPAddress(value)) return { line, error: "Enter valid IP" };
+  if (looksLikeIPAddress(value)) return { line, error: "Ingresa una IP válida" };
 
   const looksLikeDomain = value.includes("://") || (!/\s/.test(value) && value.includes("."));
   if (looksLikeDomain) {

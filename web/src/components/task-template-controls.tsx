@@ -44,7 +44,8 @@ interface TemplateDraft {
   interceptRules: AssetInterceptRuleInput[];
 }
 
-// TemplateSeed 是「另存为模板」时从创建表单带入的初值。
+// TemplateSeed son los valores iniciales que trae el formulario de creación al «Guardar como
+// plantilla».
 type TemplateSeed = Pick<TemplateDraft, "description" | "goal" | "categoryID" | "interceptRules">;
 
 interface TaskTemplateManagerProps {
@@ -151,7 +152,7 @@ function TaskTemplateManager({
         .filter((r) => r.pattern !== ""),
     };
     if (!input.name || !input.description || !input.goal) {
-      toast.error("Please fill in template name, description, and target");
+      toast.error("Completa el nombre, la descripción y el objetivo de la plantilla");
       return;
     }
     setSaving(true);
@@ -161,15 +162,15 @@ function TaskTemplateManager({
         onCreated(created);
         setSelectedID(created.id);
         setDraft(templateDraft(created));
-        toast.success("Template created");
+        toast.success("Plantilla creada");
       } else {
         const updated = await api.updateTaskTemplate(selectedID, input);
         onUpdated(updated);
         setDraft(templateDraft(updated));
-        toast.success("Template updated");
+        toast.success("Plantilla actualizada");
       }
     } catch (error) {
-      toast.error(`Save failed: ${(error as Error).message}`);
+      toast.error(`No se pudo guardar: ${(error as Error).message}`);
     } finally {
       setSaving(false);
     }
@@ -190,35 +191,38 @@ function TaskTemplateManager({
         startNew();
       }
       setDeleteOpen(false);
-      toast.success("Template deleted");
+      toast.success("Plantilla eliminada");
     } catch (error) {
-      toast.error(`Delete failed: ${(error as Error).message}`);
+      toast.error(`No se pudo eliminar: ${(error as Error).message}`);
     } finally {
       setDeleting(false);
     }
   }
 
-  let saveLabel = saving ? "Saving..." : "Save changes";
-  if (!saving && selectedID == null) saveLabel = "Create template";
+  let saveLabel = saving ? "Guardando..." : "Guardar cambios";
+  if (!saving && selectedID == null) saveLabel = "Crear plantilla";
 
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent className="grid h-full w-full! max-w-none! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:w-[48rem]! sm:max-w-[48rem]!">
           <SheetHeader className="border-b px-6 py-5">
-            <SheetTitle>Task template management</SheetTitle>
-            <SheetDescription>Template saves description, target, classification, and task-level block/allow rules; changes won’t affect existing tasks.</SheetDescription>
+            <SheetTitle>Gestión de plantillas de tareas</SheetTitle>
+            <SheetDescription>
+              La plantilla guarda la descripción, el objetivo, la categoría y las reglas de bloqueo/permiso; los cambios
+              no afectan las tareas ya creadas.
+            </SheetDescription>
           </SheetHeader>
           <div className="grid min-h-0 overflow-y-auto lg:grid-cols-[15rem_minmax(0,1fr)] lg:overflow-hidden">
             <div className="flex min-h-0 flex-col border-b p-3 lg:border-r lg:border-b-0">
               <Button type="button" variant="outline" className="w-full" onClick={startNew}>
                 <PlusIcon data-icon="inline-start" />
-                New template
+                Nueva plantilla
               </Button>
               <ScrollArea className="mt-2 max-h-44 lg:max-h-none lg:flex-1">
                 <div className="flex flex-col gap-1 pr-2">
                   {templates.length === 0 && (
-                    <p className="px-2 py-6 text-center text-muted-foreground text-sm">No templates yet</p>
+                    <p className="px-2 py-6 text-center text-muted-foreground text-sm">Aún no hay plantillas</p>
                   )}
                   {templates.map((template) => (
                     <button
@@ -240,37 +244,37 @@ function TaskTemplateManager({
             <ScrollArea className="min-h-0">
               <FieldGroup className="p-6">
                 <Field>
-                  <FieldLabel htmlFor="task-template-name">Template name</FieldLabel>
+                  <FieldLabel htmlFor="task-template-name">Nombre de la plantilla</FieldLabel>
                   <Input
                     id="task-template-name"
                     value={draft.name}
                     maxLength={120}
-                    placeholder="e.g., External Web penetration"
+                    placeholder="p. ej., Pentest web externo"
                     onChange={(event) => updateDraft("name", event.target.value)}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="task-template-description">Description</FieldLabel>
+                  <FieldLabel htmlFor="task-template-description">Descripción</FieldLabel>
                   <Textarea
                     id="task-template-description"
                     className="min-h-28"
                     value={draft.description}
-                    placeholder="Test target and background"
+                    placeholder="Objeto y contexto de la prueba"
                     onChange={(event) => updateDraft("description", event.target.value)}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="task-template-goal">Target</FieldLabel>
+                  <FieldLabel htmlFor="task-template-goal">Objetivo</FieldLabel>
                   <Textarea
                     id="task-template-goal"
                     className="min-h-28"
                     value={draft.goal}
-                    placeholder="Task goal"
+                    placeholder="Objetivo de la tarea"
                     onChange={(event) => updateDraft("goal", event.target.value)}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="task-template-category">Task Category</FieldLabel>
+                  <FieldLabel htmlFor="task-template-category">Categoría de tarea</FieldLabel>
                   <NativeSelect
                     id="task-template-category"
                     className="w-full"
@@ -279,23 +283,23 @@ function TaskTemplateManager({
                       patchDraft({ categoryID: event.target.value === "" ? null : Number(event.target.value) })
                     }
                   >
-                    <NativeSelectOption value="">Uncategorized</NativeSelectOption>
+                    <NativeSelectOption value="">Sin categoría</NativeSelectOption>
                     {categories.map((c) => (
                       <NativeSelectOption key={c.id} value={String(c.id)}>
                         {c.name}
                       </NativeSelectOption>
                     ))}
                   </NativeSelect>
-                  <FieldDescription>Category (prefilled, editable).</FieldDescription>
+                  <FieldDescription>Categoría (se completa sola y se puede cambiar).</FieldDescription>
                 </Field>
                 <Field>
-                  <FieldLabel>Task-level block/allow rules</FieldLabel>
+                  <FieldLabel>Reglas de bloqueo/permiso de la tarea</FieldLabel>
                   <AssetInterceptRulesEditor
                     value={draft.interceptRules}
                     onChange={(rules) => patchDraft({ interceptRules: rules })}
                   />
                   <FieldDescription>
-                    Prefilled task-level rules (block/allow, new tasks only).
+                    Reglas que se completan solas en la tarea (bloqueo/permiso, solo en tareas nuevas).
                   </FieldDescription>
                 </Field>
               </FieldGroup>
@@ -305,11 +309,11 @@ function TaskTemplateManager({
             {selectedID != null && (
               <Button type="button" variant="destructive" className="sm:mr-auto" onClick={() => setDeleteOpen(true)}>
                 <Trash2Icon data-icon="inline-start" />
-                Delete template
+                Eliminar plantilla
               </Button>
             )}
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Close
+              Cerrar
             </Button>
             <Button type="button" disabled={saving} onClick={() => void save()}>
               {saving ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
@@ -321,11 +325,11 @@ function TaskTemplateManager({
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete template “{draft.name || "Untitled template"}”?</AlertDialogTitle>
-            <AlertDialogDescription>Existing tasks from this template are unaffected.</AlertDialogDescription>
+            <AlertDialogTitle>¿Eliminar la plantilla “{draft.name || "Plantilla sin nombre"}”?</AlertDialogTitle>
+            <AlertDialogDescription>Las tareas creadas con esta plantilla no se ven afectadas.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={deleting}
@@ -335,7 +339,7 @@ function TaskTemplateManager({
               }}
             >
               {deleting && <Spinner data-icon="inline-start" />}
-              {deleting ? "Deleting..." : "Delete"}
+              {deleting ? "Eliminando..." : "Eliminar"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -378,7 +382,7 @@ export function TaskTemplateControls({
       setTemplates(await api.taskTemplates());
     } catch (error) {
       setTemplates([]);
-      toast.error(`Failed to load template: ${(error as Error).message}`);
+      toast.error(`No se pudo cargar la plantilla: ${(error as Error).message}`);
     } finally {
       setLoading(false);
     }
@@ -433,18 +437,18 @@ export function TaskTemplateControls({
     if (selectedTemplateID === id) onSelectedTemplateIDChange(null);
   };
 
-  let pickerPlaceholder = loading ? "Loading template" : "No task templates";
-  if (!loading && templates.length > 0) pickerPlaceholder = "Search/select task template";
+  let pickerPlaceholder = loading ? "Cargando plantillas" : "Sin plantillas de tareas";
+  if (!loading && templates.length > 0) pickerPlaceholder = "Buscar/elegir plantilla de tarea";
 
   return (
     <>
       <Field>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <FieldLabel htmlFor="task-template-picker">Task template</FieldLabel>
+          <FieldLabel htmlFor="task-template-picker">Plantilla de tarea</FieldLabel>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => openManager(null)}>
               <Settings2Icon data-icon="inline-start" />
-              Manage Templates
+              Administrar plantillas
             </Button>
             <Button
               type="button"
@@ -461,7 +465,7 @@ export function TaskTemplateControls({
               }
             >
               <SaveIcon data-icon="inline-start" />
-              Save As Template
+              Guardar como plantilla
             </Button>
           </div>
         </div>
@@ -482,7 +486,7 @@ export function TaskTemplateControls({
             showClear
           />
           <ComboboxContent portalContainer={portalContainer}>
-            <ComboboxEmpty>No Matching Template</ComboboxEmpty>
+            <ComboboxEmpty>Ninguna plantilla coincide</ComboboxEmpty>
             <ComboboxList>
               {(template) => (
                 <ComboboxItem key={template.id} value={template}>
@@ -498,7 +502,9 @@ export function TaskTemplateControls({
             </ComboboxList>
           </ComboboxContent>
         </Combobox>
-        <FieldDescription>Selecting will copy the template's description, objectives, categories, and task-level rules without keeping a link to the template.</FieldDescription>
+        <FieldDescription>
+          Al elegirla se copian su descripción, objetivo, categoría y reglas, sin mantener un vínculo con la plantilla.
+        </FieldDescription>
       </Field>
 
       <AlertDialog
@@ -511,13 +517,15 @@ export function TaskTemplateControls({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Use Template “{pendingTemplate?.name}”?</AlertDialogTitle>
-            <AlertDialogDescription>Current description and objectives will be overwritten by the template.</AlertDialogDescription>
+            <AlertDialogTitle>¿Usar la plantilla “{pendingTemplate?.name}”?</AlertDialogTitle>
+            <AlertDialogDescription>
+              La plantilla reemplazará la descripción y el objetivo actuales.
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction onClick={() => pendingTemplate && applyTemplate(pendingTemplate)}>
-              Overwrite and Use
+              Reemplazar y usar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

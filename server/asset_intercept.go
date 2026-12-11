@@ -9,10 +9,10 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// --- asset intercept rule CRUD ---
+// --- CRUD de reglas de intercepción de activos ---
 //
-// Global asset blocklist: exact/fuzzy domain·ip·url + CIDR. This layer only
-// persists rules; the actual match/enforcement logic lives elsewhere.
+// Lista de bloqueo global de activos: domain·ip·url exactos/aproximados + CIDR. Esta capa solo
+// persiste las reglas; la lógica real de coincidencia y aplicación está en otro lugar.
 
 func (s *Server) assetInterceptListRules(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
@@ -59,7 +59,7 @@ func (s *Server) assetInterceptUpdateRule(w http.ResponseWriter, r *http.Request
 	}
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "bad rule id")
+		writeErr(w, 400, "El id de la regla no es válido")
 		return
 	}
 	var req assetInterceptRuleReq
@@ -86,7 +86,7 @@ func (s *Server) assetInterceptDeleteRule(w http.ResponseWriter, r *http.Request
 	}
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "bad rule id")
+		writeErr(w, 400, "El id de la regla no es válido")
 		return
 	}
 	if err := pg.DeleteAssetInterceptRule(id); err != nil {
@@ -103,7 +103,7 @@ func (s *Server) assetInterceptToggleRule(w http.ResponseWriter, r *http.Request
 	}
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "bad rule id")
+		writeErr(w, 400, "El id de la regla no es válido")
 		return
 	}
 	var req struct {
@@ -120,7 +120,7 @@ func (s *Server) assetInterceptToggleRule(w http.ResponseWriter, r *http.Request
 	writeJSON(w, 200, map[string]any{"ok": true, "enabled": req.Enabled})
 }
 
-// --- helpers ---
+// --- funciones auxiliares ---
 
 type assetInterceptRuleReq struct {
 	Enabled bool   `json:"enabled"`
@@ -129,28 +129,28 @@ type assetInterceptRuleReq struct {
 	Note    string `json:"note"`
 }
 
-// validateAssetInterceptRuleReq normalizes and validates a rule. It trims the
-// pattern and, for the strictly-formatted kinds (exact_ip / cidr), rejects
-// malformed values; fuzzy kinds and domain/url patterns are left as free text
-// (the enforcement layer decides how to interpret them).
+// validateAssetInterceptRuleReq normaliza y valida una regla. Recorta los espacios del patrón y,
+// en los tipos con formato estricto (exact_ip / cidr), rechaza los valores mal formados; los tipos
+// aproximados y los patrones de domain/url se dejan como texto libre (la capa de aplicación decide
+// cómo interpretarlos).
 func validateAssetInterceptRuleReq(req *assetInterceptRuleReq) error {
 	req.Pattern = strings.TrimSpace(req.Pattern)
 	if req.Pattern == "" {
-		return fmt.Errorf("pattern 不能为空")
+		return fmt.Errorf("pattern no puede estar vacío")
 	}
 	switch req.Kind {
 	case "exact_domain", "exact_url", "fuzzy_domain", "fuzzy_ip", "fuzzy_url":
-		// free-form, no format check
+		// formato libre, sin comprobación
 	case "exact_ip":
 		if net.ParseIP(req.Pattern) == nil {
-			return fmt.Errorf("exact_ip 不是有效 IP 地址：%s", req.Pattern)
+			return fmt.Errorf("exact_ip no es una dirección IP válida: %s", req.Pattern)
 		}
 	case "cidr":
 		if _, _, err := net.ParseCIDR(req.Pattern); err != nil {
-			return fmt.Errorf("cidr 不是有效网段（形如 192.168.0.0/16）：%s", req.Pattern)
+			return fmt.Errorf("cidr no es un segmento de red válido (formato 192.168.0.0/16): %s", req.Pattern)
 		}
 	default:
-		return fmt.Errorf("kind 无效：%s", req.Kind)
+		return fmt.Errorf("kind no es válido: %s", req.Kind)
 	}
 	return nil
 }

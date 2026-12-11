@@ -8,21 +8,25 @@ import (
 	"testing"
 )
 
-// 本文件锁住通用 Webhook 模板的**能力边界**。
+// Este archivo fija los **límites de capacidad** de la plantilla del webhook genérico.
 //
-// 这是全包唯一「用户提供的字符串会被当代码求值」的地方，所以要明确它能做什么、
-// 不能做什么，并用测试把这些性质固定下来——否则将来有人顺手给模板上下文加个
-// 方法、或在 FuncMap 里加个 readFile，能力面就静默扩大了，而 diff 看起来
-// 只是一个无害的小函数。
+// Es el único lugar de todo el paquete donde «una cadena proporcionada por el usuario se
+// evalúa como código», así que hay que dejar claro qué puede y qué no puede hacer, y fijar
+// esas propiedades con pruebas; de lo contrario, si en el futuro alguien agrega de paso un
+// método al contexto de la plantilla o un readFile a FuncMap, la superficie de capacidades
+// se ampliaría en silencio y el diff solo parecería una pequeña función inofensiva.
 
-// TestTemplateContextHasNoMethods 是最重要的一条。
+// TestTemplateContextHasNoMethods es la prueba más importante.
 //
-// text/template 会调用导出方法（{{.Foo}} 既能取字段也能调方法）。所以模板上下文
-// 只要能接触到**任何**带导出方法的类型，就等于把那些方法暴露给了模板作者。
-// 本功能的上下文刻意全是纯数据（只有导出字段、零方法）。
+// text/template llama a los métodos exportados ({{.Foo}} puede leer un campo o llamar a un
+// método). Por eso, basta con que el contexto de la plantilla pueda alcanzar **cualquier**
+// tipo con métodos exportados para que esos métodos queden expuestos al autor de la
+// plantilla. El contexto de esta función es, a propósito, solo datos (únicamente campos
+// exportados, cero métodos).
 //
-// 若这条失败：说明有人给 webhookTemplateData / webhookItem 加了方法。
-// 在决定放行之前，先想清楚那个方法能不能被模板用来读取不希望暴露的东西。
+// Si esta prueba falla, alguien agregó un método a webhookTemplateData / webhookItem.
+// Antes de decidir si se acepta, piensa bien si la plantilla podría usar ese método para
+// leer algo que no se quiere exponer.
 func TestTemplateContextHasNoMethods(t *testing.T) {
 	for _, v := range []any{webhookTemplateData{}, webhookItem{}} {
 		typ := reflect.TypeOf(v)
@@ -31,16 +35,17 @@ func TestTemplateContextHasNoMethods(t *testing.T) {
 			for i := 0; i < n; i++ {
 				names = append(names, typ.Method(i).Name)
 			}
-			t.Fatalf("%s 暴露了 %d 个方法（%s）：text/template 可以调用它们，"+
-				"等于把这些方法的能力开放给了模板作者", typ.Name(), n, strings.Join(names, ", "))
+			t.Fatalf("%s expone %d métodos (%s): text/template puede llamarlos, "+
+				"lo que equivale a abrir las capacidades de esos métodos al autor de la plantilla", typ.Name(), n, strings.Join(names, ", "))
 		}
 	}
 }
 
-// TestTemplateFuncsAreMinimal 锁住暴露给模板的函数集合。
+// TestTemplateFuncsAreMinimal fija el conjunto de funciones expuestas a la plantilla.
 //
-// FuncMap 里每多一个函数就多一项能力。当前只有 json / jsons，作用是把值序列化
-// 成 JSON 片段——不能读文件、不能发请求、不能执行命令。
+// Cada función adicional en FuncMap es una capacidad más. Hoy solo están json / jsons, que
+// serializan un valor como fragmento JSON: no pueden leer archivos, enviar solicitudes ni
+// ejecutar comandos.
 func TestTemplateFuncsAreMinimal(t *testing.T) {
 	var got []string
 	for name := range webhookTemplateFuncs {
@@ -49,58 +54,63 @@ func TestTemplateFuncsAreMinimal(t *testing.T) {
 	sort.Strings(got)
 	want := []string{"json", "jsons"}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("模板函数集合变了：得到 %v，期望 %v。新增函数前请确认它不会扩大能力面"+
-			"（不能读写文件、不能发起网络请求、不能执行命令）", got, want)
+		t.Fatalf("cambió el conjunto de funciones de la plantilla: se obtuvo %v, se esperaba %v. Antes de agregar una función, confirma que no amplíe la superficie de capacidades"+
+			" (no puede leer ni escribir archivos, iniciar solicitudes de red ni ejecutar comandos)", got, want)
 	}
 }
 
-// TestTemplateCannotReachUnknownData 覆盖模板里的越界访问：
-// 访问不存在的东西必须失败，而不是回显点什么；且失败信息不得带出内部数据。
+// TestTemplateCannotReachUnknownData cubre los accesos fuera de límites en la plantilla:
+// acceder a algo inexistente debe fallar, no devolver algún contenido; además, el mensaje
+// de error no debe revelar datos internos.
 func TestTemplateCannotReachUnknownData(t *testing.T) {
 	_, err := renderWebhookBody(`{"x": {{.Environment}}, "y": {{.Env}}}`, singleMsg())
 	if err == nil {
-		t.Fatal("访问不存在的字段应报错")
+		t.Fatal("acceder a un campo inexistente debería dar error")
 	}
-	// 错误里不能出现模板上下文里的真实内容（漏洞标题/摘要）。
-	for _, leak := range []string{"SQL注入", "参数 id"} {
+	// El error no puede incluir contenido real del contexto de la plantilla (título/resumen de
+	// la vulnerabilidad).
+	for _, leak := range []string{"inyección SQL", "Inyección SQL", "parámetro id"} {
 		if strings.Contains(err.Error(), leak) {
-			t.Errorf("模板错误泄露了消息内容 %q: %v", leak, err)
+			t.Errorf("el error de la plantilla filtró contenido del mensaje %q: %v", leak, err)
 		}
 	}
 }
 
-// TestTemplateRenderFailsPermanently 模板写错属于配置错误，重试不会自愈。
-// 若被判成可重试，一条坏模板会让每次投递都白跑三轮退避。
+// TestTemplateRenderFailsPermanently: una plantilla mal escrita es un error de configuración
+// y reintentar no la arregla. Si se considerara reintentable, una plantilla defectuosa haría
+// que cada entrega gastara en vano tres rondas de espera progresiva.
 func TestTemplateRenderFailsPermanently(t *testing.T) {
 	cfg := map[string]any{
 		"url":           "https://example.com/hook",
 		"body_template": `{{.Items.`,
 	}
 	if err := (webhookChannel{}).Validate(cfg); err == nil {
-		t.Fatal("模板语法错误应在保存时就被拦下")
+		t.Fatal("un error de sintaxis en la plantilla debería bloquearse al guardar")
 	}
-	// 即便绕过校验直接投递，也必须判永久失败而不是反复重试。
+	// Aunque se omita la validación y se entregue directamente, debe considerarse un fallo
+	// permanente en lugar de reintentar una y otra vez.
 	_, err := (webhookChannel{}).Send(context.Background(), cfg, singleMsg())
 	if err == nil || !IsPermanent(err) {
-		t.Fatalf("坏模板应判永久失败，得到 %v", err)
+		t.Fatalf("una plantilla defectuosa debería ser un fallo permanente, se obtuvo %v", err)
 	}
 }
 
-// TestTemplateCanOnlyProduceJSON 覆盖「模板渲染结果必须是合法 JSON」这条约束。
-// 它顺带挡住了「用模板生成纯文本去触发别的协议」这类用法。
+// TestTemplateCanOnlyProduceJSON cubre la restricción «el resultado de renderizar la
+// plantilla debe ser JSON válido». De paso bloquea usos como «generar texto plano con la
+// plantilla para activar otro protocolo».
 func TestTemplateCanOnlyProduceJSON(t *testing.T) {
-	// 合法模板能过。
+	// Una plantilla válida pasa.
 	ok := map[string]any{"url": "https://example.com/hook", "body_template": `{"t":{{json .Title}}}`}
 	if err := (webhookChannel{}).Validate(ok); err != nil {
-		t.Fatalf("合法模板应通过校验: %v", err)
+		t.Fatalf("una plantilla válida debería pasar la validación: %v", err)
 	}
-	// 渲染出非 JSON 时必须拒绝（而不是原样发出去）。
+	// Si el resultado no es JSON, debe rechazarse (en lugar de enviarse tal cual).
 	bad := map[string]any{"url": "http://127.0.0.1:1/hook", "body_template": `not json {{.Count}}`}
 	_, err := (webhookChannel{}).Send(context.Background(), bad, singleMsg())
 	if err == nil || !IsPermanent(err) {
-		t.Fatalf("渲染出非 JSON 应判永久失败，得到 %v", err)
+		t.Fatalf("un resultado que no es JSON debería ser un fallo permanente, se obtuvo %v", err)
 	}
-	if !strings.Contains(err.Error(), "合法 JSON") {
-		t.Errorf("错误信息应说明是 JSON 问题，得到 %v", err)
+	if !strings.Contains(err.Error(), "JSON válido") {
+		t.Errorf("el mensaje de error debería indicar que es un problema de JSON, se obtuvo %v", err)
 	}
 }

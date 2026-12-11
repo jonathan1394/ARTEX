@@ -51,8 +51,8 @@ func TestApplySchemaRetriesOnlyDeadlocks(t *testing.T) {
 	}
 }
 
-// testDSN returns the configured DSN, skipping the test when neither the env var
-// nor a config file supplies one (DSN no longer has a built-in default).
+// testDSN devuelve el DSN configurado y omite la prueba cuando ni la variable de entorno
+// ni un archivo de configuración lo proporcionan (el DSN ya no tiene un valor predeterminado integrado).
 func testDSN(t *testing.T) string {
 	t.Helper()
 	dsn, _, err := DSN()
@@ -62,8 +62,8 @@ func testDSN(t *testing.T) string {
 	return dsn
 }
 
-// TestOpenSeed opens the live dev PG, applies schema, seeds, and verifies the
-// builtin agents + their variable catalog exist. Skips if PG is unreachable.
+// TestOpenSeed abre el PG de desarrollo real, aplica el esquema, carga los datos iniciales y verifica que
+// existan los agentes integrados + su catálogo de variables. Se omite si PG no es accesible.
 func TestOpenSeed(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
@@ -80,7 +80,7 @@ func TestOpenSeed(t *testing.T) {
 		t.Fatalf("want %d builtin agents, got %d", wantAgents, agents)
 	}
 
-	// planner should have at least its seeded catalog vars
+	// planner debe tener al menos sus variables iniciales del catálogo
 	wantPlannerVars := 0
 	for _, a := range builtinAgents {
 		if a.key == "planner" {
@@ -99,7 +99,7 @@ WHERE a.key = 'planner'`).Scan(&plannerVars); err != nil {
 		t.Fatalf("want at least %d planner vars, got %d", wantPlannerVars, plannerVars)
 	}
 
-	// re-open must be idempotent (no duplicate agents)
+	// volver a abrir debe ser idempotente (sin agentes duplicados)
 	d2, err := Open(testDSN(t))
 	if err != nil {
 		t.Fatal(err)

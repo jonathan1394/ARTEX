@@ -5,9 +5,9 @@ import (
 	"time"
 )
 
-// ConvTokenSummary is one conversation's token total (sum of its kind='result'
-// rows) with its profile + created_at, used to merge conversation usage into the
-// dashboard's per-profile / daily token stats (which otherwise cover only tasks).
+// ConvTokenSummary es el total de tokens de una conversación (suma de sus filas kind='result') con su
+// perfil + created_at, usado para incorporar el uso de las conversaciones a las estadísticas de tokens
+// por perfil y por día del panel (que de otro modo solo cubren las tareas).
 type ConvTokenSummary struct {
 	LLMProfileID     *int64 `json:"llm_profile_id"`
 	CreatedAt        string `json:"created_at"`
@@ -17,8 +17,8 @@ type ConvTokenSummary struct {
 	CacheWriteTokens int    `json:"cache_write_tokens"`
 }
 
-// ConversationTokenSummaries returns one row per conversation with its summed
-// result-row token usage (0 for conversations with no completed run yet).
+// ConversationTokenSummaries devuelve una fila por conversación con la suma del uso de tokens de sus
+// filas de resultado (0 para las conversaciones que aún no tienen ninguna ejecución completada).
 func (d *DB) ConversationTokenSummaries() ([]ConvTokenSummary, error) {
 	rows, err := d.Query(`
 SELECT c.llm_profile_id, c.created_at::text,
@@ -47,8 +47,8 @@ GROUP BY c.id`)
 	return out, rows.Err()
 }
 
-// Conversation is one ChatGPT-style chat thread bound to an agent key. It lives
-// independent of the pentest exploration graph — see schema.sql §I.
+// Conversation es un hilo de chat al estilo de ChatGPT vinculado a la clave de un agente. Existe de
+// forma independiente del grafo de exploración del pentest; ver schema.sql §I.
 type Conversation struct {
 	ID           int64      `json:"id"`
 	AgentKey     string     `json:"agent_key"`
@@ -60,7 +60,7 @@ type Conversation struct {
 	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
-// ConversationPatch updates only the fields whose pointers are non-nil.
+// ConversationPatch actualiza solo los campos cuyos punteros no son nil.
 type ConversationPatch struct {
 	Title  *string
 	Pinned *bool
@@ -79,8 +79,8 @@ func scanConv(row interface{ Scan(...any) error }) (Conversation, error) {
 	return c, err
 }
 
-// CreateConversation opens a new chat thread for agentKey with an initial title.
-// llmProfileID may be nil to use the globally active profile.
+// CreateConversation abre un nuevo hilo de chat para agentKey con un título inicial.
+// llmProfileID puede ser nil para usar el perfil activo global.
 func (d *DB) CreateConversation(agentKey, title string, llmProfileID *int64) (*Conversation, error) {
 	tx, err := d.Begin()
 	if err != nil {
@@ -88,9 +88,9 @@ func (d *DB) CreateConversation(agentKey, title string, llmProfileID *int64) (*C
 	}
 	defer tx.Rollback()
 
-	// Insert the child without a profile first. The new row is exclusively owned
-	// by this transaction before it takes a profile lock, matching DeleteProfile's
-	// child-row -> profile-row protocol.
+	// Inserta primero la fila hija sin perfil. La fila nueva pertenece en exclusiva a esta transacción
+	// antes de que esta tome un lock de perfil, lo que coincide con el protocolo fila hija -> fila de
+	// perfil de DeleteProfile.
 	c, err := scanConv(tx.QueryRow(`
 INSERT INTO conversations(agent_key, title, llm_profile_id) VALUES ($1, $2, NULL)
 RETURNING `+convCols, agentKey, title))
@@ -113,7 +113,7 @@ WHERE id=$1 RETURNING `+convCols, c.ID, llmProfileID))
 	return &c, nil
 }
 
-// UpdateConversationProfile sets (or clears) the LLM profile override for a conversation.
+// UpdateConversationProfile asigna (o elimina) el perfil de LLM propio de una conversación.
 func (d *DB) UpdateConversationProfile(id int64, llmProfileID *int64) error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -124,7 +124,7 @@ func (d *DB) UpdateConversationProfile(id int64, llmProfileID *int64) error {
 	var lockedID int64
 	if err := tx.QueryRow(`SELECT id FROM conversations WHERE id=$1 FOR UPDATE`, id).Scan(&lockedID); err != nil {
 		if err == sql.ErrNoRows {
-			// Preserve the previous UPDATE semantics: an unknown id is a no-op.
+			// Conserva la semántica anterior de UPDATE: un id desconocido no hace nada.
 			return tx.Commit()
 		}
 		return err
@@ -138,7 +138,7 @@ func (d *DB) UpdateConversationProfile(id int64, llmProfileID *int64) error {
 	return tx.Commit()
 }
 
-// ListConversations returns all threads, most-recently-updated first.
+// ListConversations devuelve todos los hilos, empezando por el actualizado más recientemente.
 func (d *DB) ListConversations() ([]*Conversation, error) {
 	rows, err := d.Query(`SELECT ` + convCols + ` FROM conversations
 ORDER BY (pinned_at IS NOT NULL) DESC, pinned_at DESC NULLS LAST, updated_at DESC, id DESC`)
@@ -157,7 +157,7 @@ ORDER BY (pinned_at IS NOT NULL) DESC, pinned_at DESC NULLS LAST, updated_at DES
 	return out, rows.Err()
 }
 
-// GetConversation returns one thread (nil, nil if absent).
+// GetConversation devuelve un hilo (nil, nil si no existe).
 func (d *DB) GetConversation(id int64) (*Conversation, error) {
 	c, err := scanConv(d.QueryRow(`SELECT `+convCols+` FROM conversations WHERE id=$1`, id))
 	if err == sql.ErrNoRows {
@@ -169,8 +169,8 @@ func (d *DB) GetConversation(id int64) (*Conversation, error) {
 	return &c, nil
 }
 
-// UpdateConversation applies a partial title/pin mutation and returns the updated
-// row. Pinning an already-pinned conversation preserves its original pin order.
+// UpdateConversation aplica un cambio parcial de título/fijado y devuelve la fila actualizada. Fijar
+// una conversación ya fijada conserva su orden de fijado original.
 func (d *DB) UpdateConversation(id int64, patch ConversationPatch) (*Conversation, error) {
 	c, err := scanConv(d.QueryRow(`UPDATE conversations SET
 	title = CASE WHEN $2::boolean THEN $3 ELSE title END,
@@ -190,27 +190,27 @@ RETURNING `+convCols, id, patch.Title != nil, patch.Title, patch.Pinned))
 	return &c, nil
 }
 
-// RenameConversation sets a thread's title. Kept for automatic first-message
-// titles and compatibility with existing callers.
+// RenameConversation asigna el título de un hilo. Se mantiene para los títulos automáticos a partir del
+// primer mensaje y por compatibilidad con los llamadores existentes.
 func (d *DB) RenameConversation(id int64, title string) error {
 	_, err := d.UpdateConversation(id, ConversationPatch{Title: &title})
 	return err
 }
 
-// TouchConversation bumps updated_at so the thread floats to the top of the list.
+// TouchConversation actualiza updated_at para que el hilo suba al principio de la lista.
 func (d *DB) TouchConversation(id int64) error {
 	_, err := d.Exec(`UPDATE conversations SET updated_at=now() WHERE id=$1`, id)
 	return err
 }
 
-// DeleteConversation removes a thread; its activities cascade via FK.
+// DeleteConversation elimina un hilo; sus actividades se eliminan en cascada por FK.
 func (d *DB) DeleteConversation(id int64) error {
 	_, err := d.Exec(`DELETE FROM conversations WHERE id=$1`, id)
 	return err
 }
 
-// DeleteConversations removes existing threads in one statement and returns the
-// ids that were actually present. Child activities and trigger runs cascade.
+// DeleteConversations elimina los hilos existentes en una sola sentencia y devuelve los ids que
+// realmente existían. Las actividades hijas y las ejecuciones de disparadores se eliminan en cascada.
 func (d *DB) DeleteConversations(ids []int64) ([]int64, error) {
 	if len(ids) == 0 {
 		return []int64{}, nil
@@ -231,9 +231,9 @@ func (d *DB) DeleteConversations(ids []int64) ([]int64, error) {
 	return deleted, rows.Err()
 }
 
-// AppendConvActivity records one step of a conversation (human message or an agent
-// execution step) and returns its id. Mirrors ExplorationStore.AppendActivity but
-// keyed by conversation_id. Reuses the Activity struct (NodeID is ignored here).
+// AppendConvActivity registra un paso de una conversación (mensaje humano o paso de ejecución del
+// agente) y devuelve su id. Equivale a ExplorationStore.AppendActivity, pero indexado por
+// conversation_id. Reutiliza la struct Activity (aquí se ignora NodeID).
 func (d *DB) AppendConvActivity(convID int64, a Activity) (int64, error) {
 	var id int64
 	err := d.QueryRow(`
@@ -244,8 +244,8 @@ RETURNING id`, convID, utf8Clean(a.Worker), utf8Clean(a.Kind), utf8Clean(a.Tool)
 	return id, err
 }
 
-// ConvActivityList returns a conversation's steps after sinceID (exclusive) with
-// the summary-only column set (detail is lazy-loaded via ConvActivityDetail).
+// ConvActivityList devuelve los pasos de una conversación posteriores a sinceID (exclusivo) con el
+// conjunto de columnas de solo resumen (detail se carga de forma diferida mediante ConvActivityDetail).
 func (d *DB) ConvActivityList(convID, sinceID int64, limit int) ([]Activity, int64, error) {
 	if limit <= 0 {
 		limit = 500
@@ -273,17 +273,17 @@ FROM conversation_activities WHERE conversation_id=$1 AND id>$2 ORDER BY id LIMI
 	return out, cursor, rows.Err()
 }
 
-// ConvActivityPage returns one page for reverse (newest-first) pagination: up to
-// `limit` steps ending before id `before` (exclusive; before<=0 = the latest
-// page), returned in ASCENDING id order. hasMore reports whether still-older steps
-// exist before the returned window, so the client can stop loading earlier history
-// on scroll-up. Summary-only columns (detail is lazy-loaded via ConvActivityDetail).
+// ConvActivityPage devuelve una página para la paginación inversa (del más nuevo al más antiguo): hasta
+// `limit` pasos que terminan antes del id `before` (exclusivo; before<=0 = la última página), devueltos
+// en orden ASCENDENTE de id. hasMore indica si existen pasos aún más antiguos antes de la ventana
+// devuelta, para que el cliente pueda dejar de cargar historial anterior al desplazarse hacia arriba.
+// Solo columnas de resumen (detail se carga de forma diferida mediante ConvActivityDetail).
 func (d *DB) ConvActivityPage(convID, before int64, limit int) ([]Activity, bool, error) {
 	if limit <= 0 {
 		limit = 200
 	}
 	const cols = `id, COALESCE(worker,''), COALESCE(kind,''), COALESCE(tool,''), COALESCE(tool_use_id,''), is_error, COALESCE(summary,''), created_at, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens`
-	// fetch one extra row to detect whether older history remains before this window.
+	// obtiene una fila extra para detectar si queda historial más antiguo antes de esta ventana.
 	rows, err := d.Query(`SELECT `+cols+`
 FROM conversation_activities
 WHERE conversation_id=$1 AND ($2 <= 0 OR id < $2)
@@ -308,7 +308,7 @@ ORDER BY id DESC LIMIT $3`, convID, before, limit+1)
 	if hasMore {
 		desc = desc[:limit]
 	}
-	// reverse the newest-first window into ascending id order for display.
+	// invierte la ventana, que viene del más nuevo al más antiguo, a orden ascendente de id para mostrarla.
 	out := make([]Activity, len(desc))
 	for i, a := range desc {
 		out[len(desc)-1-i] = a
@@ -316,7 +316,7 @@ ORDER BY id DESC LIMIT $3`, convID, before, limit+1)
 	return out, hasMore, nil
 }
 
-// ConvActivityDetail lazily returns the full detail blob for one step.
+// ConvActivityDetail devuelve de forma diferida el blob detail completo de un paso.
 func (d *DB) ConvActivityDetail(convID, id int64) (string, error) {
 	var s sql.NullString
 	err := d.QueryRow(`SELECT detail FROM conversation_activities WHERE id=$1 AND conversation_id=$2`, id, convID).Scan(&s)

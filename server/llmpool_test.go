@@ -2,9 +2,9 @@ package server
 
 import "testing"
 
-// The status list drives the "轮询顺序" strip in the UI, so it has to match the
-// order PoolProfiles actually runs: active first, then priority DESC, then id ASC
-// (input arrives id-ordered, so equal priorities must keep their relative order).
+// La lista de estado alimenta la franja «Orden de rotación» de la interfaz, así que debe coincidir con
+// el orden que realmente usa PoolProfiles: primero el activo, luego priority DESC y después id ASC
+// (la entrada llega ordenada por id, por lo que las prioridades iguales deben conservar su orden relativo).
 func TestSortPoolStatusMatchesChainOrder(t *testing.T) {
 	in := []LLMPoolMemberStatus{
 		{ProfileID: "1", Name: "low", Priority: 0},
@@ -27,8 +27,8 @@ func TestSortPoolStatusMatchesChainOrder(t *testing.T) {
 	}
 }
 
-// The active profile heads the chain no matter how low its own priority is —
-// that's the documented precedence, and the UI must not imply otherwise.
+// El perfil activo encabeza la cadena por baja que sea su propia prioridad:
+// es la precedencia documentada, y la interfaz no debe dar a entender otra cosa.
 func TestActiveProfileHeadsStatusList(t *testing.T) {
 	in := []LLMPoolMemberStatus{
 		{ProfileID: "1", Name: "loud", Priority: 999},

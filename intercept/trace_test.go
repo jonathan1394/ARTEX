@@ -15,8 +15,8 @@ func TestTraceExactCorrelationAndSnapshot(t *testing.T) {
 	trace.Start("call-a", "Write", []byte(`{"path":"a","n":12345678901234567890}`))
 	trace.Append(db.InterceptContextEntry{Kind: "text", Text: "later context"})
 	callCtx := WithCall(ctx, "Write", []byte(`{ "n":12345678901234567890, "path":"a" }`))
-	// "pending" (the ask path) keeps the full snapshot; see TestAuditAllowDropsSnapshot
-	// for why a routine allow does not.
+	// "pending" (la vía ask) conserva el snapshot completo; ver TestAuditAllowDropsSnapshot para
+	// saber por qué un allow rutinario no lo hace.
 	a := auditFor(callCtx, Decision{Action: "ask"}, nil, "pending")
 	if a.Correlation != "exact" || a.ToolUseID != "call-a" || len(a.Context) != 1 || a.Context[0].Text != "prior message" {
 		t.Fatalf("wrong snapshot: %+v", a)
@@ -34,11 +34,12 @@ func TestTraceExactCorrelationAndSnapshot(t *testing.T) {
 	}
 }
 
-// A rule allow is logged for auditability but must not carry the replay
-// snapshot: with the fallback judge on those rows are emitted per tool call, and
-// keeping 24×8KiB of context plus a 32KiB prompt each would put hundreds of MB
-// into intercept_pending (and from there into the task archive). Decision
-// metadata and correlation must survive so the execution result still binds.
+// Un allow de una regla se registra para poder auditarlo, pero no debe llevar el snapshot de
+// repetición: con el juez de respaldo activado, esas filas se emiten por cada llamada a
+// herramienta, y conservar 24×8KiB de contexto más un prompt de 32KiB en cada una metería
+// cientos de MB en intercept_pending (y de ahí en el archivo comprimido de la tarea). Los metadatos de la
+// decisión y la correlación deben sobrevivir para que el resultado de la ejecución se siga
+// pudiendo vincular.
 func TestAuditAllowDropsSnapshot(t *testing.T) {
 	ctx, trace := WithTrace(context.Background(), "a long user prompt", []db.InterceptContextEntry{{Kind: "user", Text: "prior message"}})
 	input := []byte(`{"path":"a"}`)
@@ -52,7 +53,7 @@ func TestAuditAllowDropsSnapshot(t *testing.T) {
 		t.Fatalf("allow lost decision metadata: %+v", a)
 	}
 
-	// A denial is rare and worth the full context, so it keeps its snapshot.
+	// Un rechazo es poco frecuente y merece el contexto completo, así que conserva su snapshot.
 	denied := []byte(`{"path":"b"}`)
 	trace.Start("call-b", "Write", denied)
 	d := auditFor(WithCall(ctx, "Write", denied), Decision{Action: "deny"}, denied, "denied")

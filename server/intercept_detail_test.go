@@ -22,8 +22,8 @@ func TestInterceptDetailHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	// Exercise the authenticated HTTP surface without starting unrelated task
-	// schedulers or mutating the process-global tool assembly used by other tests.
+	// Prueba la superficie HTTP autenticada sin iniciar planificadores de tareas ajenos
+	// ni modificar el armado global de herramientas del proceso que usan otras pruebas.
 	m := &Manager{pg: d, interceptor: intercept.New(d)}
 	s := &Server{m: m, jwtKey: []byte("approval-http-test-signing-key")}
 	h := s.Handler()
@@ -93,7 +93,7 @@ func TestInterceptDetailHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	deletedReply := do(http.MethodGet, fmt.Sprintf("/api/intercept/history/%d/execution?conversation=%d", sourceID, conv.ID), "", true)
-	if deletedReply.Code != 410 || !strings.Contains(deletedReply.Body.String(), "对话已被删除") {
+	if deletedReply.Code != 410 || !strings.Contains(deletedReply.Body.String(), "La conversación se eliminó") {
 		t.Fatalf("deleted conversation: %d %s", deletedReply.Code, deletedReply.Body.String())
 	}
 

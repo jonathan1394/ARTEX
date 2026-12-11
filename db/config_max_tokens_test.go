@@ -2,18 +2,18 @@ package db
 
 import "testing"
 
-// TestProfileMaxTokensRoundTrip pins the output-cap columns through the whole
-// read/write surface: both column lists (list vs keyed loads) must carry them,
-// and an update must not drop them. A miscounted column list silently shifts
-// every later Scan target, so this is the test that catches it.
+// TestProfileMaxTokensRoundTrip fija las columnas del tope de salida en toda la
+// superficie de lectura/escritura: ambas listas de columnas (cargas de lista y cargas con clave) deben
+// incluirlas, y una actualización no debe perderlas. Una lista de columnas mal contada desplaza en silencio
+// todos los destinos de Scan posteriores, así que esta es la prueba que lo detecta.
 func TestProfileMaxTokensRoundTrip(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
-	// Close via Cleanup, registered FIRST so it runs LAST: cleanups are LIFO, and a
-	// plain `defer d.Close()` would fire before them — the row-deleting cleanups
-	// would then run against a closed pool and silently leave test rows behind.
+	// Cerrar mediante Cleanup, registrado PRIMERO para que se ejecute AL FINAL: las limpiezas son LIFO, y un
+	// simple `defer d.Close()` se ejecutaría antes que ellas; las limpiezas que borran filas
+	// correrían entonces contra un pool cerrado y dejarían filas de prueba sin avisar.
 	t.Cleanup(func() { d.Close() })
 
 	id, err := d.SaveProfile(&LLMProfile{
@@ -25,7 +25,7 @@ func TestProfileMaxTokensRoundTrip(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Exec(`DELETE FROM llm_profiles WHERE id=$1`, id) })
 
-	// Keyed single-row load (profileColsKey).
+	// Carga de una sola fila con clave (profileColsKey).
 	p, err := d.ProfileByID(id)
 	if err != nil || p == nil {
 		t.Fatalf("ProfileByID: %v, p=%v", err, p)
@@ -34,7 +34,7 @@ func TestProfileMaxTokensRoundTrip(t *testing.T) {
 		t.Fatalf("keyed load: max_tokens=%d field=%q", p.MaxTokens, p.MaxTokensField)
 	}
 
-	// List load (profileCols — the hint variant, a separate column list).
+	// Carga de lista (profileCols: la variante con hint, una lista de columnas aparte).
 	ps, err := d.ListProfiles()
 	if err != nil {
 		t.Fatal(err)
@@ -52,8 +52,8 @@ func TestProfileMaxTokensRoundTrip(t *testing.T) {
 		t.Fatalf("list load: max_tokens=%d field=%q", found.MaxTokens, found.MaxTokensField)
 	}
 
-	// Update with a blank key takes the "keep existing key" UPDATE branch, which
-	// has its own column list and is the easiest one to forget.
+	// Actualizar con una clave en blanco toma la rama UPDATE de "conservar la clave existente", que
+	// tiene su propia lista de columnas y es la más fácil de olvidar.
 	p.APIKey = ""
 	p.MaxTokens = 4096
 	p.MaxTokensField = ""
@@ -72,16 +72,16 @@ func TestProfileMaxTokensRoundTrip(t *testing.T) {
 	}
 }
 
-// A profile saved without touching the new fields must read back as "no cap,
-// classic field name" — the pre-feature behaviour old rows also get.
+// Un perfil guardado sin tocar los campos nuevos debe leerse como "sin tope,
+// nombre de campo clásico": el comportamiento previo a la función, que también tienen las filas antiguas.
 func TestProfileMaxTokensDefaults(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
-	// Close via Cleanup, registered FIRST so it runs LAST: cleanups are LIFO, and a
-	// plain `defer d.Close()` would fire before them — the row-deleting cleanups
-	// would then run against a closed pool and silently leave test rows behind.
+	// Cerrar mediante Cleanup, registrado PRIMERO para que se ejecute AL FINAL: las limpiezas son LIFO, y un
+	// simple `defer d.Close()` se ejecutaría antes que ellas; las limpiezas que borran filas
+	// correrían entonces contra un pool cerrado y dejarían filas de prueba sin avisar.
 	t.Cleanup(func() { d.Close() })
 
 	id, err := d.SaveProfile(&LLMProfile{Name: "t-maxtok-default", Format: "openai", Model: "m", APIKey: "k"})

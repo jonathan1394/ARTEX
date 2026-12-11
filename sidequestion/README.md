@@ -1,66 +1,66 @@
 # ARTEX `/btw`
 
-普通聊天、任务 MainAgent 和当前任务自己的 Worker 支持独立旁路提问。主输入框输入 `/btw 问题` 即可提交，空 `/btw` 或“旁路提问”按钮打开历史。桌面使用可调整宽度的侧栏，移动端使用 Drawer。
+El chat normal, el MainAgent de la tarea y los Workers propios de la tarea actual admiten preguntas paralelas independientes. Basta con escribir `/btw pregunta` en el campo de entrada principal para enviarla; un `/btw` vacío o el botón “Pregunta paralela” abren el historial. En el escritorio se usa una barra lateral de ancho ajustable, y en dispositivos móviles, un Drawer.
 
-旁路回答根据提交时的 Agent 上下文快照生成，支持流式显示、追问、停止和清空。关闭面板、刷新页面或断开 SSE 都不会取消模型请求。停止只影响当前旁路；清空会取消旁路并删除旁路历史，同时保留主上下文快照。
+La respuesta paralela se genera a partir del snapshot del contexto del Agent en el momento del envío, y admite visualización por streaming, preguntas de seguimiento, detención y vaciado. Cerrar el panel, actualizar la página o cortar el SSE no cancela la solicitud al modelo. Detener solo afecta a la pregunta paralela actual; vaciar cancela la pregunta paralela y elimina su historial, pero conserva el snapshot del contexto principal.
 
-## 实现边界
+## Límites de la implementación
 
-沿用 Go、norma v0.3.7、Next.js、现有 Markdown / ResizablePanel / Drawer / AlertDialog 组件；没有修改 norma 源码或为旁路添加依赖。Planner、继承自其他任务的 Worker、工具型子任务升级不在本次范围内。
+Se mantienen Go, norma v0.3.7, Next.js y los componentes existentes Markdown / ResizablePanel / Drawer / AlertDialog; no se modificó el código fuente de norma ni se agregaron dependencias para las preguntas paralelas. El Planner, los Workers heredados de otras tareas y la ampliación a subtareas de tipo herramienta quedan fuera de este alcance.
 
 ```mermaid
 flowchart LR
-    A[主 Agent QueryDeps] --> B[实际 Provider 绑定]
-    B --> C[不可变结构化快照]
-    B --> D[主 Agent 正常工具循环]
-    C --> E[(PostgreSQL 最新快照)]
-    E --> F[快照 + 最近成功旁路问答 + 问题]
-    F --> G[SideQuestionService 单次 Provider 请求]
-    G --> H[(独立旁路历史和用量)]
-    H --> I[累计回答 SSE / 旁路面板]
+    A[QueryDeps del Agent principal] --> B[Vínculo con el Provider real]
+    B --> C[Snapshot estructurado inmutable]
+    B --> D[Ciclo normal de herramientas del Agent principal]
+    C --> E[(Último snapshot en PostgreSQL)]
+    E --> F[Snapshot + últimas preguntas y respuestas paralelas exitosas + pregunta]
+    F --> G[SideQuestionService: una sola solicitud al Provider]
+    G --> H[(Historial y uso paralelos independientes)]
+    H --> I[SSE con la respuesta acumulada / panel de preguntas paralelas]
 ```
 
-- `capture.go` 只在 `Options.Deps.CallModel / CallModelSync` 标记主循环请求。Provider 装饰器位于具体模型内部、路由池外层选择之后，因此记录实际选中的模型；压缩和摘要请求不覆盖快照。
-- 请求开始、完整模型回复、运行终态发布快照。正在生成的半段回复不发布；工具调用通过 norma 的 `MessagesForAPI` 保持配对，工具结果在下一次主模型请求或运行终态进入快照。流式中止保留上一个有效边界。
-- 快照通过 JSON 深拷贝保留结构化消息、系统提示、工具定义及生成参数。模型推理不持有快照锁或数据库事务。
-- `SideQuestionService` 调用具体 Provider；必要时先生成旁路摘要，最终回答仅在首次上下文超限且尚未输出文本/工具调用时允许缩减后重试一次。不创建 agent session，不接入工具执行器、主 transcript、活动流或任务图，也不经过任务模型切换链。回答保留工具定义是为兼容既有结构化工具上下文；摘要请求不提供工具。新返回的工具调用没有执行路径。
-- 每个父会话一个运行请求，单个服务进程最多四个，单次超时 120 秒。旁路使用服务生命周期下的独立取消上下文。
-- 旁路请求保留模型配置引用和非敏感身份摘要；请求时从现有配置取得凭据。配置被删除，或模型、协议、地址等身份字段变化，要求先运行主 Agent 更新快照。测试不会改变产品默认模型。
+- `capture.go` solo marca las solicitudes del ciclo principal en `Options.Deps.CallModel / CallModelSync`. El decorador del Provider está dentro del modelo concreto, después de la selección en la capa exterior del grupo de enrutamiento, por lo que registra el modelo realmente elegido; las solicitudes de compactación y de resumen no sobrescriben el snapshot.
+- Se publica un snapshot al iniciar la solicitud, con cada respuesta completa del modelo y en el estado final de la ejecución. Las respuestas a medio generar no se publican; las llamadas a herramientas se mantienen emparejadas mediante `MessagesForAPI` de norma, y sus resultados entran en el snapshot con la siguiente solicitud al modelo principal o con el estado final de la ejecución. Si el stream se interrumpe, se conserva el último límite válido.
+- El snapshot conserva, mediante una copia profunda en JSON, los mensajes estructurados, el prompt del sistema, las definiciones de herramientas y los parámetros de generación. La inferencia del modelo no retiene el lock del snapshot ni transacciones de la base de datos.
+- `SideQuestionService` llama al Provider concreto y, si hace falta, genera antes un resumen paralelo; la respuesta final solo permite recortar y reintentar una vez si es la primera vez que se supera el límite de contexto y todavía no se emitió texto ni llamadas a herramientas. No crea una agent session, no se conecta al ejecutor de herramientas, al transcript principal, al flujo de actividad ni al grafo de la tarea, y tampoco pasa por la cadena de cambio de modelos de la tarea. La respuesta conserva las definiciones de herramientas para ser compatible con el contexto estructurado existente; las solicitudes de resumen no ofrecen herramientas. Las nuevas llamadas a herramientas que se devuelvan no tienen ninguna ruta de ejecución.
+- Cada sesión padre tiene una solicitud en ejecución, un solo proceso del servicio admite cuatro como máximo y el tiempo límite de cada una es de 120 segundos. Las preguntas paralelas usan un contexto de cancelación independiente ligado al ciclo de vida del servicio.
+- La solicitud paralela conserva la referencia a la configuración del modelo y un resumen de identidad sin datos sensibles; las credenciales se obtienen de la configuración existente al hacer la solicitud. Si la configuración se eliminó o cambiaron campos de identidad como el modelo, el protocolo o la dirección, se exige ejecutar antes el Agent principal para actualizar el snapshot. Las pruebas no cambian el modelo predeterminado del producto.
 
-## 持久化和恢复
+## Persistencia y recuperación
 
-`db/schema.sql` 自动创建 `side_question_sessions` 和 `side_question_requests`。前者保存父资源、最新快照、运行编号、版本和清理版本；后者保存问题、累计回答、状态、模型、快照时间、用量、事件序号和分页序号。
+`db/schema.sql` crea automáticamente `side_question_sessions` y `side_question_requests`. La primera guarda el recurso padre, el último snapshot, el número de ejecución, la versión y la versión de limpieza; la segunda guarda la pregunta, la respuesta acumulada, el estado, el modelo, la hora del snapshot, el uso, el número de evento y el número de paginación.
 
-父会话键使用 conversation ID，或 task ID + exploration ID + intent ID。Worker 不使用可复用的执行槽位命名。
+La clave de la sesión padre usa el conversation ID o task ID + exploration ID + intent ID. Los Workers no se nombran por el espacio de ejecución, que es reutilizable.
 
-快照按父会话合并写入，每 250 ms 刷新一次，数据库比较 `(run_id, version)` 防止旧版本覆盖。旁路提交前再次保存选定快照。成功保存后释放内存中的大快照；失败时保留待写版本。回答累计内容在流式事件到来时最多每 250 ms 写入一次，终态立即保存并在数据库错误时有限重试。
+Los snapshots se escriben combinados por sesión padre y se vuelcan cada 250 ms; la base de datos compara `(run_id, version)` para evitar que una versión antigua sobrescriba otra. Antes de enviar la pregunta paralela se vuelve a guardar el snapshot elegido. Cuando se guarda bien, se libera el snapshot grande de la memoria; si falla, se conserva la versión pendiente de escritura. El contenido acumulado de la respuesta se escribe como máximo una vez cada 250 ms a medida que llegan eventos del stream, y el estado final se guarda de inmediato, con reintentos limitados ante errores de la base de datos.
 
-服务启动将遗留 `running` 请求标记为 `interrupted`，保留已落库的部分回答和用量，不自动重放请求。最近成功保存的上下文可直接用于下一次提问。旧会话没有快照时要求先运行主 Agent，不从 UI 活动记录重建上下文。
+Al iniciar, el servicio marca como `interrupted` las solicitudes que quedaron en `running`, conserva la respuesta parcial y el uso ya guardados y no repite las solicitudes automáticamente. El último contexto guardado con éxito se puede usar directamente en la siguiente pregunta. Si una sesión antigua no tiene snapshot, se exige ejecutar antes el Agent principal; el contexto no se reconstruye a partir de los registros de actividad de la UI.
 
-清空操作递增清理版本并删除请求；条件更新阻止迟到的回调重新写回。物理父资源删除依靠外键级联，Worker 逻辑删除在同一事务中删除旁路数据，并拒绝后续迟到快照。任务归档先阻止新请求、等待主流程停止、取消并等待旁路落库；归档格式为 v3，同时兼容不含旁路表的 v1/v2。
+Vaciar incrementa la versión de limpieza y elimina las solicitudes; las actualizaciones condicionales impiden que los callbacks tardíos vuelvan a escribirlas. La eliminación física del recurso padre depende de las claves foráneas en cascada; el borrado lógico de un Worker elimina los datos paralelos en la misma transacción y rechaza los snapshots tardíos posteriores. El archivado de la tarea primero impide solicitudes nuevas, espera a que se detenga el flujo principal, y cancela las preguntas paralelas y espera a que se guarden; el formato de archivo es v3 y también es compatible con v1/v2, que no incluyen las tablas paralelas.
 
-历史完整保存，按序号游标每页最多返回 20 条。模型请求最多回放最近 20 组成功问答原文，同时按 token 预算限制回放量；较旧问答维护独立滚动摘要。主上下文超预算时仅摘要旁路副本的旧部分，保留近期结构化工具调用与结果。摘要、准备进度与用量一起纳入旁路的并发、取消和 120 秒超时限制。详见 [上下文预算与开源参考](CONTEXT_BUDGET.md)。
+El historial se guarda completo y se devuelven como máximo 20 elementos por página mediante un cursor por número de orden. Las solicitudes al modelo reproducen como máximo el texto original de los últimos 20 pares de pregunta y respuesta exitosos, con la cantidad limitada también por el presupuesto de tokens; los más antiguos se mantienen en un resumen acumulativo independiente. Cuando el contexto principal supera el presupuesto, solo se resume la parte antigua de la copia paralela y se conservan las llamadas a herramientas y los resultados estructurados recientes. El resumen, el progreso de la preparación y el uso quedan sujetos a los mismos límites de concurrencia, cancelación y tiempo de 120 segundos de las preguntas paralelas. Más detalles en [Presupuesto de contexto y referencias de código abierto](CONTEXT_BUDGET.md).
 
-## HTTP 契约
+## Contrato HTTP
 
-以下路径作为 `{parent}`，沿用现有认证及资源校验：
+Las siguientes rutas actúan como `{parent}` y usan la autenticación y la validación de recursos existentes:
 
 - `/api/conversations/{id}`
 - `/api/tasks/{id}/chat`
 - `/api/tasks/{id}/intents/{iid}`
 
-| 请求 | 返回及行为 |
+| Solicitud | Respuesta y comportamiento |
 | --- | --- |
-| `GET {parent}/side-questions?before={ordinal}` | `items` 按新到旧排列、独立 `current` 运行状态、`snapshot` 元信息、`next_cursor`；游标为 0 表示最新页 / 无下一页 |
-| `POST {parent}/side-questions` | JSON `{ "question": "…", "client_request_id": "UUID" }`；新请求返回 202 及请求对象；相同 ID 和问题返回既有对象 200 |
-| `DELETE {parent}/side-questions` | 取消并清空当前父会话的旁路问答 |
-| `GET /api/side-questions/{requestID}/events` | `snapshot` SSE 事件，`id` 为递增序号，`data` 为完整累计请求对象；清空时发送 `cleared` |
-| `POST /api/side-questions/{requestID}/cancel` | 显式取消；终态可从历史或 SSE 读取 |
+| `GET {parent}/side-questions?before={ordinal}` | `items` ordenados de más nuevo a más antiguo, estado de ejecución independiente en `current`, metadatos en `snapshot` y `next_cursor`; un cursor 0 indica la página más reciente / que no hay página siguiente |
+| `POST {parent}/side-questions` | JSON `{ "question": "…", "client_request_id": "UUID" }`; una solicitud nueva devuelve 202 y el objeto de la solicitud; con el mismo ID y la misma pregunta se devuelve el objeto existente con 200 |
+| `DELETE {parent}/side-questions` | Cancela y vacía las preguntas y respuestas paralelas de la sesión padre actual |
+| `GET /api/side-questions/{requestID}/events` | Eventos SSE `snapshot`; `id` es un número de orden creciente y `data` es el objeto acumulado completo de la solicitud; al vaciar se envía `cleared` |
+| `POST /api/side-questions/{requestID}/cancel` | Cancelación explícita; el estado final se puede leer del historial o por SSE |
 
-问题上限 4000 字符。无快照、模型配置变化、同一父会话忙或幂等 ID 冲突返回 409；全局并发上限返回 429。每次 SSE 连接都先发送累计状态，不依赖客户端之前收到的文本片段。前端按请求 ID + 序号合并，并在切换父会话、清空时废弃旧回调。
+La pregunta tiene un límite de 4000 caracteres. La falta de snapshot, un cambio en la configuración del modelo, una sesión padre ocupada o un conflicto del ID de idempotencia devuelven 409; superar el límite global de concurrencia devuelve 429. Cada conexión SSE envía primero el estado acumulado, sin depender de los fragmentos de texto que el cliente haya recibido antes. El frontend combina los datos por ID de solicitud + número de orden y descarta los callbacks antiguos al cambiar de sesión padre o al vaciar.
 
-## 验证与参考
+## Verificación y referencias
 
-自动化检查、实际模型使用及已知限制见 [VALIDATION.md](VALIDATION.md)。
+Las comprobaciones automatizadas, el uso de modelos reales y las limitaciones conocidas están en [VALIDATION.md](VALIDATION.md).
 
-独立请求参考 [Grok CLI side-question.ts（固定提交）](https://github.com/superagent-ai/grok-cli/blob/fb97af83f06dca873281d60168430f06c8de6324/src/utils/side-question.ts)，运行隔离参考 [OpenCode（固定提交）](https://github.com/anomalyco/opencode/tree/b3f1a96c6dd7adeb28b36dd11add1998fc84d67b)。ARTEX 的上下文使用 norma 的结构化消息，未采用从前端日志拼接文本的方式。
+La solicitud independiente toma como referencia [side-question.ts de Grok CLI (commit fijo)](https://github.com/superagent-ai/grok-cli/blob/fb97af83f06dca873281d60168430f06c8de6324/src/utils/side-question.ts), y el aislamiento de la ejecución, [OpenCode (commit fijo)](https://github.com/anomalyco/opencode/tree/b3f1a96c6dd7adeb28b36dd11add1998fc84d67b). El contexto de ARTEX usa los mensajes estructurados de norma; no se adoptó el método de concatenar texto a partir de los registros del frontend.

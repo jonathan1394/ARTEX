@@ -2,10 +2,11 @@ package db
 
 import "time"
 
-// AssetInterceptRule is one row of asset_intercept_rules — a global asset
-// blocklist entry. Unlike intercept_rules (which matches tool name / input),
-// these match the *target asset*: an exact/fuzzy domain·ip·url, or a CIDR range.
-// This layer only stores rules; the matching/enforcement logic lives elsewhere.
+// AssetInterceptRule es una fila de asset_intercept_rules: una entrada de la lista global de bloqueo de
+// activos. A diferencia de intercept_rules (que compara el nombre o la entrada de la herramienta),
+// estas reglas se comparan con el *activo objetivo*: un dominio·ip·url exacto o aproximado, o un rango
+// CIDR.
+// Esta capa solo almacena las reglas; la lógica de comparación y aplicación está en otro lugar.
 type AssetInterceptRule struct {
 	ID        int64     `json:"id"`
 	Enabled   bool      `json:"enabled"`
@@ -13,8 +14,10 @@ type AssetInterceptRule struct {
 	Pattern   string    `json:"pattern"`
 	Note      string    `json:"note"`
 	Builtin   bool      `json:"builtin"`
-	// Action 仅用于任务级规则：'block'=拦截 'allow'=允许(白名单)。
-	// 全局规则(asset_intercept_rules)不带此列，恒为空，视为拦截。
+	// Action solo se usa en las reglas a nivel de tarea: 'block'=interceptar 'allow'=permitir (lista
+	// blanca).
+	// Las reglas globales (asset_intercept_rules) no tienen esta columna; siempre está vacía y se trata
+	// como intercepción.
 	Action    string    `json:"action,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -28,7 +31,8 @@ func scanAssetInterceptRule(row interface{ Scan(...any) error }) (AssetIntercept
 	return r, err
 }
 
-// ListAssetInterceptRules returns all rules, built-ins first then newest first.
+// ListAssetInterceptRules devuelve todas las reglas: primero las integradas y luego de la más nueva a
+// la más antigua.
 func (d *DB) ListAssetInterceptRules() ([]AssetInterceptRule, error) {
 	rows, err := d.Query(`SELECT ` + assetInterceptRuleCols + ` FROM asset_intercept_rules ORDER BY builtin DESC, id DESC`)
 	if err != nil {
@@ -46,7 +50,7 @@ func (d *DB) ListAssetInterceptRules() ([]AssetInterceptRule, error) {
 	return out, rows.Err()
 }
 
-// CreateAssetInterceptRule inserts a new user rule (builtin is always false here).
+// CreateAssetInterceptRule inserta una nueva regla de usuario (aquí builtin siempre es false).
 func (d *DB) CreateAssetInterceptRule(kind, pattern, note string, enabled bool) (AssetInterceptRule, error) {
 	row := d.QueryRow(`
 INSERT INTO asset_intercept_rules(enabled, kind, pattern, note, builtin)
@@ -56,7 +60,7 @@ RETURNING `+assetInterceptRuleCols,
 	return scanAssetInterceptRule(row)
 }
 
-// UpdateAssetInterceptRule replaces the editable fields of an existing rule.
+// UpdateAssetInterceptRule reemplaza los campos editables de una regla existente.
 func (d *DB) UpdateAssetInterceptRule(id int64, kind, pattern, note string, enabled bool) (AssetInterceptRule, error) {
 	row := d.QueryRow(`
 UPDATE asset_intercept_rules
@@ -67,13 +71,13 @@ RETURNING `+assetInterceptRuleCols,
 	return scanAssetInterceptRule(row)
 }
 
-// DeleteAssetInterceptRule removes a rule (built-in rules are deletable too).
+// DeleteAssetInterceptRule elimina una regla (las reglas integradas también se pueden eliminar).
 func (d *DB) DeleteAssetInterceptRule(id int64) error {
 	_, err := d.Exec(`DELETE FROM asset_intercept_rules WHERE id=$1`, id)
 	return err
 }
 
-// ToggleAssetInterceptRule flips the enabled state of a rule.
+// ToggleAssetInterceptRule invierte el estado de activación de una regla.
 func (d *DB) ToggleAssetInterceptRule(id int64, enabled bool) error {
 	_, err := d.Exec(`UPDATE asset_intercept_rules SET enabled=$2 WHERE id=$1`, id, enabled)
 	return err

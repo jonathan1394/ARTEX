@@ -7,40 +7,45 @@ import (
 	"strings"
 )
 
-// Filter 是 notification_channels.filter 这一 JSONB 列的契约：渠道实例的过滤条件。
-// 所有字段都可选，缺省即「不过滤」——这正是畸形配置的兜底语义，见 ParseFilter。
+// Filter es el contrato de la columna JSONB notification_channels.filter: las condiciones de filtrado de una
+// instancia de canal. Todos los campos son opcionales y omitirlos equivale a «no filtrar», que es justo la
+// semántica de respaldo ante una configuración malformada; ver ParseFilter.
 type Filter struct {
-	// MinSeverity 是最低级别门槛（low/medium/high/critical），空=不设门槛。
+	// MinSeverity es el umbral mínimo de nivel (low/medium/high/critical); vacío = sin umbral.
 	MinSeverity string `json:"min_severity"`
-	// TaskIDs / AssetIDs 为空数组表示不限；非空则要求事件与它有交集。
+	// TaskIDs / AssetIDs: un arreglo vacío significa sin límite; si tiene valores, el evento debe tener
+	// intersección con él.
 	TaskIDs  []int64 `json:"task_ids"`
 	AssetIDs []int64 `json:"asset_ids"`
-	// VulnClassInclude 为空表示全收；非空则要求 vulnclass 命中其中任一关键词。
-	// VulnClassExclude 命中任一关键词即排除（排除优先于包含）。
-	// 匹配方式为大小写不敏感的子串——比正则安全：用户配错正则不会让渠道静默失效。
+	// VulnClassInclude vacío acepta todo; si tiene valores, vulnclass debe coincidir con alguna palabra clave.
+	// VulnClassExclude excluye en cuanto coincide alguna palabra clave (excluir tiene prioridad sobre incluir).
+	// La coincidencia es por subcadena sin distinguir mayúsculas; es más segura que una expresión regular: un
+	// regex mal escrito por el usuario no dejará el canal inactivo en silencio.
 	VulnClassInclude []string `json:"vulnclass_include"`
 	VulnClassExclude []string `json:"vulnclass_exclude"`
-	// OnStatusChange 决定该渠道是否接收漏洞状态变更事件（仅 realtime 模式有意义）。
+	// OnStatusChange decide si el canal recibe eventos de cambio de estado de vulnerabilidades (solo tiene sentido
+	// en modo realtime).
 	OnStatusChange bool `json:"on_status_change"`
 }
 
-// ParseFilter 解析渠道过滤配置。
+// ParseFilter interpreta la configuración de filtrado del canal.
 //
-// **永不返回 error。** 这是刻意的设计选择：过滤条件配置畸形时一律退化为零值
-// Filter（= 不过滤 = 全部命中），因为对一个漏洞通知系统来说，**多推一条远好过
-// 静默漏掉一条高危**。让解析失败变成「不推送」，等于给用户一个看起来配好了、
-// 实际什么都不推的渠道——这是最糟的失败模式。
+// **Nunca devuelve error.** Es una decisión de diseño deliberada: si las condiciones están malformadas, siempre
+// se degrada al Filter de valor cero (= no filtrar = todo coincide), porque en un sistema de avisos de
+// vulnerabilidades **es mucho mejor enviar uno de más que omitir en silencio uno de nivel alto**. Convertir un
+// fallo de interpretación en «no enviar» equivaldría a darle al usuario un canal que parece bien configurado y
+// en realidad no envía nada: el peor modo de fallo posible.
 func ParseFilter(raw []byte) Filter {
 	var f Filter
 	if len(raw) == 0 {
 		return f
 	}
-	// 解析失败时 f 保持零值，即不过滤。
+	// Si falla la interpretación, f conserva el valor cero, es decir, no filtra.
 	_ = json.Unmarshal(raw, &f)
 	return f
 }
 
-// ValidMinSeverity 报告 s 是否为合法的级别门槛（空串表示不设门槛）。
+// ValidMinSeverity informa si s es un umbral de nivel válido (cadena vacía = sin umbral).
 func ValidMinSeverity(s string) bool {
 	if s == "" {
 		return true
@@ -49,30 +54,34 @@ func ValidMinSeverity(s string) bool {
 	return ok
 }
 
-// Validate 校验过滤配置里**取值受限**的字段，供保存渠道时调用。
+// Validate valida los campos de la configuración de filtrado con **valores restringidos**; se llama al guardar
+// el canal.
 //
-// 为什么必须在写入时拦：Match 对未知门槛的判定是 `rank >= 0`，恒为真——
-// 也就是说 min_severity 打错一个字（"hgih"），过滤器会**静默失效**变成
-// 「全推」。这与本包「宁可多推不可漏推」的取舍方向一致（不会漏），
-// 但后果是用户以为自己在做分级推送、实际把全部漏洞灌进群里，
-// 而且没有任何迹象提示他配错了。这类「静默降级」正应该在入口处拦掉。
+// Por qué hay que bloquearlo al escribir: ante un umbral desconocido, Match evalúa `rank >= 0`, que siempre es
+// verdadero; es decir, con un solo error de tecleo en min_severity ("hgih") el filtro **deja de funcionar en
+// silencio** y pasa a «enviar todo». Va en la misma dirección que el criterio de este paquete, «mejor enviar
+// de más que omitir» (no se pierde nada), pero la consecuencia es que el usuario cree que tiene avisos por
+// nivel y en realidad está volcando todas las vulnerabilidades en el grupo, sin ninguna señal de que lo
+// configuró mal. Esta clase de «degradación silenciosa» es justo lo que hay que frenar en la entrada.
 //
-// 注意 Validate 只用于**写入**路径。读取路径仍走 ParseFilter 的宽容语义，
-// 这样历史数据里已经存在的坏值不会让渠道整个读不出来。
+// Ojo: Validate solo se usa en la ruta de **escritura**. La ruta de lectura sigue con la semántica tolerante de
+// ParseFilter, para que un valor incorrecto ya presente en datos históricos no impida leer el canal entero.
 func (f Filter) Validate() error {
 	if !ValidMinSeverity(f.MinSeverity) {
-		return fmt.Errorf("最低级别 %q 无效，可选：low / medium / high / critical，或留空表示不限", f.MinSeverity)
+		return fmt.Errorf("El nivel mínimo %q no es válido; opciones: low / medium / high / critical, o vacío para no limitar", f.MinSeverity)
 	}
 	return nil
 }
 
-// Match 判定一个事件是否应投递到带有该过滤条件的渠道。
+// Match decide si un evento debe entregarse a un canal con estas condiciones de filtrado.
 //
-// **永不返回 error**，理由同 ParseFilter：任何内部异常都按「命中」处理。
-// 判定顺序：事件类型 → 级别门槛 → 任务/资产范围 → 漏洞类型关键词。
+// **Nunca devuelve error**, por la misma razón que ParseFilter: cualquier anomalía interna se trata como «coincide».
+// Orden de evaluación: tipo de evento → umbral de nivel → alcance de tareas/activos → palabras clave del tipo
+// de vulnerabilidad.
 func Match(f Filter, s Snapshot) bool {
-	// 状态变更事件只有显式开启的渠道才接收。默认关，因为绝大多数使用者
-	// 期望「推送」指的是「发现新漏洞」，而不是流水账式地跟进每个状态流转。
+	// Los eventos de cambio de estado solo llegan a los canales que lo activan de forma explícita. Está desactivado
+	// por defecto porque la gran mayoría entiende por «aviso» que «se descubrió una vulnerabilidad nueva», y no un
+	// seguimiento minucioso de cada transición de estado.
 	if s.Kind == EventFindingStatusChanged && !f.OnStatusChange {
 		return false
 	}
@@ -85,7 +94,8 @@ func Match(f Filter, s Snapshot) bool {
 	if len(f.AssetIDs) > 0 && !intersectsInt(f.AssetIDs, s.AssetIDs) {
 		return false
 	}
-	// 排除优先：命中任一排除关键词即出局，即便同时命中了包含列表。
+	// La exclusión va primero: basta coincidir con una palabra clave excluida para quedar fuera, aunque también
+	// coincida con la lista de inclusión.
 	if len(f.VulnClassExclude) > 0 && containsAnyFold(s.VulnClass, f.VulnClassExclude) {
 		return false
 	}
@@ -96,8 +106,8 @@ func Match(f Filter, s Snapshot) bool {
 }
 
 func intersectsInt(a, b []int64) bool {
-	// 小集合线性扫描即可；两边的量级都是「人手勾选的几十个」，
-	// 建 map 的开销大于收益。
+	// Con conjuntos pequeños basta un recorrido lineal; ambos lados son del orden de «unas decenas marcadas a mano»
+	// y construir un map costaría más de lo que ahorra.
 	for _, v := range b {
 		if slices.Contains(a, v) {
 			return true
@@ -106,7 +116,7 @@ func intersectsInt(a, b []int64) bool {
 	return false
 }
 
-// containsAnyFold 报告 s 是否包含 keywords 中任一关键词（大小写不敏感）。
+// containsAnyFold informa si s contiene alguna de las palabras de keywords (sin distinguir mayúsculas).
 func containsAnyFold(s string, keywords []string) bool {
 	lower := strings.ToLower(s)
 	for _, kw := range keywords {

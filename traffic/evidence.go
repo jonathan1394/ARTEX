@@ -13,9 +13,9 @@ import (
 	"strings"
 )
 
-// EvidenceExchange exposes complete captured bodies only during the callback.
-// Readers are closed before releasing the writer lock, so host deletion cannot
-// remove a blob between its index lookup and its evidence copy.
+// EvidenceExchange expone los cuerpos capturados completos solo durante el callback.
+// Los lectores se cierran antes de liberar el lock de escritura, por lo que borrar un host no
+// puede eliminar un blob entre la consulta del índice y la copia de su evidencia.
 type EvidenceExchange struct {
 	ID, URL, Method, ContentType string
 	TS                           int64
@@ -28,7 +28,7 @@ type EvidenceExchange struct {
 
 func (t *Traffic) ReadEvidence(ctx context.Context, ids []string, consume func(EvidenceExchange) error) error {
 	if t == nil {
-		return errors.New("流量录制存储不可用")
+		return errors.New("El almacenamiento de grabación de tráfico no está disponible")
 	}
 	t.wmu.Lock()
 	defer t.wmu.Unlock()
@@ -37,7 +37,7 @@ func (t *Traffic) ReadEvidence(ctx context.Context, ids []string, consume func(E
 			return err
 		}
 		if err := t.readEvidence(id, consume); err != nil {
-			return fmt.Errorf("流量 %s: %w", id, err)
+			return fmt.Errorf("tráfico %s: %w", id, err)
 		}
 	}
 	return nil
@@ -56,7 +56,7 @@ func (t *Traffic) readEvidence(id string, consume func(EvidenceExchange) error) 
 		Scan(&e.ReqHead, &req, &reqBlob, &e.RespHead, &resp, &respBlob)
 	if errors.Is(err, sql.ErrNoRows) && legacy != "" {
 		if !filepath.IsLocal(legacy) {
-			return errors.New("旧流量路径无效")
+			return errors.New("La ruta de tráfico antigua no es válida")
 		}
 		r, err := os.Open(filepath.Join(t.dir, legacy, "request.http"))
 		if err != nil {
@@ -114,7 +114,7 @@ func splitLegacyEvidence(r io.Reader) (string, io.Reader, error) {
 		}
 		head.WriteString(line)
 		if head.Len() > 1<<20 {
-			return "", nil, errors.New("旧流量报文头过大")
+			return "", nil, errors.New("Las cabeceras del tráfico antiguo son demasiado grandes")
 		}
 		if errors.Is(err, io.EOF) {
 			return head.String(), b, nil

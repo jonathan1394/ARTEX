@@ -13,11 +13,10 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// End-to-end through a real norma provider: the Capture rides the context into
-// norma, survives its internal request building, and comes back holding the
-// exact bytes buildBody() put on the wire. This is the load-bearing assumption
-// of the whole feature — norma must propagate the caller's context down to
-// http.NewRequestWithContext.
+// De extremo a extremo con un proveedor norma real: Capture viaja en el contexto hasta norma, sobrevive
+// a su construcción interna de la solicitud y vuelve con los bytes exactos que buildBody() puso en la
+// red. Este es el supuesto del que depende toda la función: norma debe propagar el contexto de quien
+// llama hasta http.NewRequestWithContext.
 func TestCapturePropagatesThroughNormaProvider(t *testing.T) {
 	sse := strings.Join([]string{
 		`event: message_start`,
@@ -34,8 +33,8 @@ func TestCapturePropagatesThroughNormaProvider(t *testing.T) {
 		``,
 	}, "\n")
 
-	// Record exactly what the server receives, so the capture can be compared
-	// against it byte for byte rather than merely spot-checked for fields.
+	// Registra exactamente lo que recibe el servidor, para poder comparar la captura byte por byte con eso y
+	// no limitarse a revisar algunos campos.
 	var gotPath, serverSaw string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
@@ -88,15 +87,14 @@ func TestCapturePropagatesThroughNormaProvider(t *testing.T) {
 		t.Fatalf("path=%q", gotPath)
 	}
 
-	// The raw request must be what norma actually sent, not the recorder's
-	// re-serialization — which is exactly why it carries fields the normalized
-	// view drops.
+	// La solicitud en bruto debe ser lo que norma envió de verdad, no la reserialización del grabador;
+	// justamente por eso trae campos que la vista normalizada descarta.
 	raw := capt.RawRequest()
 	if raw == "" {
 		t.Fatal("no raw request captured — context did not reach the transport")
 	}
-	// The load-bearing claim: what we stored equals, byte for byte, what the
-	// server received — not merely "has the right fields".
+	// La afirmación clave: lo que almacenamos es igual, byte por byte, a lo que recibió el servidor, no solo
+	// «tiene los campos correctos».
 	if raw != serverSaw {
 		t.Fatalf("captured request != what the server received:\n got: %q\nsaw: %q", raw, serverSaw)
 	}
@@ -110,7 +108,8 @@ func TestCapturePropagatesThroughNormaProvider(t *testing.T) {
 	if body["stream"] != true {
 		t.Errorf("stream=%v want true", body["stream"])
 	}
-	// The full tool schema is the headline gain: the normalized view keeps names only.
+	// El esquema completo de las herramientas es la principal ganancia: la vista normalizada solo conserva
+	// los nombres.
 	tools, _ := body["tools"].([]any)
 	if len(tools) != 1 {
 		t.Fatalf("tools=%v", body["tools"])
@@ -123,8 +122,8 @@ func TestCapturePropagatesThroughNormaProvider(t *testing.T) {
 		t.Errorf("tool input_schema missing: %v", tool)
 	}
 
-	// And the response is the untouched SSE frames, including the events the
-	// recorder never turns into stored output.
+	// Y la respuesta son las tramas SSE intactas, incluidos los eventos que el grabador nunca convierte en
+	// salida almacenada.
 	if capt.RawResponse() != sse {
 		t.Errorf("RawResponse mismatch:\n got: %q\nwant: %q", capt.RawResponse(), sse)
 	}

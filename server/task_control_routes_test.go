@@ -32,13 +32,13 @@ func TestWorkerControlRoutes(t *testing.T) {
 		return rec
 	}
 
-	// The single-worker route is still registered and reaches its JSON handler.
+	// La ruta de un solo worker sigue registrada y llega a su manejador JSON.
 	single := request("/api/tasks/missing/intents/1/control")
-	if single.Code != http.StatusNotFound || !strings.Contains(single.Body.String(), `"error":"task not found"`) {
+	if single.Code != http.StatusNotFound || !strings.Contains(single.Body.String(), `"error":"La tarea no existe"`) {
 		t.Fatalf("single control route unavailable: status=%d body=%s", single.Code, single.Body.String())
 	}
 
-	// The former batch route must fall through the mux instead of reaching a task handler.
+	// La antigua ruta por lotes debe atravesar el mux sin llegar a un manejador de tareas.
 	batch := request("/api/tasks/missing/intents/control/batch")
 	if batch.Code != http.StatusNotFound || !strings.Contains(batch.Body.String(), "404 page not found") {
 		t.Fatalf("batch control route still registered: status=%d body=%s", batch.Code, batch.Body.String())

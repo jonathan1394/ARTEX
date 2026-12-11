@@ -59,7 +59,7 @@ func TestInterceptFilterHTTP(t *testing.T) {
 				t.Fatalf("invalid filter %s: %d %s", query, rec.Code, rec.Body.String())
 			}
 		}
-		// Filtering without explicit page parameters must still apply the filters.
+		// Filtrar sin parámetros de página explícitos igualmente debe aplicar los filtros.
 		rec := do(base+"?status=denied&decision_source=model", true)
 		var body struct {
 			Items []db.InterceptApprovalRow `json:"items"`

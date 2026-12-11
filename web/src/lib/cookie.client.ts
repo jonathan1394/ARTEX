@@ -1,6 +1,6 @@
-// Client-side cookie utilities.
-// These functions manage cookies in the browser only.
-// Server actions handle cookie updates on the server side.
+// Utilidades de cookies del lado del cliente.
+// Estas funciones gestionan cookies solo en el navegador.
+// Las Server Actions se encargan de actualizar las cookies del lado del servidor.
 
 function writeClientCookie(serializedCookie: string) {
   // biome-ignore lint/suspicious/noDocumentCookie: This project still uses document.cookie for broad browser support.

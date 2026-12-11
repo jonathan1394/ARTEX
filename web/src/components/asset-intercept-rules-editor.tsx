@@ -9,24 +9,27 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import type { AssetInterceptKind, AssetInterceptRuleInput } from "@/lib/types";
 
-// 用 NativeSelect（原生 <select>）而非 shadcn Select：这个编辑器会用在 Sheet 抽屉内，
-// shadcn Select 的下拉 portal 到 body、点击外部会触发抽屉的「点击外部关闭」误关；原生下拉无此问题。
+// Se usa NativeSelect (el <select> nativo) y no el Select de shadcn: este editor se usa dentro de
+// un panel lateral Sheet; el desplegable del Select de shadcn se monta con un portal en body y un
+// clic fuera activa el «cerrar al hacer clic fuera» del panel, que se cierra por error. El
+// desplegable nativo no tiene este problema.
 export const ASSET_INTERCEPT_KIND_OPTIONS: {
   value: AssetInterceptKind;
   label: string;
   placeholder: string;
 }[] = [
-  { value: "exact_domain", label: "Domain (exact))", placeholder: "example.gov.cn" },
-  { value: "exact_ip", label: "IP(Exact Match)", placeholder: "203.0.113.10" },
-  { value: "exact_url", label: "URL(Exact Match)", placeholder: "https://example.com/login" },
-  { value: "fuzzy_domain", label: "Domain (fuzzy))", placeholder: ".gov.cn" },
-  { value: "fuzzy_ip", label: "IP(Fuzzy)", placeholder: "203.0.113." },
-  { value: "fuzzy_url", label: "URL(Fuzzy)", placeholder: "/admin" },
-  { value: "cidr", label: "CIDR Network segment", placeholder: "192.168.0.0/16" },
+  { value: "exact_domain", label: "Dominio (exacto)", placeholder: "example.gov.cn" },
+  { value: "exact_ip", label: "IP (exacta)", placeholder: "203.0.113.10" },
+  { value: "exact_url", label: "URL (exacta)", placeholder: "https://example.com/login" },
+  { value: "fuzzy_domain", label: "Dominio (aproximado)", placeholder: ".gov.cn" },
+  { value: "fuzzy_ip", label: "IP (aproximada)", placeholder: "203.0.113." },
+  { value: "fuzzy_url", label: "URL (aproximada)", placeholder: "/admin" },
+  { value: "cidr", label: "Segmento de red CIDR", placeholder: "192.168.0.0/16" },
 ];
 
-// AssetInterceptRulesEditor 是「拦截/允许规则」的受控多行编辑区（拦截block/允许allow +
-// 类型 + 匹配内容 + 备注），不自带持久化——由父组件决定何时提交。
+// AssetInterceptRulesEditor es el área de edición controlada y multilínea de las «reglas de
+// bloqueo/permiso» (bloquear block/permitir allow + tipo + contenido a comparar + nota); no
+// incluye persistencia propia: el componente padre decide cuándo enviar.
 export function AssetInterceptRulesEditor({
   value,
   onChange,
@@ -48,7 +51,7 @@ export function AssetInterceptRulesEditor({
       {value.map((r, i) => {
         const ph = ASSET_INTERCEPT_KIND_OPTIONS.find((o) => o.value === r.kind)?.placeholder ?? "";
         return (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 行无稳定 id，按索引受控即可
+          // biome-ignore lint/suspicious/noArrayIndexKey: las filas no tienen un id estable; basta con controlarlas por índice
           <div key={i} className="flex items-center gap-2">
             <NativeSelect
               size="sm"
@@ -56,8 +59,8 @@ export function AssetInterceptRulesEditor({
               value={r.action}
               onChange={(e) => update(i, { action: e.target.value as "block" | "allow" })}
             >
-              <NativeSelectOption value="block">Block</NativeSelectOption>
-              <NativeSelectOption value="allow">Allow</NativeSelectOption>
+              <NativeSelectOption value="block">Bloquear</NativeSelectOption>
+              <NativeSelectOption value="allow">Permitir</NativeSelectOption>
             </NativeSelect>
             <NativeSelect
               size="sm"
@@ -79,7 +82,7 @@ export function AssetInterceptRulesEditor({
             />
             <Input
               className="w-[120px] shrink-0"
-              placeholder="Remarks (optional))"
+              placeholder="Nota (opcional)"
               value={r.note}
               onChange={(e) => update(i, { note: e.target.value })}
             />
@@ -96,7 +99,7 @@ export function AssetInterceptRulesEditor({
         );
       })}
       <Button type="button" size="sm" variant="outline" className="w-fit" onClick={add}>
-        <PlusIcon className="size-4" /> Add One
+        <PlusIcon className="size-4" /> Agregar otra
       </Button>
     </div>
   );

@@ -9,13 +9,13 @@ import (
 	"testing"
 )
 
-// TestSkillTools functionally exercises create_skill + update_skill_file against a
-// temp skill dir (no DB needed — these tools only touch the filesystem).
+// TestSkillTools prueba el funcionamiento de create_skill + update_skill_file con un
+// directorio de skills temporal (no necesita base de datos: estas herramientas solo tocan el sistema de archivos).
 func TestSkillTools(t *testing.T) {
 	dir := t.TempDir()
 	s := &Server{skillDir: dir}
 
-	// create_skill writes a spec-compliant SKILL.md.
+	// create_skill escribe un SKILL.md conforme a la especificación.
 	in, _ := json.Marshal(map[string]any{
 		"name": "my-skill", "description": "does X", "instructions": "## do\n1. a",
 	})
@@ -31,18 +31,18 @@ func TestSkillTools(t *testing.T) {
 		t.Fatalf("SKILL.md content:\n%s", md)
 	}
 
-	// creating the same skill again fails.
+	// crear otra vez la misma skill falla.
 	if r, _ := s.toolCreateSkill().Call(context.Background(), in, nil); !r.IsError {
 		t.Fatal("duplicate create should error")
 	}
 
-	// invalid name rejected.
+	// nombre no válido rechazado.
 	bad, _ := json.Marshal(map[string]any{"name": "Bad Name", "description": "x"})
 	if r, _ := s.toolCreateSkill().Call(context.Background(), bad, nil); !r.IsError {
 		t.Fatal("invalid skill name should error")
 	}
 
-	// update_skill_file writes a nested script; path traversal is rejected.
+	// update_skill_file escribe un script anidado; se rechaza el recorrido de rutas.
 	up, _ := json.Marshal(map[string]any{"name": "my-skill", "file": "scripts/run.py", "content": "print(1)"})
 	if r, err := s.toolUpdateSkillFile().Call(context.Background(), up, nil); err != nil || r.IsError {
 		t.Fatalf("update_skill_file: err=%v result=%+v", err, r)

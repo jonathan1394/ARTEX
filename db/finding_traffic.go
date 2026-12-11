@@ -15,13 +15,14 @@ import (
 )
 
 var (
-	ErrEvidenceConflict = errors.New("流量证据已变更，请刷新后重试")
-	ErrFindingNotFound  = errors.New("漏洞不存在")
-	ErrEvidenceNotFound = errors.New("流量证据不存在")
+	ErrEvidenceConflict = errors.New("La evidencia de tráfico cambió; actualiza e inténtalo de nuevo")
+	ErrFindingNotFound  = errors.New("La vulnerabilidad no existe")
+	ErrEvidenceNotFound = errors.New("La evidencia de tráfico no existe")
 )
 
-// This lock covers the evidence filesystem as well as its SQL references. All
-// processes sharing the database use it, including readers, exports and GC.
+// Este bloqueo cubre tanto el sistema de archivos de evidencia como sus referencias SQL. Lo usan
+// todos los procesos que comparten la base de datos, incluidos los lectores, las exportaciones y el
+// GC.
 const findingEvidenceLockKey int64 = 7337741004
 
 func (d *DB) WithEvidenceTx(ctx context.Context, fn func(*sql.Tx) error) error {
@@ -51,13 +52,13 @@ func NormalizeTrafficRefs(refs []TrafficRef) ([]TrafficRef, error) {
 	for _, ref := range refs {
 		ref.TrafficID = strings.TrimSpace(ref.TrafficID)
 		if ref.TrafficID == "" {
-			return nil, errors.New("traffic_id 不能为空")
+			return nil, errors.New("traffic_id no puede estar vacío")
 		}
 		if ref.Role == "" {
 			ref.Role = "supporting"
 		}
 		if !ValidTrafficRole(ref.Role) {
-			return nil, fmt.Errorf("无效的流量用途 %q", ref.Role)
+			return nil, fmt.Errorf("Finalidad de tráfico no válida %q", ref.Role)
 		}
 		if !seen[ref.TrafficID] {
 			out = append(out, ref)
@@ -111,12 +112,12 @@ type PreparedTrafficEvidence struct {
 	Snapshot TrafficEvidenceSnapshot
 }
 
-// Normalize makes the snapshot's text columns safe for PostgreSQL. URL and the
-// head blocks come straight off the wire, so a target answering with a non-UTF-8
-// header (a GBK `Content-Disposition: filename=…`, a NUL byte) would otherwise
-// abort the INSERT and roll back the whole finding — losing a confirmed finding
-// over a malformed response header. Applied before hashing so the ID always
-// matches the bytes that actually land in the table.
+// Normalize hace que las columnas de texto de la instantánea sean seguras para PostgreSQL. La URL y
+// los bloques de cabeceras llegan directamente de la red, así que un objetivo que responda con una
+// cabecera que no sea UTF-8 (un `Content-Disposition: filename=…` en GBK, un byte NUL) abortaría el
+// INSERT y revertiría el hallazgo completo: se perdería un hallazgo confirmado por una cabecera de
+// respuesta malformada. Se aplica antes de calcular el hash para que el ID siempre coincida con los
+// bytes que realmente llegan a la tabla.
 func (s TrafficEvidenceSnapshot) Normalize() TrafficEvidenceSnapshot {
 	s.SourceTrafficID = utf8Clean(s.SourceTrafficID)
 	s.URL = utf8Clean(s.URL)
@@ -136,8 +137,8 @@ func TrafficSnapshotID(snapshot TrafficEvidenceSnapshot) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// LockTaskEvidenceTx serializes writes with archive queueing (which locks the
-// same task row). Once queued, its snapshot must not acquire new evidence.
+// LockTaskEvidenceTx serializa las escrituras con el encolado de archivado (que bloquea la misma
+// fila de tarea). Una vez encolada, su instantánea no debe incorporar evidencia nueva.
 func LockTaskEvidenceTx(tx *sql.Tx, taskID int64) error {
 	if taskID == 0 {
 		return nil
@@ -186,9 +187,9 @@ func LockFindingEvidenceTx(tx *sql.Tx, findingID int64, version *int64) error {
 
 func InsertEvidenceSnapshotTx(tx *sql.Tx, s TrafficEvidenceSnapshot) error {
 	if s.ID != TrafficSnapshotID(s) {
-		return errors.New("证据快照元数据哈希不匹配")
+		return errors.New("El hash de los metadatos de la copia de la evidencia no coincide")
 	}
-	// The ID was computed over the normalized form; store those same bytes.
+	// El ID se calculó sobre la forma normalizada; guarda esos mismos bytes.
 	id := s.ID
 	s = s.Normalize()
 	s.ID = id
@@ -275,7 +276,7 @@ func (d *DB) GetFindingTraffic(ctx context.Context, findingID int64) (out *Findi
 
 func (d *DB) EditFindingTraffic(ctx context.Context, findingID, bindingID, version int64, role, note *string, remove bool, order []int64) error {
 	if role != nil && !ValidTrafficRole(*role) {
-		return errors.New("无效的流量用途")
+		return errors.New("Finalidad de tráfico no válida")
 	}
 	return d.WithEvidenceTx(ctx, func(tx *sql.Tx) error {
 		if err := LockFindingEvidenceTx(tx, findingID, &version); err != nil {
@@ -337,8 +338,9 @@ type RecordedFinding struct {
 	Traffic   *FindingTraffic `json:"traffic"`
 }
 
-// ctx 由调用方传入本次事务所用的上下文（而非在内部取 context.Background）：
-// 事务内新加的推送事件写入同样应受调用方的取消与超时约束。
+// Quien llama pasa en ctx el contexto usado por esta transacción (en lugar de tomar
+// context.Background internamente): la escritura del evento de notificación agregada a la
+// transacción también debe respetar la cancelación y el tiempo límite de quien llama.
 func RecordFindingTx(ctx context.Context, tx *sql.Tx, in RecordFindingInput, prepared []PreparedTrafficEvidence) (*RecordedFinding, error) {
 	if err := LockTaskEvidenceTx(tx, in.TaskID); err != nil {
 		return nil, err
@@ -349,7 +351,7 @@ func RecordFindingTx(ctx context.Context, tx *sql.Tx, in RecordFindingInput, pre
 			return nil, err
 		}
 		if expID != in.ExplorationID {
-			return nil, errors.New("漏洞所属任务与探索记录不匹配")
+			return nil, errors.New("La tarea de la vulnerabilidad no coincide con el registro de exploración")
 		}
 	}
 	if in.IntentID > 0 {
@@ -358,7 +360,7 @@ func RecordFindingTx(ctx context.Context, tx *sql.Tx, in RecordFindingInput, pre
 			return nil, err
 		}
 		if !ok {
-			return nil, errors.New("intent_id 必须是本任务的意图（关联任务意图只读）")
+			return nil, errors.New("intent_id debe ser una intención de esta tarea (las intenciones de tareas vinculadas son de solo lectura)")
 		}
 	}
 	payload, _ := json.Marshal(map[string]any{"vulnclass": in.VulnClass, "name": in.Name, "severity": in.Severity, "summary": in.Summary, "evidence": map[string]any{"by": in.Worker, "poc": in.Evidence}})
@@ -386,9 +388,12 @@ VALUES($1,'finding',$2,9,'confirmed',$3) RETURNING id`, in.ExplorationID, string
 VALUES(NULLIF($1,0),$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, in.TaskID, out.NodeID, in.VulnClass, in.Name, in.Severity, in.Summary, in.Evidence, in.Worker, string(raw)).Scan(&out.FindingID); err != nil {
 		return nil, err
 	}
-	// 在**同一事务**里登记一条推送事件：提交即保证「漏洞落库」与「推送任务存在」
-	// 原子一致，不存在提交成功却没入队、消息永久丢失的窗口。
-	// 这里的失败被隔离在保存点上、不影响漏洞写入（见函数注释），因此忽略返回值。
+	// Registra un evento de notificación dentro de la **misma transacción**: el commit garantiza la
+	// consistencia atómica entre «vulnerabilidad persistida» y «tarea de notificación existente», sin
+	// una ventana en la que el commit tenga éxito pero no se encole y el mensaje se pierda para
+	// siempre.
+	// Un fallo aquí queda aislado en el punto de guardado y no afecta la escritura de la vulnerabilidad
+	// (ver el comentario de la función), por eso se ignora el valor devuelto.
 	RecordNotificationEventTx(ctx, tx, notify.EventFindingCreated, out.FindingID, notify.Snapshot{
 		Kind:      notify.EventFindingCreated,
 		FindingID: out.FindingID,
@@ -407,7 +412,7 @@ VALUES(NULLIF($1,0),$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, in.TaskID, out.NodeI
 	return out, err
 }
 
-// RecordFinding is the atomic legacy/no-recorder path used by tools and tests.
+// RecordFinding es la ruta atómica antigua, sin grabador, que usan las herramientas y las pruebas.
 func (s *ExplorationStore) RecordFinding(ctx context.Context, in RecordFindingInput) (out *RecordedFinding, err error) {
 	in.ExplorationID = s.expID
 	err = s.db.WithEvidenceTx(ctx, func(tx *sql.Tx) error { var e error; out, e = RecordFindingTx(ctx, tx, in, nil); return e })
@@ -419,8 +424,8 @@ func (d *DB) FindingIDByNodeID(nodeID int64) (id int64, err error) {
 	return
 }
 
-// PopulateFindingTrafficIDs only enriches already-visible nodes. It performs no
-// discovery or ID guessing, and leaves the legacy node ID unchanged.
+// PopulateFindingTrafficIDs solo enriquece nodos que ya son visibles. No realiza ningún
+// descubrimiento ni adivina ID, y deja sin cambios el ID de nodo antiguo.
 func (s *ExplorationStore) PopulateFindingTrafficIDs(nodes []*Node) error {
 	byID := map[int64]*Node{}
 	var args []any

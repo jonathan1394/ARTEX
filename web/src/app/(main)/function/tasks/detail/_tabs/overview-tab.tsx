@@ -41,41 +41,41 @@ import type {
   TaskScopeRow,
 } from "@/lib/types";
 
-// 紧凑格式化 token 数（12345 → 12.3k，2000000 → 2M）。
+// Formato compacto de la cantidad de tokens (12345 → 12.3k, 2000000 → 2M).
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1) + "M";
   if (n >= 1000) return (n / 1000).toFixed(n >= 10000 ? 0 : 1) + "k";
   return String(n);
 }
 
-// 缓存命中率 = 缓存读 / 输入（InputTokens 已含 cache_read 子集，故比值在 0–100%）。
+// Tasa de aciertos de caché = lectura de caché / entrada (InputTokens ya incluye el subconjunto cache_read, así que la proporción está entre 0 y 100%).
 function cacheHitRate(cacheRead: number, input: number): string {
   if (input <= 0) return "—";
   return Math.round((cacheRead / input) * 100) + "%";
 }
 
-// 测试范围一条的显示值：域名 / 网段 / 公司。
+// Valor que se muestra para un elemento del alcance de prueba: dominio / segmento de red / empresa.
 function scopeValue(row: TaskScopeRow): string {
   if (row.value) return row.value;
   if (row.domain) return row.domain;
   if (row.net) return row.net;
-  if (row.company_id) return row.company_name?.trim() ? row.company_name : `Enterprise #${row.company_id}`;
+  if (row.company_id) return row.company_name?.trim() ? row.company_name : `Empresa #${row.company_id}`;
   return "—";
 }
 
 const SCOPE_KIND_LABELS: Record<TaskScopeRow["kind"], string> = {
-  company: "Company",
-  root_domain: "Root domain",
-  subdomain: "Subdomain",
+  company: "Empresa",
+  root_domain: "Dominio raíz",
+  subdomain: "Subdominio",
   ip: "IP",
-  cidr: "Network segment",
+  cidr: "Segmento de red",
   icp: "ICP",
-  keyword: "Keyword",
+  keyword: "Palabra clave",
 };
 
 const SCOPE_SOURCE_LABELS: Record<TaskScopeRow["source"], string> = {
-  auto: "Auto",
-  agent: "Agent",
+  auto: "Automático",
+  agent: "Agente",
   manual: "Manual",
 };
 
@@ -116,17 +116,17 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     pct: number | null;
     by_type: { type: string; total: number; tested: number }[];
   } | null>(null);
-  // 正在重跑的意图 id（含 "__all__" 表示批量），用于禁用按钮 + 转圈。
+  // Ids de las intenciones que se están volviendo a ejecutar (incluye "__all__" para indicar lote); sirve para deshabilitar el botón + mostrar el indicador de carga.
   const [rerunning, setRerunning] = React.useState<Set<string>>(new Set());
-  // 测试范围列表 + 新增表单状态。
+  // Lista del alcance de prueba + estado del formulario para agregar.
   const [scope, setScope] = React.useState<TaskScopeRow[]>([]);
   const [scopeKind, setScopeKind] = React.useState<TaskScopeRow["kind"]>("root_domain");
   const [scopeValueInput, setScopeValueInput] = React.useState("");
   const [scopeBusy, setScopeBusy] = React.useState(false);
   const [scopeErr, setScopeErr] = React.useState("");
-  // 按模型的 token 用量（来自常开的 llm_usage 计量账本，逐次精确）。
+  // Uso de tokens por modelo (viene del registro de consumo llm_usage, siempre activo y exacto en cada llamada).
   const [modelTokens, setModelTokens] = React.useState<ModelTokenStat[]>([]);
-  // 目标管理：目标列表 + 新增表单 + 行内编辑状态。
+  // Gestión de objetivos: lista de objetivos + formulario para agregar + estado de edición en línea.
   const [goals, setGoals] = React.useState<TaskGoal[]>([]);
   const [goalText, setGoalText] = React.useState("");
   const [goalVuln, setGoalVuln] = React.useState("");
@@ -135,7 +135,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   const [editingGoalId, setEditingGoalId] = React.useState<string | null>(null);
   const [editText, setEditText] = React.useState("");
   const [editVuln, setEditVuln] = React.useState("");
-  // 约束管理：约束列表 + 新增表单 + 行内编辑状态。
+  // Gestión de restricciones: lista de restricciones + formulario para agregar + estado de edición en línea.
   const [constraints, setConstraints] = React.useState<TaskConstraint[]>([]);
   const [conText, setConText] = React.useState("");
   const [conKind, setConKind] = React.useState<TaskConstraint["kind"]>("deny");
@@ -150,7 +150,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       const resp = await api.tokensByModel(taskId);
       setModelTokens(resp.models);
     } catch {
-      // 忽略：无 PG 时接口报错，卡片自然为空
+      // Ignorar: sin PG la interfaz devuelve error y la tarjeta queda vacía de forma natural
     }
   }, [taskId]);
 
@@ -159,7 +159,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       const resp = await api.taskScope(taskId);
       setScope(resp.scope);
     } catch {
-      // 忽略：无 asset store 时接口 503，范围卡片自然为空
+      // Ignorar: sin asset store la interfaz devuelve 503 y la tarjeta de alcance queda vacía de forma natural
     }
   }, [taskId]);
 
@@ -168,7 +168,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       const resp = await api.taskGoals(taskId);
       setGoals(resp.goals);
     } catch {
-      // 忽略：瞬时错误，下次轮询重试
+      // Ignorar: error transitorio, el siguiente sondeo reintenta
     }
   }, [taskId]);
 
@@ -183,7 +183,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       setGoalVuln("");
       await loadGoals();
     } catch (e) {
-      setGoalErr(e instanceof Error ? e.message : "Add failed");
+      setGoalErr(e instanceof Error ? e.message : "No se pudo agregar");
     } finally {
       setGoalBusy(false);
     }
@@ -211,7 +211,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       cancelEditGoal();
       await loadGoals();
     } catch (e) {
-      setGoalErr(e instanceof Error ? e.message : "Save Failed");
+      setGoalErr(e instanceof Error ? e.message : "No se pudo guardar");
     } finally {
       setGoalBusy(false);
     }
@@ -222,7 +222,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     try {
       await api.deleteGoal(taskId, g.id);
     } catch {
-      await loadGoals(); // 删除失败：重新拉取还原
+      await loadGoals(); // falló la eliminación: se vuelve a consultar para restaurar
     }
   };
 
@@ -231,7 +231,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       const resp = await api.taskConstraints(taskId);
       setConstraints(resp.constraints);
     } catch {
-      // 忽略：瞬时错误，下次轮询重试
+      // Ignorar: error transitorio, el siguiente sondeo reintenta
     }
   }, [taskId]);
 
@@ -245,7 +245,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       setConText("");
       await loadConstraints();
     } catch (e) {
-      setConErr(e instanceof Error ? e.message : "Add failed");
+      setConErr(e instanceof Error ? e.message : "No se pudo agregar");
     } finally {
       setConBusy(false);
     }
@@ -273,7 +273,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       cancelEditConstraint();
       await loadConstraints();
     } catch (e) {
-      setConErr(e instanceof Error ? e.message : "Save Failed");
+      setConErr(e instanceof Error ? e.message : "No se pudo guardar");
     } finally {
       setConBusy(false);
     }
@@ -284,7 +284,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     try {
       await api.deleteConstraint(taskId, c.id);
     } catch {
-      await loadConstraints(); // 删除失败：重新拉取还原
+      await loadConstraints(); // falló la eliminación: se vuelve a consultar para restaurar
     }
   };
 
@@ -298,7 +298,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       setScopeValueInput("");
       await loadScope();
     } catch (e) {
-      setScopeErr(e instanceof Error ? e.message : "Add failed");
+      setScopeErr(e instanceof Error ? e.message : "No se pudo agregar");
     } finally {
       setScopeBusy(false);
     }
@@ -309,7 +309,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     try {
       await api.deleteTaskScope(taskId, row.id);
     } catch {
-      await loadScope(); // 删除失败：重新拉取还原
+      await loadScope(); // falló la eliminación: se vuelve a consultar para restaurar
     }
   };
 
@@ -321,27 +321,27 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       return next;
     });
 
-  // 重跑单条：置回 open（乐观更新本地 state，3s 轮询兜底），worker 会重新认领、从头再跑。
+  // Volver a ejecutar una sola: vuelve a open (actualización optimista del state local, con el sondeo de 3s como respaldo); el worker la reclama otra vez y la ejecuta desde cero.
   const rerunOne = async (id: string) => {
     markRerun(id, true);
     try {
       await api.rerunIntent(taskId, id);
       setIntents((prev) => prev.map((i) => (i.id === id ? { ...i, state: "open" } : i)));
     } catch {
-      // 失败忽略：下次轮询仍显示 blocked，用户可再点
+      // Si falla se ignora: el siguiente sondeo seguirá mostrando blocked y el usuario puede volver a hacer clic
     } finally {
       markRerun(id, false);
     }
   };
 
-  // 批量重跑本任务全部 blocked。
+  // Vuelve a ejecutar en lote todas las blocked de esta tarea.
   const rerunAll = async () => {
     markRerun("__all__", true);
     try {
       await api.rerunBlocked(taskId);
       setIntents((prev) => prev.map((i) => (i.state === "blocked" ? { ...i, state: "open" } : i)));
     } catch {
-      // ignore
+      // ignorar
     } finally {
       markRerun("__all__", false);
     }
@@ -378,18 +378,18 @@ export function OverviewTab({ taskId }: { taskId: string }) {
         setStats(statsResp);
         setIntents(intentsResp);
         setFindings(findingsResp);
-        // coverage is independent + may 503 when no asset store — fetch separately so
-        // its failure never blocks the others.
+        // coverage es independiente y puede devolver 503 cuando no hay asset store: se consulta por separado
+        // para que su fallo nunca bloquee a los demás.
         api
           .taskCoverage(taskId)
           .then((c) => {
             if (!cancelled) setCoverage(c);
           })
           .catch(() => {
-            // A transient coverage failure is retried by the next poll.
+            // Un fallo transitorio de cobertura se reintenta en el siguiente sondeo.
           });
       } catch {
-        // transient errors are ignored; the next poll will retry
+        // los errores transitorios se ignoran; el siguiente sondeo reintentará
       } finally {
         loading = false;
       }
@@ -417,7 +417,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   const blocked = intents.filter((i) => i.state === "blocked");
   const taskFindings = findings.filter((f) => f.task_id === taskId);
   const goalsPct = task?.goals_total ? Math.round(((task.goals_met ?? 0) / task.goals_total) * 100) : 0;
-  // token 合计（跨全部模型），用于卡片头部总览。
+  // Total de tokens (de todos los modelos), para el resumen en el encabezado de la tarjeta.
   const tokenTotals = modelTokens.reduce(
     (acc, m) => {
       acc.input += m.input_tokens;
@@ -432,41 +432,41 @@ export function OverviewTab({ taskId }: { taskId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 原始任务描述与目标(创建时填写的),置顶便于随时回看。 */}
+      {/* Descripción y objetivo originales de la tarea (los que se ingresaron al crearla), arriba de todo para poder consultarlos en cualquier momento. */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <TargetIcon className="size-4 text-primary" /> Task description & objectives
+            <TargetIcon className="size-4 text-primary" /> Descripción y objetivos de la tarea
           </CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
-            <div className="text-xs font-medium text-muted-foreground">Description</div>
+            <div className="text-xs font-medium text-muted-foreground">Descripción</div>
             <p className="text-sm whitespace-pre-wrap break-words">{task?.description?.trim() || "—"}</p>
           </div>
           <div className="flex flex-col gap-1.5">
-            <div className="text-xs font-medium text-muted-foreground">Target</div>
+            <div className="text-xs font-medium text-muted-foreground">Objetivo</div>
             <p className="text-sm whitespace-pre-wrap break-words">{task?.goal?.trim() || "—"}</p>
           </div>
         </CardContent>
       </Card>
-      {/* Goal management: view/add/edit/delete exploration goals for this task. Adding or editing notifies the planner and revives the task.,
-          Deletion only notifies the planner (no revival). Goal = final deliverable/verifiable result, not attack steps or reconnaissance actions. */}
+      {/* Gestión de objetivos: ver/agregar/editar/eliminar los objetivos de exploración de esta tarea. Agregar o editar avisa al planner y reactiva la tarea;
+          eliminar solo avisa al planner (sin reactivar). Objetivo = entregable final/resultado verificable, no pasos de ataque ni acciones de reconocimiento. */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <ListChecksIcon className="size-4 text-primary" /> Goal management
+            <ListChecksIcon className="size-4 text-primary" /> Gestión de objetivos
             <span className="text-muted-foreground text-xs font-normal">
-              (Total verifiable goals, {goals.length} items; adding/editing notifies planner and revives task)
+              ({goals.length} objetivos verificables; agregar o editar avisa al planificador y reactiva la tarea)
             </span>
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          {/* 新增表单 */}
+          {/* Formulario para agregar */}
           <div className="flex flex-wrap items-center gap-2">
             <Input
               className="h-7 min-w-56 flex-1 text-sm"
-              placeholder="Add new goal, e.g., “obtain unauthorized admin account access”"
+              placeholder="Agrega un objetivo, p. ej., “obtener acceso no autorizado a una cuenta de administrador”"
               value={goalText}
               onChange={(e) => setGoalText(e.target.value)}
               onKeyDown={(e) => {
@@ -476,7 +476,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             />
             <Input
               className="h-7 w-32 text-sm"
-              placeholder="Vulnerability type (optional))"
+              placeholder="Tipo de vulnerabilidad (opcional)"
               value={goalVuln}
               onChange={(e) => setGoalVuln(e.target.value)}
               onKeyDown={(e) => {
@@ -485,11 +485,11 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               disabled={goalBusy}
             />
             <Button size="sm" variant="outline" disabled={goalBusy || !goalText.trim()} onClick={() => void addGoal()}>
-              <PlusIcon className="size-3.5" /> Add
+              <PlusIcon className="size-3.5" /> Agregar
             </Button>
             {goalErr && <span className="text-xs text-red-500">{goalErr}</span>}
           </div>
-          {/* 目标列表 */}
+          {/* Lista de objetivos */}
           {goals.length > 0 ? (
             <div className="flex flex-col gap-1.5">
               {goals.map((g) =>
@@ -508,7 +508,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     />
                     <Input
                       className="h-7 w-32 text-sm"
-                      placeholder="Vulnerability type (optional))"
+                      placeholder="Tipo de vulnerabilidad (opcional)"
                       value={editVuln}
                       onChange={(e) => setEditVuln(e.target.value)}
                       onKeyDown={(e) => {
@@ -568,36 +568,40 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               )}
             </div>
           ) : (
-            <p className="text-muted-foreground text-sm">No goals yet; after adding, planner will assign exploration intents and assess completion.</p>
+            <p className="text-muted-foreground text-sm">
+              Aún no hay objetivos; al agregarlos, el planificador asignará intenciones de exploración y evaluará su
+              cumplimiento.
+            </p>
           )}
         </CardContent>
       </Card>
-      {/* Constraint management: allow=allow / deny=deny. Constraints are injected into the planner/worker system in the next planning round.
-          Prompt to define exploration boundaries (injection scope can be toggled in System Settings per planner/worker). Changes do not interrupt immediately,
-          Read naturally in the next planning cycle. */}
+      {/* Gestión de restricciones: allow=permitir / deny=prohibir. Las restricciones se inyectan en el prompt de sistema de planner/worker en la siguiente ronda de planificación
+          para definir los límites de la exploración (el alcance de la inyección se puede activar o desactivar en los ajustes del sistema para planner/worker por separado). Los cambios no interrumpen de inmediato:
+          se leen de forma natural en el siguiente ciclo de planificación. */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <ShieldAlertIcon className="size-4 text-amber-500" /> Operation constraint
+            <ShieldAlertIcon className="size-4 text-amber-500" /> Restricciones de operación
             <span className="text-muted-foreground text-xs font-normal">
-              (Define planner/worker exploration boundaries, total {constraints.length} items; changes take effect in next planning cycle)
+              (Define los límites de exploración del planificador/worker; {constraints.length} en total; se aplican en
+              el próximo ciclo de planificación)
             </span>
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          {/* 新增表单 */}
+          {/* Formulario para agregar */}
           <div className="flex flex-wrap items-center gap-2">
             <NativeSelect
               size="sm"
               value={conKind}
               onChange={(e) => setConKind(e.target.value as TaskConstraint["kind"])}
             >
-              <NativeSelectOption value="deny">Deny</NativeSelectOption>
-              <NativeSelectOption value="allow">Allow</NativeSelectOption>
+              <NativeSelectOption value="deny">Prohibir</NativeSelectOption>
+              <NativeSelectOption value="allow">Permitir</NativeSelectOption>
             </NativeSelect>
             <Input
               className="h-7 min-w-56 flex-1 text-sm"
-              placeholder="An operation constraint, e.g., “only test current port, do not scan others”"
+              placeholder="Una restricción de operación, p. ej., “probar solo el puerto actual, no escanear otros”"
               value={conText}
               onChange={(e) => setConText(e.target.value)}
               onKeyDown={(e) => {
@@ -611,11 +615,11 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               disabled={conBusy || !conText.trim()}
               onClick={() => void addConstraint()}
             >
-              <PlusIcon className="size-3.5" /> Add
+              <PlusIcon className="size-3.5" /> Agregar
             </Button>
             {conErr && <span className="text-xs text-red-500">{conErr}</span>}
           </div>
-          {/* 约束列表 */}
+          {/* Lista de restricciones */}
           {constraints.length > 0 ? (
             <div className="flex flex-col gap-1.5">
               {constraints.map((c) =>
@@ -626,8 +630,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       value={editConKind}
                       onChange={(e) => setEditConKind(e.target.value as TaskConstraint["kind"])}
                     >
-                      <NativeSelectOption value="deny">Deny</NativeSelectOption>
-                      <NativeSelectOption value="allow">Allow</NativeSelectOption>
+                      <NativeSelectOption value="deny">Prohibir</NativeSelectOption>
+                      <NativeSelectOption value="allow">Permitir</NativeSelectOption>
                     </NativeSelect>
                     <Input
                       className="h-7 min-w-56 flex-1 text-sm"
@@ -668,7 +672,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                           : "bg-red-500/15 text-red-600 dark:text-red-400"
                       }`}
                     >
-                      {c.kind === "allow" ? "Allow" : "Deny"}
+                      {c.kind === "allow" ? "Permitir" : "Prohibir"}
                     </span>
                     <span className="min-w-0 flex-1 break-words">{c.text}</span>
                     <Button
@@ -695,7 +699,9 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             </div>
           ) : (
             <p className="text-muted-foreground text-sm">
-              No operation constraints yet. Created tasks auto-extract from description/goals; you can also manually add, delete, or edit here to define allowed/denied actions.
+              Aún no hay restricciones de operación. Al crear la tarea se extraen automáticamente de la descripción y
+              los objetivos; también puedes agregarlas, editarlas o eliminarlas aquí para definir qué se permite o se
+              prohíbe.
             </p>
           )}
         </CardContent>
@@ -705,8 +711,10 @@ export function OverviewTab({ taskId }: { taskId: string }) {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <TargetIcon className="size-4 text-emerald-500" /> Asset test coverage
-              <span className="text-muted-foreground text-xs font-normal">(Rough estimate, for reference only)</span>
+              <TargetIcon className="size-4 text-emerald-500" /> Cobertura de pruebas de activos
+              <span className="text-muted-foreground text-xs font-normal">
+                (Estimación aproximada, solo como referencia)
+              </span>
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
@@ -715,7 +723,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                 {coverage.pct != null ? Math.round(coverage.pct * 100) + "%" : "—"}
               </span>
               <span className="text-muted-foreground text-sm">
-                Measured {coverage.tested} / In scope {coverage.denominator}
+                Probados {coverage.tested} / En alcance {coverage.denominator}
               </span>
             </div>
             {coverage.pct != null && <Progress value={Math.round(coverage.pct * 100)} />}
@@ -734,51 +742,51 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           </CardContent>
         </Card>
       )}
-      {/* LLM Token 用量：按模型分组，数据来自 llm_records（需开启 LLM 录制）。 */}
+      {/* Uso de tokens de LLM: agrupado por modelo; los datos vienen de llm_records (requiere activar la grabación de LLM). */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <CoinsIcon className="size-4 text-amber-500" /> LLM Token Usage
+            <CoinsIcon className="size-4 text-amber-500" /> Uso de tokens del LLM
             <span className="text-muted-foreground text-xs font-normal">
-              (Statistics by model{tokenTotals.calls > 0 ? `, Total ${tokenTotals.calls} Calls` : ""})
+              (Por modelo{tokenTotals.calls > 0 ? `, ${tokenTotals.calls} llamadas en total` : ""})
             </span>
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {modelTokens.length > 0 ? (
             <>
-              {/* 合计总览 */}
+              {/* Resumen de totales */}
               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
                 <span className="tabular-nums">
-                  <span className="text-muted-foreground">Input </span>
+                  <span className="text-muted-foreground">Entrada </span>
                   <span className="font-semibold">{fmtTokens(tokenTotals.input)}</span>
                 </span>
                 <span className="tabular-nums">
-                  <span className="text-muted-foreground">Output </span>
+                  <span className="text-muted-foreground">Salida </span>
                   <span className="font-semibold">{fmtTokens(tokenTotals.output)}</span>
                 </span>
                 <span className="tabular-nums">
-                  <span className="text-muted-foreground">Cache read </span>
+                  <span className="text-muted-foreground">Lectura de caché </span>
                   <span className="font-semibold">{fmtTokens(tokenTotals.cacheRead)}</span>
                 </span>
                 <span className="tabular-nums">
-                  <span className="text-muted-foreground">Cache hit rate </span>
+                  <span className="text-muted-foreground">Tasa de aciertos de caché </span>
                   <span className="font-semibold text-emerald-500">
                     {cacheHitRate(tokenTotals.cacheRead, tokenTotals.input)}
                   </span>
                 </span>
               </div>
-              {/* 按模型明细表 */}
+              {/* Tabla detallada por modelo */}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-muted-foreground border-b text-left text-xs">
-                      <th className="py-1.5 pr-3 font-medium">Model</th>
-                      <th className="py-1.5 pr-3 text-right font-medium">Invocation</th>
-                      <th className="py-1.5 pr-3 text-right font-medium">Input</th>
-                      <th className="py-1.5 pr-3 text-right font-medium">Output</th>
-                      <th className="py-1.5 pr-3 text-right font-medium">Cache read</th>
-                      <th className="py-1.5 text-right font-medium">Hit rate</th>
+                      <th className="py-1.5 pr-3 font-medium">Modelo</th>
+                      <th className="py-1.5 pr-3 text-right font-medium">Llamadas</th>
+                      <th className="py-1.5 pr-3 text-right font-medium">Entrada</th>
+                      <th className="py-1.5 pr-3 text-right font-medium">Salida</th>
+                      <th className="py-1.5 pr-3 text-right font-medium">Lectura de caché</th>
+                      <th className="py-1.5 text-right font-medium">Tasa de aciertos</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -801,48 +809,50 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               </div>
             </>
           ) : (
-            <p className="text-muted-foreground text-sm">No LLM usage yet (task has no calls or records are still being written).</p>
+            <p className="text-muted-foreground text-sm">
+              Aún no hay uso de LLM (la tarea no hizo llamadas o los registros se están guardando).
+            </p>
           )}
         </CardContent>
       </Card>
-      {/* 测试范围：覆盖度分母 + 授权边界，可手动增删。 */}
+      {/* Alcance de prueba: denominador de la cobertura + límite de autorización; se puede agregar y quitar a mano. */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <ShieldCheckIcon className="size-4 text-emerald-500" /> Test scope
+            <ShieldCheckIcon className="size-4 text-emerald-500" /> Alcance de la prueba
             <span className="text-muted-foreground text-xs font-normal">
-              (Coverage denominator + authorized boundary, total {scope.length} entries {scope.length} items)
+              (Base de la cobertura + límite autorizado; {scope.length} entradas, {scope.length} elementos)
             </span>
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          {/* 新增表单 */}
+          {/* Formulario para agregar */}
           <div className="flex flex-wrap items-center gap-2">
             <NativeSelect
               size="sm"
               value={scopeKind}
               onChange={(e) => setScopeKind(e.target.value as TaskScopeRow["kind"])}
             >
-              <NativeSelectOption value="root_domain">Root domain</NativeSelectOption>
-              <NativeSelectOption value="subdomain">Subdomain</NativeSelectOption>
+              <NativeSelectOption value="root_domain">Dominio raíz</NativeSelectOption>
+              <NativeSelectOption value="subdomain">Subdominio</NativeSelectOption>
               <NativeSelectOption value="ip">IP</NativeSelectOption>
-              <NativeSelectOption value="cidr">Network segment</NativeSelectOption>
+              <NativeSelectOption value="cidr">Segmento de red</NativeSelectOption>
               <NativeSelectOption value="icp">ICP</NativeSelectOption>
-              <NativeSelectOption value="keyword">Keyword</NativeSelectOption>
-              <NativeSelectOption value="company">Company</NativeSelectOption>
+              <NativeSelectOption value="keyword">Palabra clave</NativeSelectOption>
+              <NativeSelectOption value="company">Empresa</NativeSelectOption>
             </NativeSelect>
             <Input
               className="h-7 w-56 text-sm"
               placeholder={
                 scopeKind === "company"
-                  ? "Company name or id"
+                  ? "Nombre o ID de la empresa"
                   : scopeKind === "ip" || scopeKind === "cidr"
-                    ? "e.g., 10.0.0.1 or 10.0.0.0/24"
+                    ? "p. ej., 10.0.0.1 o 10.0.0.0/24"
                     : scopeKind === "icp"
-                      ? "e.g., Beijing ICP License 12345678-1"
+                      ? "p. ej., 京ICP备12345678号-1"
                       : scopeKind === "keyword"
-                        ? "e.g., enterprise name keyword"
-                        : "e.g. example.com"
+                        ? "p. ej., palabra clave del nombre de la empresa"
+                        : "p. ej., example.com"
               }
               value={scopeValueInput}
               onChange={(e) => setScopeValueInput(e.target.value)}
@@ -857,11 +867,11 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               disabled={scopeBusy || !scopeValueInput.trim()}
               onClick={() => void addScope()}
             >
-              <PlusIcon className="size-3.5" /> Add
+              <PlusIcon className="size-3.5" /> Agregar
             </Button>
             {scopeErr && <span className="text-xs text-red-500">{scopeErr}</span>}
           </div>
-          {/* 范围列表 */}
+          {/* Lista del alcance */}
           {scope.length > 0 ? (
             <div className="flex flex-col gap-1.5">
               {scope.map((row) => (
@@ -881,26 +891,28 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       <Trash2Icon className="size-3.5 text-red-500" />
                     </Button>
                   ) : (
-                    <span className="text-muted-foreground shrink-0 text-xs">Inherit</span>
+                    <span className="text-muted-foreground shrink-0 text-xs">Heredado</span>
                   )}
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-muted-foreground text-sm">No test scope yet; add to use as denominator for asset coverage.</p>
+            <p className="text-muted-foreground text-sm">
+              Aún no hay alcance de prueba; agrégalo para usarlo como base de la cobertura de activos.
+            </p>
           )}
         </CardContent>
       </Card>
-      {/* Heartbeat */}
+      {/* Latido */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <ActivityIcon className="size-4 text-blue-500" /> Heartbeat
+            <ActivityIcon className="size-4 text-blue-500" /> Latido
           </CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <div>
-            <div className="text-xs text-muted-foreground">Engine State</div>
+            <div className="text-xs text-muted-foreground">Estado del motor</div>
             <StatusBadge
               domain="engine"
               value={stats?.engine_mode ?? task?.engine_mode ?? "idle"}
@@ -909,40 +921,40 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             />
           </div>
           <div>
-            <div className="text-xs text-muted-foreground">In progress Worker</div>
+            <div className="text-xs text-muted-foreground">Workers en curso</div>
             <div className="mt-1 text-lg font-semibold tabular-nums">{running.length}</div>
           </div>
           <div>
-            <div className="text-xs text-muted-foreground">Recent Activity</div>
+            <div className="text-xs text-muted-foreground">Actividad reciente</div>
             <div className="mt-1 inline-flex items-center gap-1 text-sm">
               <ClockIcon className="size-3.5" />
-              {task?.last_activity ? new Date(task.last_activity).toLocaleTimeString("zh-CN") : "—"}
+              {task?.last_activity ? new Date(task.last_activity).toLocaleTimeString("es-419") : "—"}
             </div>
           </div>
           <div>
             <div className="text-xs text-muted-foreground">
-              Target {task?.goals_met ?? 0}/{task?.goals_total ?? 0}
+              Objetivos {task?.goals_met ?? 0}/{task?.goals_total ?? 0}
             </div>
             <Progress value={goalsPct} className="mt-2" />
           </div>
           {task?.completed_unix && task.completed_unix > 0 ? (
             <div>
-              <div className="text-xs text-muted-foreground">Completion Time</div>
+              <div className="text-xs text-muted-foreground">Hora de finalización</div>
               <div className="mt-1 inline-flex items-center gap-1 text-sm">
                 <ClockIcon className="size-3.5" />
-                {new Date(task.completed_unix * 1000).toLocaleString("zh-CN")}
+                {new Date(task.completed_unix * 1000).toLocaleString("es-419")}
               </div>
             </div>
           ) : null}
         </CardContent>
       </Card>
 
-      {/* Work set */}
+      {/* Conjunto de trabajo */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
-              <TargetIcon className="size-4" /> Ongoing Intent
+              <TargetIcon className="size-4" /> Intenciones en curso
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
@@ -952,32 +964,32 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                 <span className="min-w-0 flex-1 truncate">{i.payload}</span>
               </div>
             ))}
-            {running.length === 0 && <p className="text-sm text-muted-foreground">No ongoing intents</p>}
+            {running.length === 0 && <p className="text-sm text-muted-foreground">No hay intenciones en curso</p>}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
-              <AlertTriangleIcon className="size-4 text-amber-500" /> Needs attention
+              <AlertTriangleIcon className="size-4 text-amber-500" /> Requiere atención
             </CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-3 text-sm">
             <div>
               <div className="text-2xl font-semibold tabular-nums text-red-600">{taskFindings.length}</div>
-              <div className="text-xs text-muted-foreground">Confirm vulnerability</div>
+              <div className="text-xs text-muted-foreground">Vulnerabilidades confirmadas</div>
             </div>
             <div>
               <div className="text-2xl font-semibold tabular-nums text-blue-600">{running.length}</div>
-              <div className="text-xs text-muted-foreground">In progress</div>
+              <div className="text-xs text-muted-foreground">En curso</div>
             </div>
             <div>
               <div className="text-2xl font-semibold tabular-nums">{open.length}</div>
-              <div className="text-xs text-muted-foreground">frontier Pending claim</div>
+              <div className="text-xs text-muted-foreground">frontier Por asignar</div>
             </div>
             <div>
               <div className="text-2xl font-semibold tabular-nums text-red-600">{blocked.length}</div>
-              <div className="text-xs text-muted-foreground">Blocked intent</div>
+              <div className="text-xs text-muted-foreground">Intenciones bloqueadas</div>
             </div>
           </CardContent>
         </Card>
@@ -985,7 +997,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm">
-              <BugIcon className="size-4 text-red-500" /> Recently discovered
+              <BugIcon className="size-4 text-red-500" /> Hallazgos recientes
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
@@ -995,23 +1007,25 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                 <span className="min-w-0 flex-1 truncate">{f.summary}</span>
               </div>
             ))}
-            {taskFindings.length === 0 && <p className="text-sm text-muted-foreground">No discoveries</p>}
+            {taskFindings.length === 0 && <p className="text-sm text-muted-foreground">Sin hallazgos</p>}
           </CardContent>
         </Card>
       </div>
 
-      {/* Blocked intents: errored/blocked intents (e.g., LLM network issue) can be rerun with one click: reset to open;
-          the worker will re-claim and restart (preserving written-back graph data); completed/paused tasks auto-revive. */}
+      {/* Intenciones bloqueadas: las intenciones con error/bloqueadas (p. ej., por un problema de red del LLM) se pueden volver a ejecutar con un clic: vuelven a open;
+          el worker las reclama otra vez y empieza de nuevo (se conservan los datos ya escritos en el grafo); las tareas completadas/en pausa se reactivan solas. */}
       {blocked.length > 0 && (
         <Card className="border-red-500/30">
           <CardHeader className="flex-row items-center justify-between gap-2 space-y-0">
             <CardTitle className="flex items-center gap-2 text-sm">
-              <AlertTriangleIcon className="size-4 text-red-500" /> Blocked/Error Intent
-              <span className="text-xs font-normal text-muted-foreground">(Total {blocked.length} entries, can be rerun)</span>
+              <AlertTriangleIcon className="size-4 text-red-500" /> Intenciones bloqueadas/con error
+              <span className="text-xs font-normal text-muted-foreground">
+                ({blocked.length} en total, se pueden volver a ejecutar)
+              </span>
             </CardTitle>
             <Button size="sm" variant="outline" disabled={rerunning.has("__all__")} onClick={() => void rerunAll()}>
               <RefreshCwIcon className={`size-3.5 ${rerunning.has("__all__") ? "animate-spin" : ""}`} />
-              Rerun All
+              Volver a ejecutar todas
             </Button>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
@@ -1027,45 +1041,52 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                   onClick={() => void rerunOne(i.id)}
                 >
                   <RefreshCwIcon className={`size-3 ${rerunning.has(i.id) ? "animate-spin" : ""}`} />
-                  Rerun
+                  Volver a ejecutar
                 </Button>
               </div>
             ))}
             {blocked.length > 20 && (
               <p className="text-xs text-muted-foreground">
-                Show only first 20 items; click “Rerun All” for the rest {blocked.length - 20} items.
+                Solo se muestran las primeras 20; haz clic en “Volver a ejecutar todas” para las {blocked.length - 20}{" "}
+                restantes.
               </p>
             )}
           </CardContent>
         </Card>
       )}
 
-      {/* Stat cards */}
+      {/* Tarjetas de estadísticas */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-        <StatCard label="Unclaimed Intent" value={open.length} icon={ShieldCheckIcon} sub="frontier Open" />
-        <StatCard label="Confirm Findings" value={taskFindings.length} icon={BugIcon} sub="This Task" />
-        <StatCard label="Total Intents" value={intents.length} icon={AlertTriangleIcon} sub="All Intents for This Task" />
+        <StatCard label="Intenciones sin asignar" value={open.length} icon={ShieldCheckIcon} sub="frontier Abiertas" />
+        <StatCard label="Hallazgos confirmados" value={taskFindings.length} icon={BugIcon} sub="Esta tarea" />
+        <StatCard
+          label="Total de intenciones"
+          value={intents.length}
+          icon={AlertTriangleIcon}
+          sub="Todas las intenciones de esta tarea"
+        />
       </div>
     </div>
   );
 }
 
 const TASK_RULE_KIND_OPTIONS: { value: AssetInterceptKind; label: string; placeholder: string }[] = [
-  { value: "exact_domain", label: "Domain (exact))", placeholder: "example.gov.cn" },
-  { value: "exact_ip", label: "IP(Exact Match)", placeholder: "203.0.113.10" },
-  { value: "exact_url", label: "URL(Exact Match)", placeholder: "https://example.com/login" },
-  { value: "fuzzy_domain", label: "Domain (fuzzy))", placeholder: ".gov.cn" },
-  { value: "fuzzy_ip", label: "IP(Fuzzy)", placeholder: "203.0.113." },
-  { value: "fuzzy_url", label: "URL(Fuzzy)", placeholder: "/admin" },
-  { value: "cidr", label: "CIDR Network segment", placeholder: "192.168.0.0/16" },
+  { value: "exact_domain", label: "Dominio (exacto)", placeholder: "example.gov.cn" },
+  { value: "exact_ip", label: "IP (exacta)", placeholder: "203.0.113.10" },
+  { value: "exact_url", label: "URL (exacta)", placeholder: "https://example.com/login" },
+  { value: "fuzzy_domain", label: "Dominio (aproximado)", placeholder: ".gov.cn" },
+  { value: "fuzzy_ip", label: "IP (aproximada)", placeholder: "203.0.113." },
+  { value: "fuzzy_url", label: "URL (aproximada)", placeholder: "/admin" },
+  { value: "cidr", label: "Segmento de red CIDR", placeholder: "192.168.0.0/16" },
 ];
 
 const TASK_RULE_KIND_LABEL: Record<AssetInterceptKind, string> = Object.fromEntries(
   TASK_RULE_KIND_OPTIONS.map((o) => [o.value, o.label]),
 ) as Record<AssetInterceptKind, string>;
 
-// TaskInterceptRulesCard 在任务详情总览里管理「任务级资产拦截 / 允许规则」：
-// 列表 + 新增 + 行内编辑 + 删除 + 启用开关。规则仅本任务生效，不进全局表。
+// TaskInterceptRulesCard gestiona, en el resumen del detalle de la tarea, las «reglas de
+// intercepción / permiso de activos a nivel de tarea»: lista + agregar + edición en línea + eliminar +
+// interruptor de activación. Las reglas solo valen para esta tarea y no entran en la tabla global.
 function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
   const [rules, setRules] = React.useState<AssetInterceptRule[]>([]);
   const [busy, setBusy] = React.useState(false);
@@ -1084,7 +1105,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
     try {
       setRules(await api.taskInterceptRules(taskId));
     } catch {
-      // 忽略瞬时错误
+      // Ignorar errores transitorios
     }
   }, [taskId]);
 
@@ -1168,18 +1189,18 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <ShieldCheckIcon className="size-4 text-sky-500" /> Task-level asset block / allow
+          <ShieldCheckIcon className="size-4 text-sky-500" /> Activos bloqueados / permitidos en la tarea
           <span className="text-muted-foreground text-xs font-normal">
-            (Task-only, not global; block first then allow, total {rules.length} items)
+            (Solo para esta tarea, no global; primero se bloquea y luego se permite; {rules.length} en total)
           </span>
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {/* 新增表单 */}
+        {/* Formulario para agregar */}
         <div className="flex flex-wrap items-center gap-2">
           <NativeSelect size="sm" value={newAction} onChange={(e) => setNewAction(e.target.value as "block" | "allow")}>
-            <NativeSelectOption value="block">Block</NativeSelectOption>
-            <NativeSelectOption value="allow">Allow</NativeSelectOption>
+            <NativeSelectOption value="block">Bloquear</NativeSelectOption>
+            <NativeSelectOption value="allow">Permitir</NativeSelectOption>
           </NativeSelect>
           <NativeSelect size="sm" value={newKind} onChange={(e) => setNewKind(e.target.value as AssetInterceptKind)}>
             {TASK_RULE_KIND_OPTIONS.map((o) => (
@@ -1200,17 +1221,17 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
           />
           <Input
             className="h-7 w-36 text-sm"
-            placeholder="Remarks (optional))"
+            placeholder="Nota (opcional)"
             value={newNote}
             onChange={(e) => setNewNote(e.target.value)}
             disabled={busy}
           />
           <Button size="sm" variant="outline" disabled={busy || !newPattern.trim()} onClick={() => void add()}>
-            <PlusIcon className="size-3.5" /> Add
+            <PlusIcon className="size-3.5" /> Agregar
           </Button>
           {err && <span className="text-xs text-red-500">{err}</span>}
         </div>
-        {/* 规则列表 */}
+        {/* Lista de reglas */}
         {rules.length > 0 ? (
           <div className="flex flex-col gap-1.5">
             {rules.map((r) =>
@@ -1221,8 +1242,8 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
                     value={editAction}
                     onChange={(e) => setEditAction(e.target.value as "block" | "allow")}
                   >
-                    <NativeSelectOption value="block">Block</NativeSelectOption>
-                    <NativeSelectOption value="allow">Allow</NativeSelectOption>
+                    <NativeSelectOption value="block">Bloquear</NativeSelectOption>
+                    <NativeSelectOption value="allow">Permitir</NativeSelectOption>
                   </NativeSelect>
                   <NativeSelect
                     size="sm"
@@ -1248,7 +1269,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
                   />
                   <Input
                     className="h-7 w-36 text-sm"
-                    placeholder="Remarks (optional))"
+                    placeholder="Nota (opcional)"
                     value={editNote}
                     onChange={(e) => setEditNote(e.target.value)}
                     disabled={busy}
@@ -1281,7 +1302,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
                         : "bg-red-500/15 text-red-600 dark:text-red-400"
                     }`}
                   >
-                    {r.action === "allow" ? "Allow" : "Block"}
+                    {r.action === "allow" ? "Permitir" : "Bloquear"}
                   </span>
                   <span className="text-muted-foreground shrink-0 text-xs">{TASK_RULE_KIND_LABEL[r.kind]}</span>
                   <code className="bg-muted min-w-0 flex-1 truncate rounded px-1.5 py-0.5 text-xs">{r.pattern}</code>
@@ -1313,7 +1334,8 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
           </div>
         ) : (
           <p className="text-muted-foreground text-sm">
-            No task-level rules. “Block” hits forbid testing; “Allow” is whitelist: after configuration, this task only permits assets matching allow rules (if unset, whitelist disabled).).
+            Sin reglas a nivel de tarea. “Bloquear” prohíbe probar lo que coincida; “Permitir” es una lista blanca: al
+            configurarla, esta tarea solo admite los activos que coincidan (si no se define, no hay lista blanca).
           </p>
         )}
       </CardContent>

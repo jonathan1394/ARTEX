@@ -18,9 +18,9 @@ import { cn } from "@/lib/utils";
 
 import { MainContent } from "./_components/main-content";
 
-// Reads a layout-critical preference from the browser cookie (falls back to the
-// default during static-export prerender where document is unavailable). Kept
-// fully client-side so the app can be statically exported — no Server Actions /
+// Lee de la cookie del navegador una preferencia crítica para el diseño (usa el valor predeterminado
+// durante el prerenderizado de la exportación estática, donde document no está disponible). Se mantiene
+// totalmente del lado del cliente para que la app se pueda exportar de forma estática: sin Server Actions /
 // next/headers.
 function readPref<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   if (typeof document === "undefined") return fallback;
@@ -29,17 +29,18 @@ function readPref<T extends string>(key: string, allowed: readonly T[], fallback
 }
 
 export default function Layout({ children }: Readonly<{ children: ReactNode }>) {
-  // Client-side auth gate — replaces the Next proxy/middleware that static export
-  // disables. No token → bounce to /login; render nothing until confirmed so no
-  // protected UI (or its API calls) flashes for a logged-out visitor.
+  // Control de autenticación del lado del cliente: reemplaza el proxy/middleware de Next que la exportación
+  // estática desactiva. Sin token → redirige a /login; no renderiza nada hasta confirmarlo, para que un
+  // visitante sin sesión no vea ni por un instante la interfaz protegida (ni se hagan sus llamadas a la API).
   const [authed, setAuthed] = React.useState(false);
   React.useEffect(() => {
     if (auth.getToken()) {
       setAuthed(true);
     } else {
-      // 客户端守卫认为未登录时，必须同时清掉 cookie：否则 proxy.ts 仅凭
-      // “cookie 存在”就把我们从 /login 又重定向回主界面，与本守卫来回弹跳
-      // 形成无限重定向 → 白屏（cookie 与 localStorage 不一致时触发）。
+      // Cuando el control del cliente considera que no hay sesión iniciada, también debe borrar la cookie: si
+      // no, proxy.ts, que solo se fija en que «la cookie existe», nos redirige otra vez de /login a la interfaz
+      // principal y rebota con este control en una redirección infinita → pantalla en blanco (ocurre cuando la
+      // cookie y localStorage no coinciden).
       auth.clearToken();
       window.location.href = "/login";
     }

@@ -1,32 +1,32 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# Consulta https://help.github.com/articles/ignoring-files/ para saber más sobre cómo ignorar archivos.
 
-# dependencies
+# dependencias
 /node_modules
 /.pnp
 .pnp.js
 .yarn/install-state.gz
 
-# testing
+# pruebas
 /coverage
 
 # next.js
 /.next/
 /out/
 
-# production
+# producción
 /build
 
-# misc
+# varios
 .DS_Store
 *.pem
 *.sh
 
-# debug
+# depuración
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# local env files
+# archivos de entorno locales
 .env*.local
 
 # vercel

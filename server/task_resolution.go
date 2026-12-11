@@ -19,7 +19,7 @@ type taskLLMResolution struct {
 
 func (s *Server) resolutionFromProfile(p *db.LLMProfile, source string) taskLLMResolution {
 	if p == nil {
-		return taskLLMResolution{Source: source, Reason: "LLM 配置不存在"}
+		return taskLLMResolution{Source: source, Reason: "La configuración de LLM no existe"}
 	}
 	id := p.ID
 	result := taskLLMResolution{
@@ -30,20 +30,20 @@ func (s *Server) resolutionFromProfile(p *db.LLMProfile, source string) taskLLMR
 		Source:    source,
 	}
 	if p.APIKey == "" {
-		result.Reason = "LLM 配置未设置 API Key"
+		result.Reason = "La configuración de LLM no tiene API Key"
 		return result
 	}
 	if _, _, ok := s.providerForProfile(p.ID); !ok {
-		result.Reason = "LLM 配置格式或参数无效"
+		result.Reason = "El formato o los parámetros de la configuración de LLM no son válidos"
 		return result
 	}
 	result.Available = true
 	return result
 }
 
-// resolveTaskRoleLLM mirrors taskLLMRuntime.current without creating a provider:
-// role Agent binding -> explicit task chain -> active/global environment config.
-// Database failures are returned rather than represented as an unavailable model.
+// resolveTaskRoleLLM replica taskLLMRuntime.current sin crear un proveedor:
+// vínculo del agente del rol -> cadena explícita de la tarea -> configuración activa/global del entorno.
+// Los fallos de la base de datos se devuelven, en lugar de presentarse como un modelo no disponible.
 func (s *Server) resolveTaskRoleLLM(t *Task, agentKey string) (taskLLMResolution, error) {
 	if s == nil || s.m == nil || s.m.pg == nil {
 		return taskLLMResolution{}, fmt.Errorf("database unavailable")
@@ -67,7 +67,7 @@ func (s *Server) resolveTaskRoleLLM(t *Task, agentKey string) (taskLLMResolution
 	state := t.llmStateSnapshot()
 	if len(state.ProfileIDs) > 0 {
 		if state.ActiveID == nil {
-			return taskLLMResolution{Source: "task_chain", Reason: "任务 LLM 配置链额度已耗尽"}, nil
+			return taskLLMResolution{Source: "task_chain", Reason: "Se agotó la cuota de toda la cadena de configuraciones de LLM de la tarea"}, nil
 		}
 		p, err := s.m.pg.ProfileByID(*state.ActiveID)
 		if err != nil {
@@ -90,20 +90,20 @@ func (s *Server) resolveTaskRoleLLM(t *Task, agentKey string) (taskLLMResolution
 	s.cfgMu.Unlock()
 	if on {
 		if name == "" {
-			name = "全局配置"
+			name = "Configuración global"
 		}
 		return taskLLMResolution{
 			Name: name, Format: cfg.Provider(), Model: cfg.Model,
 			Source: "environment", Available: true,
 		}, nil
 	}
-	return taskLLMResolution{Source: "global", Reason: "没有可用的 LLM 配置"}, nil
+	return taskLLMResolution{Source: "global", Reason: "No hay una configuración de LLM disponible"}, nil
 }
 
 func (s *Server) taskLLMResolutionHandler(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
-		writeErr(w, 404, "task not found")
+		writeErr(w, 404, "La tarea no existe")
 		return
 	}
 	roles := map[string]taskLLMResolution{}

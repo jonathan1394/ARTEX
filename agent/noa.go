@@ -8,24 +8,31 @@ import (
 	"github.com/Autumn-27/norma/noaadapter"
 )
 
-// noaWarn returns a diagnostics sink tagging non-fatal noa messages with the
-// session, routed through the package logger (agents have no per-instance one).
+// noaWarn devuelve un destino de diagnósticos que etiqueta con la sesión los mensajes no fatales de
+// noa y los envía al logger del paquete (los agentes no tienen uno por instancia).
 func noaWarn(session string) func(string) {
 	return func(msg string) { log.Printf("[noa] %s: %s", session, msg) }
 }
 
-// noa 是 norma v0.4.0 引入的「模型驱动上下文压缩」机制,作为平台实验功能由用户在
-// 系统设置中开关。它与内置 compaction 互斥:noaadapter.Enable 是唯一入口,一次挂上
-// 上下文接管器(Compactor)、Compress 工具与三段常驻提示词,不调用 Enable 即为关闭
-// (内置 compaction 照常工作)。开关由每个 agent 注入的 noaEnabledFn 解析,每 run 读
-// 一次,故切换只影响之后启动的 run,无需重建 agent。
+// noa es el mecanismo de «compresión de contexto dirigida por el modelo» que introdujo norma v0.4.0;
+// es una función experimental de la plataforma que el usuario activa o desactiva en los ajustes del
+// sistema. Es mutuamente excluyente con la compaction integrada: noaadapter.Enable es la única entrada
+// y conecta de una vez el gestor que toma control del contexto (Compactor), la herramienta Compress y
+// tres segmentos de prompt permanentes; no llamar a Enable equivale a tenerlo desactivado (la
+// compaction integrada sigue funcionando normalmente). El interruptor lo resuelve el noaEnabledFn
+// inyectado en cada agente y se lee una vez por ejecución, así que el cambio solo afecta a las
+// ejecuciones que empiecen después, sin reconstruir el agente.
 
-// enableNoa 在解析器报告开启时把 noa 接入 opts。archiveRoot 是压缩原文的持久化基目录
-// (取全局 workDir,各 agent 统一落在 <workDir>/noa 下,不随任务/意图目录分散),sessionID
-// 命名其下的归档子目录(全局唯一,故同一基目录内不冲突)。
+// enableNoa conecta noa a opts cuando el resolvedor indica que está activado. archiveRoot es el
+// directorio base donde se conserva el texto original comprimido (se toma el workDir global; todos los
+// agentes quedan bajo <workDir>/noa, sin dispersarse por directorios de tarea/intención) y sessionID da
+// nombre a su subdirectorio de archivado (es único globalmente, por lo que no hay conflictos dentro del
+// mismo directorio base).
 //
-// noa 是实验功能:接入失败不得中断真实任务。发生错误时经 onWarn 上报并回退内置压缩。
-// 启用成功时清掉 opts.Compaction,避免 agentcore 因「两个上下文管理器同时设置」告警。
+// noa es una función experimental: si falla la conexión, no debe interrumpir una tarea real. Ante un
+// error, lo informa con onWarn y vuelve a la compresión integrada. Cuando se activa con éxito, limpia
+// opts.Compaction para evitar que agentcore advierta de que «hay dos gestores de contexto definidos a
+// la vez».
 func enableNoa(opts *agentcore.Options, enabled func() bool, archiveRoot, sessionID string, onWarn func(string)) {
 	if enabled == nil || !enabled() {
 		return
@@ -39,10 +46,11 @@ func enableNoa(opts *agentcore.Options, enabled func() bool, archiveRoot, sessio
 		OnWarn:         onWarn,
 	}); err != nil {
 		if onWarn != nil {
-			onWarn("noa 压缩启用失败,回退内置压缩:" + err.Error())
+			onWarn("no se pudo activar la compresión de noa; se vuelve a la compresión integrada:" + err.Error())
 		}
 		return
 	}
-	// Compactor 覆盖 Compaction,但两者并存时 agentcore 每次会告警;明确清掉。
+	// Compactor tiene prioridad sobre Compaction, pero si ambos coexisten agentcore advierte cada vez; se
+	// limpia explícitamente.
 	opts.Compaction = nil
 }

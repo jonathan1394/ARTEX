@@ -7,8 +7,9 @@ import (
 	"testing"
 )
 
-// openLegacyIndex builds the index exactly as the pre-reclamation Open did: a
-// plain-path DSN, pragmas via the pool, and auto_vacuum left at its default 0.
+// openLegacyIndex construye el índice exactamente como lo hacía Open antes de existir la
+// recuperación: un DSN con una ruta simple, pragmas a través del pool y auto_vacuum en su valor
+// predeterminado 0.
 func openLegacyIndex(t *testing.T, dir string) *sql.DB {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, "_index"), 0o755); err != nil {
@@ -29,11 +30,11 @@ func openLegacyIndex(t *testing.T, dir string) *sql.DB {
 	return old
 }
 
-// TestUpgradeFromOldInstall guards the upgrade path. Open now names the database
-// through a file: URI so per-connection pragmas can ride in the DSN, and a
-// driver that did not treat that as a URI would quietly open a file literally
-// named "file:/…" — an empty index, with every recorded exchange apparently
-// gone. The assertions below are what prove that does not happen.
+// TestUpgradeFromOldInstall protege la ruta de actualización. Ahora Open nombra la base de datos
+// mediante un URI file: para que los pragmas por conexión puedan ir en el DSN, y un driver que no
+// lo tratara como URI abriría sin avisar un archivo llamado literalmente "file:/…": un índice
+// vacío, con todos los intercambios registrados aparentemente perdidos. Las comprobaciones de abajo
+// son las que demuestran que eso no ocurre.
 func TestUpgradeFromOldInstall(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "_index", "index.sqlite")
@@ -41,7 +42,7 @@ func TestUpgradeFromOldInstall(t *testing.T) {
 	if _, err := old.Exec(ftsSchema); err != nil {
 		t.Fatal(err)
 	}
-	// 三条历史流量，含一条 legacy path<>'' 的行
+	// Tres registros de tráfico históricos, incluida una fila legacy con path<>''
 	for i, row := range [][]any{
 		{"1700000000-0001", "old.example.com", ""},
 		{"1700000000-0002", "old.example.com", ""},
@@ -52,10 +53,10 @@ VALUES(?,?,?,'GET','/x','http://x/x',200,'text/html',0,9,?)`, row[0], 1700000000
 			t.Fatal(err)
 		}
 		if _, err := old.Exec(`INSERT INTO exchange_bodies(id,req_head,req_body,resp_head,resp_body)
-VALUES(?,'GET /x','','HTTP 200','老数据正文')`, row[0]); err != nil {
+VALUES(?,'GET /x','','HTTP 200','cuerpo de datos antiguos')`, row[0]); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := old.Exec(`INSERT INTO ex_fts(rowid,content) VALUES(?,?)`, i+1, "老数据正文 secret-token"); err != nil {
+		if _, err := old.Exec(`INSERT INTO ex_fts(rowid,content) VALUES(?,?)`, i+1, "cuerpo de datos antiguos secret-token"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -67,73 +68,74 @@ VALUES(?,'GET /x','','HTTP 200','老数据正文')`, row[0]); err != nil {
 		t.Fatal(err)
 	}
 
-	// ---- 新版本接管
+	// ---- la versión nueva toma el control
 	tr, err := Open(dir, "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("新版本无法打开旧库: %v", err)
+		t.Fatalf("la versión nueva no puede abrir la base antigua: %v", err)
 	}
 	defer tr.Close()
 
-	// 1. 必须是同一个文件，不能悄悄开了个新空库
+	// 1. Debe ser el mismo archivo; no se puede haber abierto en silencio una base nueva y vacía
 	if st2, err := os.Stat(path); err != nil || st2.Size() == 0 {
-		t.Fatalf("原索引文件异常: size=%v err=%v", st2, err)
+		t.Fatalf("archivo de índice original anómalo: size=%v err=%v", st2, err)
 	}
 	if entries, _ := os.ReadDir(filepath.Join(dir, "_index")); len(entries) > 3 {
 		for _, e := range entries {
-			t.Logf("_index 下: %s", e.Name())
+			t.Logf("en _index: %s", e.Name())
 		}
-		t.Fatal("_index 下出现了预期外的文件，DSN 可能指向了别的库")
+		t.Fatal("aparecieron archivos inesperados en _index; el DSN podría apuntar a otra base")
 	}
-	t.Logf("旧库 %d 字节，新版本接管后仍是同一文件", stat.Size())
+	t.Logf("base antigua de %d bytes; sigue siendo el mismo archivo tras tomar el control la versión nueva", stat.Size())
 
-	// 2. 历史数据全部可见
+	// 2. Todos los datos históricos son visibles
 	n, err := tr.Count()
 	if err != nil || n != 3 {
-		t.Fatalf("Count=(%d,%v)，应为 (3,nil) —— 历史流量丢失", n, err)
+		t.Fatalf("Count=(%d,%v), debería ser (3,nil): se perdió tráfico histórico", n, err)
 	}
-	// 3. 历史全文索引仍可搜
+	// 3. El índice de texto completo histórico se puede seguir consultando
 	if tr.fts {
 		rows, err := tr.query("old.example.com", "", "secret-token", 0, 10)
 		if err != nil {
-			t.Fatalf("历史全文搜索失败: %v", err)
+			t.Fatalf("falló la búsqueda de texto completo histórica: %v", err)
 		}
 		if len(rows) != 2 {
-			t.Fatalf("历史全文搜索命中 %d 条，应为 2", len(rows))
+			t.Fatalf("la búsqueda de texto completo histórica dio %d resultados, debería dar 2", len(rows))
 		}
 	}
-	// 4. 历史正文仍可读
+	// 4. Los cuerpos históricos siguen siendo legibles
 	if _, resp, err := tr.Get("1700000000-0001"); err != nil {
-		t.Fatalf("读取历史正文失败: %v", err)
+		t.Fatalf("no se pudo leer el cuerpo histórico: %v", err)
 	} else if resp == "" {
-		t.Fatal("历史响应为空")
+		t.Fatal("la respuesta histórica está vacía")
 	}
-	// 5. 旧库不会被误判为已启用增量回收
+	// 5. No se considera por error que la base antigua tiene activada la recuperación incremental
 	if tr.incrementalVacuum {
-		t.Fatal("旧库被误判为已启用增量回收")
+		t.Fatal("se consideró por error que la base antigua tiene activada la recuperación incremental")
 	}
-	// 6. 删除仍然正常工作，且回收流程在旧库上能收敛
+	// 6. El borrado sigue funcionando con normalidad y el flujo de recuperación converge en la base
+	// antigua
 	deleted, err := tr.DeleteHostsExact([]string{"old.example.com"})
 	if err != nil || deleted != 2 {
-		t.Fatalf("DeleteHostsExact=(%d,%v)，应为 (2,nil)", deleted, err)
+		t.Fatalf("DeleteHostsExact=(%d,%v), debería ser (2,nil)", deleted, err)
 	}
 	tr.reaping.Wait()
 	if n, err := tr.Count(); err != nil || n != 1 {
-		t.Fatalf("删除后 Count=(%d,%v)，应为 (1,nil)", n, err)
+		t.Fatalf("tras el borrado, Count=(%d,%v), debería ser (1,nil)", n, err)
 	}
-	// 7. legacy path<>'' 的行没被牵连
+	// 7. La fila legacy con path<>'' no resultó afectada
 	var legacyPath string
 	if err := tr.DB().QueryRow(`SELECT path FROM exchanges`).Scan(&legacyPath); err != nil {
 		t.Fatal(err)
 	}
 	if legacyPath == "" {
-		t.Fatal("legacy 行的 path 被清空了")
+		t.Fatal("se vació el path de la fila legacy")
 	}
 }
 
-// TestDowngradeToOldBinary covers a rollback: a database created with
-// auto_vacuum=incremental must stay readable and writable by a build that knows
-// nothing about it. auto_vacuum only changes where SQLite tracks free pages, so
-// the old binary simply goes back to never returning them.
+// TestDowngradeToOldBinary cubre una vuelta atrás: una base de datos creada con
+// auto_vacuum=incremental debe seguir pudiéndose leer y escribir con una compilación que no sabe
+// nada de ello. auto_vacuum solo cambia dónde lleva SQLite la cuenta de las páginas libres, así que
+// el binario antiguo simplemente vuelve a no devolverlas nunca.
 func TestDowngradeToOldBinary(t *testing.T) {
 	dir := t.TempDir()
 	tr, err := Open(dir, "127.0.0.1:0")
@@ -141,24 +143,24 @@ func TestDowngradeToOldBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !tr.incrementalVacuum {
-		t.Fatal("新库应启用增量回收")
+		t.Fatal("la base nueva debería tener activada la recuperación incremental")
 	}
 	bulkRecord(tr, "keep.example.com", 5, 100*1024)
 	if err := tr.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	old := openLegacyIndex(t, dir) // 旧版本二进制接管
+	old := openLegacyIndex(t, dir) // el binario de la versión antigua toma el control
 	defer old.Close()
 	var n int
 	if err := old.QueryRow(`SELECT COUNT(*) FROM exchanges`).Scan(&n); err != nil || n != 5 {
-		t.Fatalf("旧版本读到 (%d,%v)，应为 (5,nil)", n, err)
+		t.Fatalf("la versión antigua leyó (%d,%v), debería ser (5,nil)", n, err)
 	}
 	if _, err := old.Exec(`INSERT INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path)
 VALUES('x',1,'new.example.com','GET','/x','http://x/x',200,'',0,0,'')`); err != nil {
-		t.Fatalf("旧版本写入失败: %v", err)
+		t.Fatalf("falló la escritura con la versión antigua: %v", err)
 	}
 	if _, err := old.Exec(`DELETE FROM exchanges WHERE host='keep.example.com'`); err != nil {
-		t.Fatalf("旧版本删除失败: %v", err)
+		t.Fatalf("falló el borrado con la versión antigua: %v", err)
 	}
 }

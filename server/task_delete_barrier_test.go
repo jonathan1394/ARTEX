@@ -120,7 +120,7 @@ func TestTaskLifecycleRechecksDeleteBarrierAfterConcLock(t *testing.T) {
 		t.Fatal("install delete barrier")
 	}
 	s.concMu.Unlock()
-	if err := <-pauseDone; err == nil || !strings.Contains(err.Error(), "正在删除") {
+	if err := <-pauseDone; err == nil || !strings.Contains(err.Error(), "se está eliminando") {
 		t.Fatalf("pause passed a delete barrier installed while waiting for concMu: %v", err)
 	}
 	s.engine.AbortDelete(task.ID, false)
@@ -138,7 +138,7 @@ func TestTaskLifecycleRechecksDeleteBarrierAfterConcLock(t *testing.T) {
 		t.Fatal("install second delete barrier")
 	}
 	s.concMu.Unlock()
-	if err := <-admitDone; err == nil || !strings.Contains(err.Error(), "being deleted") {
+	if err := <-admitDone; err == nil || !strings.Contains(err.Error(), "se está eliminando") {
 		t.Fatalf("admission passed a delete barrier installed while waiting for concMu: %v", err)
 	}
 	s.engine.AbortDelete(task.ID, false)
@@ -157,8 +157,8 @@ func TestAbortTaskDeleteUsesPersistedPauseAndQueueState(t *testing.T) {
 	defer func() { _, _ = m.DeleteTask(task.ID, DeleteTaskOptions{}) }()
 	s := &Server{m: m, engine: NewEngine(m)}
 
-	// An engine-only pause is not authoritative. The committed task is running,
-	// so aborting deletion must clear this stale in-memory barrier.
+	// Una pausa que solo existe en el motor no manda. La tarea confirmada está en ejecución,
+	// así que abortar el borrado debe quitar esta barrera obsoleta en memoria.
 	s.engine.Pause(task.ID, agent.AbortPausedByUser)
 	if !s.beginTaskDelete(task.ID) {
 		t.Fatal("install first delete barrier")
@@ -168,8 +168,8 @@ func TestAbortTaskDeleteUsesPersistedPauseAndQueueState(t *testing.T) {
 		t.Fatal("stale engine pause survived although the persisted task is running")
 	}
 
-	// A queued row must retain its execution barrier even when BeginDelete saw the
-	// engine as running. This specifically guards against restoring a stale snapshot.
+	// Una fila en cola debe conservar su barrera de ejecución aunque BeginDelete haya visto el
+	// motor en ejecución. Esto protege en concreto contra restaurar una copia obsoleta.
 	if err := m.EnqueueTask(task.ID, "resume"); err != nil {
 		t.Fatal(err)
 	}

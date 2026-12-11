@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// directTaskContextCTE is the current task plus exactly its explicitly related
-// source tasks. It is deliberately non-recursive.
+// directTaskContextCTE es la tarea actual más exactamente sus tareas de origen relacionadas de
+// forma explícita. No es recursivo a propósito.
 const directTaskContextCTE = `
 context_tasks AS (
   SELECT t.id AS task_id, t.exploration_id
@@ -52,15 +52,14 @@ tested AS (
   JOIN context_tasks ctx ON ctx.exploration_id=en.exploration_id
 )`
 
-// scopeTargetCTE selects every asset that BELONGS to the current task's (and its
-// direct source tasks') declared scope — membership, not literal value: a
-// root_domain scope pulls in every subdomain / service / endpoint whose own
-// root_domain column equals it; an ip/cidr scope pulls in assets whose ip OR
-// IP-literal host falls inside the net. $1 is the task id. Unlike contextCoverageCTE
-// it carries neither the fact-anchor union nor the tested set — it is pure "in
-// declared scope", independent of what has already been touched. Used by the
-// agent's list_assets so a query returns the task's relevant assets, not the
-// whole shared库.
+// scopeTargetCTE selecciona todos los activos que PERTENECEN al alcance declarado de la tarea
+// actual (y de sus tareas de origen directas): pertenencia, no valor literal. Un alcance
+// root_domain incorpora todo subdomain / service / endpoint cuya propia columna root_domain sea
+// igual a él; un alcance ip/cidr incorpora los activos cuya ip O cuyo host literal de IP caiga
+// dentro de la red. $1 es el id de la tarea. A diferencia de contextCoverageCTE, no incluye ni la
+// unión de anclas de hechos ni el conjunto de probados: es puramente «dentro del alcance
+// declarado», sin importar lo que ya se haya tocado. Lo usa list_assets del agente para que una
+// consulta devuelva los activos relevantes de la tarea y no toda la base compartida.
 const scopeTargetCTE = `
 context_tasks AS (
   SELECT t.id AS task_id
@@ -88,8 +87,8 @@ target AS (
   JOIN context_tasks ctx ON ctx.task_id=ts.task_id
 )`
 
-// ListTaskScopeWithSources returns the current task's scope followed by the
-// scopes of its direct source tasks. TaskScope.TaskID preserves provenance.
+// ListTaskScopeWithSources devuelve el alcance de la tarea actual seguido de los alcances de sus
+// tareas de origen directas. TaskScope.TaskID conserva la procedencia.
 func (s *AssetStore) ListTaskScopeWithSources(taskID int64) ([]TaskScope, error) {
 	rows, err := s.db.Query(`WITH `+directTaskContextCTE+`
 SELECT ts.id, ts.task_id, ts.kind, COALESCE(ts.company_id,0), COALESCE(c.name,''), COALESCE(ts.domain,''),
@@ -117,9 +116,9 @@ ORDER BY CASE WHEN ts.task_id=$1 THEN 0 ELSE 1 END, ts.id`, taskID)
 	return out, rows.Err()
 }
 
-// TaskCoverageWithSources computes one coverage view over the union of the
-// current task and its direct sources: source scopes and anchored assets extend
-// the denominator, while fact anchors count as tested. No row is copied.
+// TaskCoverageWithSources calcula una vista de cobertura sobre la unión de la tarea actual y sus
+// orígenes directos: los alcances de origen y los activos anclados amplían el denominador, mientras
+// que las anclas de hechos cuentan como probadas. No se copia ninguna fila.
 func (s *AssetStore) TaskCoverageWithSources(taskID int64) (*Coverage, error) {
 	cov := &Coverage{ByType: []CoverageByType{}}
 	_ = s.db.QueryRow(`WITH `+directTaskContextCTE+`
@@ -151,8 +150,8 @@ FROM target GROUP BY target.type ORDER BY target.type`, taskID)
 	return cov, nil
 }
 
-// ListUntestedAssetsWithSources is the direct-source-aware backlog query used
-// by inherited tasks. Source fact anchors remove assets from the backlog.
+// ListUntestedAssetsWithSources es la consulta de pendientes con soporte de orígenes directos que
+// usan las tareas heredadas. Las anclas de hechos de los orígenes quitan activos de los pendientes.
 func (s *AssetStore) ListUntestedAssetsWithSources(taskID int64, typ string, limit, offset int) ([]CoverageAsset, int, error) {
 	if limit <= 0 {
 		limit = 10
@@ -193,11 +192,11 @@ ORDER BY target.id LIMIT $`+limitPosition+` OFFSET $`+offsetPosition, pageArgs..
 	return out, total, rows.Err()
 }
 
-// HostsByTaskWithSources resolves exact HTTP host candidates from assets that
-// are attached to, anchored by, or in scope for the current task or a direct
-// source. Traffic remains global and is not copied. This read helper must not be
-// used for destructive task cleanup; HostsByTask intentionally retains that
-// narrower, task-owned behavior.
+// HostsByTaskWithSources resuelve los hosts HTTP candidatos exactos a partir de los activos
+// adjuntos a la tarea actual o a un origen directo, anclados por ellos o dentro de su alcance. El
+// tráfico sigue siendo global y no se copia. Este auxiliar de lectura no debe usarse para la
+// limpieza destructiva de tareas; HostsByTask conserva intencionalmente ese comportamiento más
+// limitado, restringido a lo que pertenece a la tarea.
 func (s *AssetStore) HostsByTaskWithSources(taskID int64) ([]string, error) {
 	rows, err := s.db.Query(`WITH `+directTaskContextCTE+`,
 context_assets AS (

@@ -47,7 +47,7 @@ import type { TrafficDetail, TrafficExchange, TrafficHost, TrafficResp } from "@
 import { cn } from "@/lib/utils";
 
 function fmtTime(ts: string) {
-  return new Date(ts).toLocaleString("zh-CN", {
+  return new Date(ts).toLocaleString("es-419", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -58,8 +58,8 @@ function fmtTime(ts: string) {
 
 function fmtBytes(n: number) {
   if (n <= 0) return "0 B";
-  // GB matters for the reclaimed-space figure a full purge reports; a capture-heavy
-  // instance can hand back several.
+  // Los GB importan para la cifra de espacio recuperado que informa una purga completa; una instancia con
+  // mucha captura puede devolver varios.
   const units = ["B", "KB", "MB", "GB"];
   const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), units.length - 1);
   const v = n / 1024 ** i;
@@ -78,16 +78,16 @@ function MethodBadge({ method }: { method: string }) {
   return <Badge className="shrink-0 font-mono">{method}</Badge>;
 }
 
-// Older captures may predate Host persistence because net/http keeps Host
-// outside Request.Header. Fill it for display while newly recorded traffic is
-// fixed at the recorder layer as well.
+// Las capturas antiguas pueden ser anteriores a la persistencia de Host, porque net/http mantiene Host
+// fuera de Request.Header. Aquí se completa para mostrarlo, mientras que el tráfico recién grabado
+// también se corrige en la capa de grabación.
 function requestWithHost(raw: string, exchange: TrafficExchange): string {
   if (!raw.trim() || /^host\s*:/im.test(raw)) return raw;
   let host = exchange.host;
   try {
     host = new URL(exchange.url).host || host;
   } catch {
-    // Relative or legacy URLs fall back to the indexed host.
+    // Las URL relativas o antiguas recurren al host indexado.
   }
   const newline = raw.includes("\r\n") ? "\r\n" : "\n";
   const firstLineEnd = raw.indexOf(newline);
@@ -95,20 +95,20 @@ function requestWithHost(raw: string, exchange: TrafficExchange): string {
   return `${raw.slice(0, firstLineEnd + newline.length)}Host: ${host}${newline}${raw.slice(firstLineEnd + newline.length)}`;
 }
 
-// Fixed method set (server filters exact-match); avoids deriving options from a
-// single page, which would only ever list the methods on that page.
+// Conjunto fijo de métodos (el servidor filtra por coincidencia exacta); evita derivar las opciones de una
+// sola página, que únicamente listaría los métodos presentes en ella.
 const METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"];
 const PAGE_SIZES = [25, 50, 100, 200];
 type HostCountSortDirection = "asc" | "desc";
 
-// Server-sortable columns. The list is sent to the backend verbatim as `sort`,
-// which whitelists these same names, so keep them in sync with traffic.Page.
+// Columnas que el servidor puede ordenar. La lista se envía tal cual al backend como `sort`,
+// que tiene estos mismos nombres en su lista permitida; mantenlos sincronizados con traffic.Page.
 const SORT_FIELDS = ["ts", "status", "resp_len"] as const;
 type SortField = (typeof SORT_FIELDS)[number];
 const SORT_STORAGE_KEY = "traffic-sort";
 
-// Status-class buckets for the filter dropdown; the value is sent as `status`,
-// which the backend reads as either an exact code or an "Nxx" class band.
+// Grupos por clase de estado para el desplegable de filtro; el valor se envía como `status`,
+// que el backend interpreta como un código exacto o como un rango de clase "Nxx".
 const STATUS_BUCKETS = ["2xx", "3xx", "4xx", "5xx"];
 
 export default function TrafficPage() {
@@ -116,15 +116,15 @@ export default function TrafficPage() {
   const [linking, setLinking] = React.useState(false);
   const [page, setPage] = React.useState(0);
   const [size, setSize] = React.useState(50);
-  const [host, setHost] = React.useState(""); // raw host input
-  const [hostQ, setHostQ] = React.useState(""); // debounced → server
-  const [query, setQuery] = React.useState(""); // raw free-text input
-  const [queryQ, setQueryQ] = React.useState(""); // debounced → server
+  const [host, setHost] = React.useState(""); // entrada de host sin procesar
+  const [hostQ, setHostQ] = React.useState(""); // con antirrebote → servidor
+  const [query, setQuery] = React.useState(""); // entrada de texto libre sin procesar
+  const [queryQ, setQueryQ] = React.useState(""); // con antirrebote → servidor
   const [method, setMethod] = React.useState("all");
 
-  // Advanced filters (issue #177): response-body content, path, status class and
-  // response-size range. Text inputs are debounced like host/query; the status
-  // select applies immediately.
+  // Filtros avanzados (issue #177): contenido del cuerpo de la respuesta, ruta, clase de estado y rango de
+  // tamaño de la respuesta. Las entradas de texto llevan antirrebote como host/query; el select de estado
+  // se aplica de inmediato.
   const [body, setBody] = React.useState("");
   const [bodyQ, setBodyQ] = React.useState("");
   const [path, setPath] = React.useState("");
@@ -141,16 +141,16 @@ export default function TrafficPage() {
   const [detail, setDetail] = React.useState<TrafficDetail | null>(null);
   const [detailLoading, setDetailLoading] = React.useState(false);
 
-  const [hosts, setHosts] = React.useState<TrafficHost[]>([]); // target picker
-  const [selectedHosts, setSelectedHosts] = React.useState<string[]>([]); // checked in picker
+  const [hosts, setHosts] = React.useState<TrafficHost[]>([]); // selector de objetivos
+  const [selectedHosts, setSelectedHosts] = React.useState<string[]>([]); // marcados en el selector
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [hostCountSortDirection, setHostCountSortDirection] = React.useState<HostCountSortDirection>("desc");
 
-  const [deleteMode, setDeleteMode] = React.useState<"filter" | "selected" | "all" | null>(null); // null = dialog closed
+  const [deleteMode, setDeleteMode] = React.useState<"filter" | "selected" | "all" | null>(null); // null = diálogo cerrado
   const [deleting, setDeleting] = React.useState(false);
-  const [reloadTick, setReloadTick] = React.useState(0); // manual refetch trigger
+  const [reloadTick, setReloadTick] = React.useState(0); // disparador manual para volver a consultar
 
-  // Debounce both filters so we don't refetch on every keystroke.
+  // Antirrebote en ambos filtros para no volver a consultar con cada tecla.
   React.useEffect(() => {
     const t = setTimeout(() => setHostQ(host.trim()), 300);
     return () => clearTimeout(t);
@@ -189,14 +189,14 @@ export default function TrafficPage() {
     setRespMaxQ("");
   };
 
-  // Any filter/size/sort change resets to the first page.
+  // Cualquier cambio de filtro/tamaño/orden vuelve a la primera página.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these values intentionally trigger a page reset.
   React.useEffect(() => {
     setPage(0);
   }, [hostQ, queryQ, method, size, bodyQ, pathQ, statusFilter, respMinQ, respMaxQ, sort]);
 
-  // Load the current page. Auto-refresh only on page 0 (newest) so paging back
-  // through history isn't yanked out from under the user.
+  // Carga la página actual. La actualización automática solo funciona en la página 0 (la más reciente),
+  // para que al retroceder en el historial el contenido no se le mueva al usuario.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadTick is an explicit manual-refetch trigger.
   React.useEffect(() => {
     let alive = true;
@@ -215,7 +215,7 @@ export default function TrafficPage() {
           if (alive) setTraffic(r);
         })
         .catch(() => {
-          // Keep the last successful snapshot during transient refresh failures.
+          // Conserva la última instantánea obtenida correctamente durante fallos transitorios de actualización.
         });
       api
         .trafficHosts()
@@ -223,12 +223,12 @@ export default function TrafficPage() {
           if (alive) setHosts(r.hosts ?? []);
         })
         .catch(() => {
-          // Keep the last successful host list during transient refresh failures.
+          // Conserva la última lista de hosts obtenida correctamente durante fallos transitorios de actualización.
         });
     };
     load();
     const t = setInterval(() => {
-      if (page !== 0) return; // only auto-refresh the newest page
+      if (page !== 0) return; // solo se actualiza automáticamente la página más reciente
       load();
     }, 5000);
     return () => {
@@ -237,8 +237,8 @@ export default function TrafficPage() {
     };
   }, [page, size, hostQ, method, queryQ, bodyQ, pathQ, statusFilter, respMinQ, respMaxQ, sort, reloadTick]);
 
-  // Delete traffic for the current host filter (substring) or the checked
-  // hosts (exact batch), then refetch.
+  // Elimina el tráfico del filtro de host actual (subcadena) o de los hosts marcados
+  // (lote exacto) y luego vuelve a consultar.
   const allSelected = hosts.length > 0 && hosts.every((h) => selectedHosts.includes(h.host));
   const sortedHosts = React.useMemo(
     () =>
@@ -249,19 +249,19 @@ export default function TrafficPage() {
     [hosts, hostCountSortDirection],
   );
 
-  // "清空" for the unfiltered purge, "删除" for the host-scoped ones — the dialog's
-  // title and its confirm button both follow from which is in play.
-  const deleteVerb = deleteMode === "all" ? "Clear" : "Delete";
+  // «Limpiar» para la purga sin filtros y «Eliminar» para las limitadas por host: el título del
+  // diálogo y su botón de confirmación dependen de cuál esté en juego.
+  const deleteVerb = deleteMode === "all" ? "Limpiar" : "Eliminar";
   const deleteTitle = deleteMode
     ? {
-        all: "Clear all traffic records?",
-        selected: `Delete selected ${selectedHosts.length} All traffic for {count} targets?`,
-        filter: "Delete all traffic for this target?",
+        all: "¿Borrar todos los registros de tráfico?",
+        selected: `¿Eliminar todo el tráfico de los ${selectedHosts.length} objetivos seleccionados?`,
+        filter: "¿Eliminar todo el tráfico de este objetivo?",
       }[deleteMode]
     : "";
 
-  // `reclaimed` only comes back from the full purge; the host-scoped deletions
-  // report the row count alone.
+  // `reclaimed` solo lo devuelve la purga completa; las eliminaciones limitadas por host
+  // informan únicamente la cantidad de filas.
   const requestDelete = (mode: "filter" | "selected" | "all"): Promise<{ deleted: number; reclaimed?: number }> => {
     if (mode === "all") return api.trafficDeleteAll();
     if (mode === "selected") return api.trafficDeleteHosts(selectedHosts);
@@ -282,22 +282,22 @@ export default function TrafficPage() {
           setPickerOpen(false);
         }
         if (mode === "all") {
-          // Reclaimed space is the whole point of compacting an emptied index, so say so.
+          // Recuperar espacio es justamente el sentido de compactar un índice vaciado, así que se informa.
           const reclaimed = r.reclaimed ?? 0;
-          const freed = reclaimed > 0 ? `, released ${fmtBytes(reclaimed)} storage` : "";
-          toast.success(`Cleared ${r.deleted} Traffic entries${freed}`);
+          const freed = reclaimed > 0 ? `, ${fmtBytes(reclaimed)} de espacio liberado` : "";
+          toast.success(`${r.deleted} registros de tráfico borrados${freed}`);
         }
         setPage(0);
         setReloadTick((t) => t + 1);
       })
       .catch((e) => {
-        // Keep the confirmation open so the user can retry a failed deletion.
-        if (mode === "all") toast.error(`Clear failed: ${(e as Error).message}`);
+        // Mantiene abierta la confirmación para que el usuario pueda reintentar una eliminación fallida.
+        if (mode === "all") toast.error(`No se pudo borrar: ${(e as Error).message}`);
       })
       .finally(() => setDeleting(false));
   };
 
-  // Lazy-load the raw request/response for the selected exchange.
+  // Carga diferida de la solicitud/respuesta original del intercambio seleccionado.
   React.useEffect(() => {
     if (!selected) {
       setDetail(null);
@@ -312,7 +312,7 @@ export default function TrafficPage() {
         if (alive) setDetail(d);
       })
       .catch(() => {
-        if (alive) setDetail({ req: "(Unable to load packet)", resp: "" });
+        if (alive) setDetail({ req: "(No se pudo cargar el paquete)", resp: "" });
       })
       .finally(() => {
         if (alive) setDetailLoading(false);
@@ -322,8 +322,8 @@ export default function TrafficPage() {
     };
   }, [selected]);
 
-  // Toggle direction when re-clicking the active column, else sort the new column
-  // newest/largest-first.
+  // Invierte la dirección al volver a hacer clic en la columna activa; si no, ordena la columna nueva
+  // de lo más reciente/grande a lo menor.
   const toggleSort = (field: SortField) =>
     setSort((prev) =>
       prev.field === field
@@ -341,8 +341,8 @@ export default function TrafficPage() {
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Traffic</h1>
-          <p className="text-muted-foreground text-sm">Global recording proxy · All HTTP interactions</p>
+          <h1 className="text-xl font-semibold tracking-tight">Tráfico</h1>
+          <p className="text-muted-foreground text-sm">Proxy de grabación global · Todas las interacciones HTTP</p>
         </div>
         <div className="flex items-center gap-4 text-sm">
           <span
@@ -354,22 +354,42 @@ export default function TrafficPage() {
             )}
           >
             <RadioTowerIcon className="size-3.5" />
-            {traffic?.enabled ? "Recording" : "Disabled"}
+            {traffic?.enabled ? "Grabando" : "Desactivado"}
           </span>
           {traffic?.proxy && <span className="font-mono text-xs text-muted-foreground">{traffic.proxy}</span>}
           <span className="text-xs text-muted-foreground">
-            Total <span className="tabular-nums">{traffic?.count ?? 0}</span> items
+            <span className="tabular-nums">{traffic?.count ?? 0}</span> en total
           </span>
         </div>
       </div>
 
-      {/* Toolbar */}
+      {(traffic?.gaps?.length ?? 0) > 0 && (
+        <div
+          role="status"
+          className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
+        >
+          <p className="font-medium">Grabación incompleta en {traffic?.gaps?.length} host(s)</p>
+          <p className="text-xs">
+            La intercepción falló y parte de su tráfico pasó sin grabarse:{" "}
+            {traffic?.gaps
+              ?.slice(0, 5)
+              .map(
+                (g) =>
+                  `${g.host} (${g.active ? `sin grabar hasta las ${new Date(g.until).toLocaleTimeString()}` : "ya se reanudó"})`,
+              )
+              .join(", ")}
+            {(traffic?.gaps?.length ?? 0) > 5 ? "…" : ""}
+          </p>
+        </div>
+      )}
+
+      {/* Barra de herramientas */}
       <div className="flex flex-wrap items-center gap-2">
         <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
           <PopoverTrigger asChild>
             <Button variant="outline" size="sm" className="h-8">
               <ListChecksIcon className="size-3.5" />
-              {selectedHosts.length > 0 ? `Select target (${selectedHosts.length}) ` : "Select target…"}
+              {selectedHosts.length > 0 ? `Seleccionar objetivos (${selectedHosts.length}) ` : "Seleccionar objetivo…"}
             </Button>
           </PopoverTrigger>
           <PopoverContent
@@ -378,7 +398,7 @@ export default function TrafficPage() {
             collisionPadding={16}
           >
             <div className="flex items-center justify-between border-b px-3 py-2">
-              <span className="text-xs font-medium text-muted-foreground">Batch delete by target</span>
+              <span className="text-xs font-medium text-muted-foreground">Eliminar en lote por objetivo</span>
               <div className="flex items-center gap-1">
                 {hosts.length > 0 && (
                   <Tooltip>
@@ -389,14 +409,16 @@ export default function TrafficPage() {
                         onClick={() => setHostCountSortDirection((current) => (current === "desc" ? "asc" : "desc"))}
                         aria-label={
                           hostCountSortDirection === "desc"
-                            ? "Packet count descending (click to sort ascending)"
-                            : "Packet count ascending (click to sort descending)"
+                            ? "Cantidad de paquetes descendente (haz clic para ascendente)"
+                            : "Cantidad de paquetes ascendente (haz clic para descendente)"
                         }
                       >
                         {hostCountSortDirection === "desc" ? <ArrowDownWideNarrowIcon /> : <ArrowUpNarrowWideIcon />}
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent>Sort by packet count{hostCountSortDirection === "desc" ? "Descending" : "Ascending"}</TooltipContent>
+                    <TooltipContent>
+                      Ordenar por cantidad de paquetes{hostCountSortDirection === "desc" ? "descendente" : "ascendente"}
+                    </TooltipContent>
                   </Tooltip>
                 )}
                 {hosts.length > 0 && (
@@ -406,14 +428,14 @@ export default function TrafficPage() {
                     className="h-6 px-2 text-xs"
                     onClick={() => setSelectedHosts(allSelected ? [] : hosts.map((h) => h.host))}
                   >
-                    {allSelected ? "Deselect all" : "Select all"}
+                    {allSelected ? "Quitar toda la selección" : "Seleccionar todo"}
                   </Button>
                 )}
               </div>
             </div>
             <div className="max-h-64 overflow-y-auto">
               {hosts.length === 0 ? (
-                <div className="px-3 py-6 text-center text-xs text-muted-foreground">No traffic records</div>
+                <div className="px-3 py-6 text-center text-xs text-muted-foreground">Sin registros de tráfico</div>
               ) : (
                 sortedHosts.map((h, index) => (
                   <label
@@ -447,7 +469,7 @@ export default function TrafficPage() {
                   setPickerOpen(false);
                 }}
               >
-                Delete selected ({selectedHosts.length})
+                Eliminar seleccionados ({selectedHosts.length})
               </Button>
             </div>
           </PopoverContent>
@@ -460,29 +482,31 @@ export default function TrafficPage() {
           size="sm"
           className="h-8"
           disabled={!hostQ || deleting}
-          title={hostQ ? undefined : "Select or enter target on the left first host"}
+          title={hostQ ? undefined : "Primero selecciona o escribe un host objetivo a la izquierda"}
           onClick={() => setDeleteMode("filter")}
         >
           <Trash2Icon className="size-3.5" />
-          Delete this target
+          Eliminar este objetivo
         </Button>
-        {/* Outline rather than a second destructive button: this one ignores every
-            filter, so it must not look one mis-click away from "Delete this target". */}
+        {/* Contorno en vez de un segundo botón destructivo: este ignora todos los
+            filtros, así que no debe parecer estar a un clic equivocado de «Eliminar este objetivo». */}
         <Button
           variant="outline"
           size="sm"
           className="h-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
           disabled={!traffic?.count || deleting}
-          title={traffic?.count ? "Delete all traffic and compact storage" : "No traffic records currently"}
+          title={
+            traffic?.count ? "Borrar todo el tráfico y compactar el almacenamiento" : "No hay registros de tráfico"
+          }
           onClick={() => setDeleteMode("all")}
         >
           <EraserIcon className="size-3.5" />
-          Clear all
+          Borrar todo
         </Button>
         <div className="relative max-w-sm flex-1">
           <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search all (URL / Method / Type / Status Code…)"
+            placeholder="Buscar en todo (URL / método / tipo / código de estado…)"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="h-8 pl-8"
@@ -490,10 +514,10 @@ export default function TrafficPage() {
         </div>
         <Select value={method} onValueChange={setMethod}>
           <SelectTrigger size="sm" className="w-32">
-            <SelectValue placeholder="Method" />
+            <SelectValue placeholder="Método" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All methods</SelectItem>
+            <SelectItem value="all">Todos los métodos</SelectItem>
             {METHODS.map((m) => (
               <SelectItem key={m} value={m}>
                 {m}
@@ -508,7 +532,7 @@ export default function TrafficPage() {
           <SelectContent>
             {PAGE_SIZES.map((n) => (
               <SelectItem key={n} value={String(n)}>
-                {n} / Page
+                {n} / página
               </SelectItem>
             ))}
           </SelectContent>
@@ -542,12 +566,12 @@ export default function TrafficPage() {
         </div>
       </div>
 
-      {/* Advanced filters (issue #177): narrow 660k+ exchanges down to the one packet. */}
+      {/* Filtros avanzados (issue #177): reducir más de 660k intercambios al paquete que se busca. */}
       <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-2 py-1.5">
-        <span className="pl-1 text-xs font-medium text-muted-foreground">Advanced filter</span>
+        <span className="pl-1 text-xs font-medium text-muted-foreground">Filtro avanzado</span>
         <div className="relative w-56">
           <Input
-            placeholder="Response content (body keyword, ≥3Characters)"
+            placeholder="Contenido de la respuesta (palabra clave del cuerpo, ≥3 caracteres)"
             value={body}
             onChange={(e) => setBody(e.target.value)}
             className="h-8"
@@ -555,7 +579,7 @@ export default function TrafficPage() {
         </div>
         <div className="relative w-52">
           <Input
-            placeholder="Path (e.g. /api/user/…)"
+            placeholder="Ruta (p. ej., /api/user/…)"
             value={path}
             onChange={(e) => setPath(e.target.value)}
             className="h-8"
@@ -563,10 +587,10 @@ export default function TrafficPage() {
         </div>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger size="sm" className="w-28">
-            <SelectValue placeholder="Status Code" />
+            <SelectValue placeholder="Código de estado" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Status Codes</SelectItem>
+            <SelectItem value="all">Todos los códigos de estado</SelectItem>
             {STATUS_BUCKETS.map((s) => (
               <SelectItem key={s} value={s}>
                 {s}
@@ -575,11 +599,11 @@ export default function TrafficPage() {
           </SelectContent>
         </Select>
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
-          <span>Response Length</span>
+          <span>Tamaño de respuesta</span>
           <Input
             type="number"
             min={0}
-            placeholder="Min(B)"
+            placeholder="Mín. (B)"
             value={respMin}
             onChange={(e) => setRespMin(e.target.value)}
             className="h-8 w-24"
@@ -588,7 +612,7 @@ export default function TrafficPage() {
           <Input
             type="number"
             min={0}
-            placeholder="Max(B)"
+            placeholder="Máx. (B)"
             value={respMax}
             onChange={(e) => setRespMax(e.target.value)}
             className="h-8 w-24"
@@ -597,23 +621,23 @@ export default function TrafficPage() {
         {hasAdvancedFilter ? (
           <Button variant="ghost" size="sm" className="h-8" onClick={resetAdvancedFilters}>
             <FilterXIcon className="size-3.5" />
-            Clear Filters
+            Limpiar filtros
           </Button>
         ) : null}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-muted-foreground">Selected {selectedFlows.size} Traffic entries</span>
+        <span className="text-sm text-muted-foreground">{selectedFlows.size} registros de tráfico seleccionados</span>
         <Button variant="outline" size="sm" disabled={selectedFlows.size === 0} onClick={() => setLinking(true)}>
-          Link to Vulnerability
+          Asociar a una vulnerabilidad
         </Button>
         {selectedFlows.size > 0 ? (
           <Button variant="ghost" size="sm" onClick={() => setSelectedFlows(new Set())}>
-            Clear Selection
+            Limpiar selección
           </Button>
         ) : null}
       </div>
-      {/* History table */}
+      {/* Tabla de historial */}
       <div className="flex h-[calc(100vh-15rem)] min-h-0 flex-col">
         <Card className="flex min-h-0 flex-1 flex-col overflow-hidden py-0">
           <div className="min-h-0 flex-1 overflow-auto">
@@ -622,7 +646,7 @@ export default function TrafficPage() {
                 <TableRow>
                   <TableHead className="w-10">
                     <Checkbox
-                      aria-label="Select This Page Traffic"
+                      aria-label="Seleccionar el tráfico de esta página"
                       checked={exchanges.length > 0 && exchanges.every((e) => selectedFlows.has(e.id))}
                       onCheckedChange={(checked) =>
                         setSelectedFlows((previous) => {
@@ -638,18 +662,18 @@ export default function TrafficPage() {
                   </TableHead>
                   <SortableHead
                     field="ts"
-                    label="Time"
+                    label="Hora"
                     activeField={sort.field}
                     direction={sort.direction}
                     onSort={toggleSort}
                     className="w-36"
                   />
                   <TableHead className="w-44">host</TableHead>
-                  <TableHead className="w-20">Method</TableHead>
+                  <TableHead className="w-20">Método</TableHead>
                   <TableHead>URL</TableHead>
                   <SortableHead
                     field="status"
-                    label="Status Code"
+                    label="Código de estado"
                     activeField={sort.field}
                     direction={sort.direction}
                     onSort={toggleSort}
@@ -658,7 +682,7 @@ export default function TrafficPage() {
                   <TableHead className="w-36">content-type</TableHead>
                   <SortableHead
                     field="resp_len"
-                    label="Response Length"
+                    label="Tamaño de respuesta"
                     activeField={sort.field}
                     direction={sort.direction}
                     onSort={toggleSort}
@@ -676,7 +700,7 @@ export default function TrafficPage() {
                   >
                     <TableCell>
                       <Checkbox
-                        aria-label={`Select Traffic ${e.id}`}
+                        aria-label={`Seleccionar tráfico ${e.id}`}
                         checked={selectedFlows.has(e.id)}
                         onClick={(event) => event.stopPropagation()}
                         onCheckedChange={(checked) =>
@@ -709,7 +733,7 @@ export default function TrafficPage() {
                 {exchanges.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={8} className="py-12 text-center text-sm text-muted-foreground">
-                      {traffic === null ? "Loading…" : "No matching traffic."}
+                      {traffic === null ? "Cargando…" : "Ningún tráfico coincide."}
                     </TableCell>
                   </TableRow>
                 )}
@@ -743,14 +767,14 @@ export default function TrafficPage() {
               </SheetHeader>
               <Tabs defaultValue="request" className="min-h-0 flex-1 gap-0">
                 <TabsList className="mx-5 mt-4 grid w-auto grid-cols-2">
-                  <TabsTrigger value="request">Request Request</TabsTrigger>
-                  <TabsTrigger value="response">Response Response</TabsTrigger>
+                  <TabsTrigger value="request">Solicitud</TabsTrigger>
+                  <TabsTrigger value="response">Respuesta</TabsTrigger>
                 </TabsList>
                 <TabsContent value="request" className="min-h-0 overflow-auto">
                   {detailLoading ? (
                     <div className="flex items-center gap-2 p-5 text-xs text-muted-foreground">
                       <Loader2Icon className="size-3.5 animate-spin" />
-                      Load packet…
+                      Cargando paquete…
                     </div>
                   ) : (
                     <HttpCodeBlock raw={requestWithHost(detail?.req ?? "", selected)} />
@@ -760,7 +784,7 @@ export default function TrafficPage() {
                   {detailLoading ? (
                     <div className="flex items-center gap-2 p-5 text-xs text-muted-foreground">
                       <Loader2Icon className="size-3.5 animate-spin" />
-                      Load packet…
+                      Cargando paquete…
                     </div>
                   ) : (
                     <HttpCodeBlock raw={detail?.resp ?? ""} />
@@ -784,34 +808,39 @@ export default function TrafficPage() {
             <AlertDialogDescription>
               {deleteMode === "all" && (
                 <>
-                  Will permanently delete all <span className="font-semibold tabular-nums">{traffic?.count ?? 0}</span>{" "}
-                  Traffic records (including original request/response), ignoring current filters; this action cannot be undone. Evidence linked to vulnerabilities remains stored in a separate evidence database.
+                  Se eliminarán de forma permanente los{" "}
+                  <span className="font-semibold tabular-nums">{traffic?.count ?? 0}</span> registros de tráfico
+                  (incluidas las solicitudes/respuestas originales), sin tener en cuenta los filtros actuales; no se
+                  puede deshacer. La evidencia asociada a vulnerabilidades se conserva en una base aparte.
                   <br />
                   <span className="text-muted-foreground">
-                    After clearing, storage will be compacted, returning index disk space to the system; traffic recording will pause briefly during this.
+                    Después de borrar se compacta el almacenamiento y se devuelve el espacio del índice al sistema; la
+                    grabación de tráfico se pausa brevemente.
                   </span>
                 </>
               )}
               {deleteMode === "selected" && (
                 <>
-                  Will permanently delete <span className="font-semibold tabular-nums">{selectedHosts.length}</span> targets (
+                  Se eliminarán de forma permanente todos los registros de tráfico de{" "}
+                  <span className="font-semibold tabular-nums">{selectedHosts.length}</span> objetivos (
                   <span className="font-mono">
-                    {selectedHosts.slice(0, 3).join("、")}
+                    {selectedHosts.slice(0, 3).join(", ")}
                     {selectedHosts.length > 3 ? "…" : ""}
                   </span>
-                  ) All traffic records (including original request/response); this action cannot be undone.
+                  ), incluidas las solicitudes/respuestas originales; esta acción no se puede deshacer.
                 </>
               )}
               {deleteMode === "filter" && (
                 <>
-                  Will permanently delete hosts containing <span className="font-mono font-semibold">{hostQ}</span>{" "}
-                  All traffic records (including original request/response); this action cannot be undone.
+                  Se eliminarán de forma permanente todos los registros de tráfico de los hosts que contengan{" "}
+                  <span className="font-mono font-semibold">{hostQ}</span>, incluidas las solicitudes/respuestas
+                  originales; esta acción no se puede deshacer.
                 </>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
                 e.preventDefault();
@@ -820,7 +849,7 @@ export default function TrafficPage() {
               disabled={deleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deleting ? `${deleteVerb}in…` : `Confirm${deleteVerb}`}
+              {deleting ? `${deleteVerb}in…` : `Confirmar ${deleteVerb}`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

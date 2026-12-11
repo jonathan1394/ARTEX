@@ -1,5 +1,5 @@
-// TEMPORARY: offline build fallback — uses local Geist fonts instead of Google Fonts.
-// Restore registry.ts.bak after build.
+// TEMPORAL: respaldo para compilar sin conexión; usa fuentes Geist locales en lugar de Google Fonts.
+// Restaurar registry.ts.bak después de compilar.
 import localFont from "next/font/local";
 import { GeistPixelSquare } from "geist/font/pixel";
 

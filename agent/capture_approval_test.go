@@ -14,8 +14,8 @@ import (
 	"github.com/Autumn-27/norma/tool"
 )
 
-// Exercise the actual SDK event -> hook -> execution -> result path. No real
-// model or command is used; the probe tool only returns a fixed string.
+// Ejercita el recorrido real del SDK: evento -> hook -> ejecución -> resultado. No se usa ningún modelo
+// ni comando real; la herramienta de sondeo solo devuelve una cadena fija.
 func TestCaptureApprovalLifecycle(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil {
@@ -118,8 +118,8 @@ func TestCaptureApprovalLifecycle(t *testing.T) {
 			}
 			wantUserMessage := "record this review"
 			if initialAction == "allow" {
-				// Routine automatic allows keep decision/execution metadata but
-				// intentionally omit the bulky replay context from the audit row.
+				// Los permisos automáticos de rutina conservan los metadatos de decisión/ejecución, pero omiten a
+				// propósito de la fila de auditoría el voluminoso contexto de reproducción.
 				wantUserMessage = ""
 			}
 			if detail.Status != tc.status || detail.DecisionSource != "model" || a == nil || a.ExecutionStatus != tc.execution || a.ToolUseID != "probe-call" || a.UserMessage != wantUserMessage || a.InitialAction != initialAction || a.ModelFallback != (tc.action == "invalid") || a.ProfileID != 7 {

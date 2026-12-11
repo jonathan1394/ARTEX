@@ -6,7 +6,7 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// ---------- P3 agent triggers (仅自定义 agent) ----------
+// ---------- P3: disparadores de agentes (solo agentes personalizados) ----------
 
 func (s *Server) pgListTriggers(w http.ResponseWriter, r *http.Request) {
 	pg, a, ok := s.agentByKey(w, r)
@@ -38,14 +38,14 @@ type triggerReq struct {
 	ToolNames          []string `json:"tool_names"`
 }
 
-// validateTrigger enforces the shared trigger rules for create/update:
-// at least one condition, and on_tool_call requires a non-empty tool set.
+// validateTrigger aplica las reglas compartidas de disparadores al crear/actualizar:
+// al menos una condición, y on_tool_call exige un conjunto de herramientas no vacío.
 func validateTrigger(req *triggerReq) string {
 	if req.IntervalSec == 0 && !req.OnFinding && !req.OnGoalMet && !req.OnTaskTimeout && !req.OnToolCall && !req.OnTaskCreate {
-		return "至少选择一种触发条件(定时/发现finding/目标达成/任务超时/工具调用/任务创建)"
+		return "Selecciona al menos una condición de activación (horario/finding encontrado/objetivo cumplido/límite de tiempo de la tarea/llamada a herramienta/creación de tarea)"
 	}
 	if req.OnToolCall && len(req.ToolNames) == 0 {
-		return "工具调用触发至少选择一个工具"
+		return "La activación por llamada a herramienta necesita al menos una herramienta"
 	}
 	return ""
 }
@@ -56,7 +56,7 @@ func (s *Server) pgCreateTrigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Builtin {
-		writeErr(w, 400, "触发器仅支持自定义 agent")
+		writeErr(w, 400, "Los activadores solo admiten agentes personalizados")
 		return
 	}
 	var req triggerReq
@@ -92,7 +92,7 @@ func (s *Server) pgUpdateTrigger(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "bad trigger id")
+		writeErr(w, 400, "El id del activador no es válido")
 		return
 	}
 	var req triggerReq
@@ -127,7 +127,7 @@ func (s *Server) pgDeleteTrigger(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := pathInt(r, "id")
 	if !ok {
-		writeErr(w, 400, "bad trigger id")
+		writeErr(w, 400, "El id del activador no es válido")
 		return
 	}
 	if err := pg.DeleteTrigger(id); err != nil {

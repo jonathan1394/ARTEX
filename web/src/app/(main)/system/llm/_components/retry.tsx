@@ -1,13 +1,15 @@
 "use client";
 
-// LLM 重试配置的共用件：五层重试各自的「次数 + 间隔」。
+// Piezas compartidas de la configuración de reintentos del LLM: «cantidad + intervalo» de cada una de las cinco capas.
 //
-// 五层从内到外：建连(SDK) → 空响应(SDK) → 同 provider 安全窗口 → 轮询熔断 → 意图重跑。
-// 前三层跟着端点走，所以每个模型配置都能覆盖全局默认；后两层是进程级的，只有全局一份。
+// Las cinco capas, de adentro hacia afuera: conexión (SDK) → respuesta vacía (SDK) → ventana segura con el
+// mismo provider → corte de circuito de la rotación → repetición de la intención.
+// Las tres primeras van con el endpoint, así que cada configuración de modelo puede reemplazar los valores
+// globales; las dos últimas son a nivel de proceso y solo existen en una versión global.
 //
-// 所有输入都遵循同一套「留空 = 不配置」语义，与后端 db.RetryRule 一致：
-//   次数   空/0 = 用内置默认 | -1 = 关闭这层重试 | >0 = 用这个次数
-//   间隔   空/0 = 用这层原本的指数退避 | >0 = 改用这个固定毫秒间隔
+// Todas las entradas siguen la misma semántica de «vacío = sin configurar», igual que db.RetryRule en el backend:
+//   cantidad   vacío/0 = usa el valor integrado | -1 = desactiva esta capa de reintento | >0 = usa esta cantidad
+//   intervalo  vacío/0 = usa la espera exponencial propia de esta capa | >0 = usa este intervalo fijo en milisegundos
 
 import * as React from "react";
 
@@ -34,89 +36,93 @@ const ZERO_POLICY: LLMRetryPolicy = {
 
 type LayerMeta = {
   title: string;
-  /** 这层重试发生在哪、由谁执行 */
+  /** Dónde ocurre esta capa de reintento y quién la ejecuta */
   where: string;
-  /** 什么样的错误会走到这层——具体到状态码，别让人猜 */
+  /** Qué errores llegan a esta capa, con el código de estado concreto para que nadie tenga que adivinar */
   trigger: string;
-  /** 长得像但【不】走这层的错误，省得填了没反应还以为是 bug */
+  /** Errores que se parecen pero NO pasan por esta capa, para que no parezca un bug si se configura y no hace nada */
   skips?: string;
   desc: string;
   attemptsLabel: string;
-  /** 次数留空时的默认值，用于占位符 */
+  /** Valor predeterminado cuando la cantidad queda vacía; se usa en el marcador de posición */
   defAttempts: number;
-  /** 间隔留空时的默认策略，用于占位符 */
+  /** Estrategia predeterminada cuando el intervalo queda vacío; se usa en el marcador de posición */
   defInterval: string;
-  /** 次数填 -1 的含义 */
+  /** Qué significa poner -1 en la cantidad */
   offHint: string;
 };
 
 export const RETRY_LAYERS = {
   connect: {
-    title: "Connection retry",
-    where: "SDK · Before receiving 200",
+    title: "Reintento de conexión",
+    where: "SDK · Antes de recibir 200",
     trigger:
-      "Cannot connect or haven’t received 200: connection reset / read-write timeout / DNS failure and other network-level errors, as well as HTTP 408, 429, 500, 502, 503, 504.",
-    skips: "Other status codes (400, 401, 403, 404, 413, 422, etc.) are deterministic rejections; retrying will also fail, propagate immediately.",
-    desc: "Resend the same request unchanged. Once the stream starts (200 received), mid-stream disconnections are not handled here.",
-    attemptsLabel: "Retry count",
+      "No se pudo conectar o no llegó un 200: conexión reiniciada, tiempo de lectura/escritura agotado, fallo de DNS y otros errores de red, además de HTTP 408, 429, 500, 502, 503 y 504.",
+    skips:
+      "Los demás códigos (400, 401, 403, 404, 413, 422, etc.) son rechazos definitivos: reintentar también fallaría, así que se propagan de inmediato.",
+    desc: "Reenvía la misma solicitud sin cambios. Una vez iniciado el flujo (200 recibido), aquí no se gestionan los cortes a mitad de transmisión.",
+    attemptsLabel: "Cantidad de reintentos",
     defAttempts: 3,
-    defInterval: "0.5s→1s→2s Exponential (capped 8s)",
-    offHint: "-1 = Never retry; fail fast.",
+    defInterval: "0.5s→1s→2s exponencial (tope 8 s)",
+    offHint: "-1 = No reintentar nunca; fallar de inmediato.",
   },
   empty: {
-    title: "Retry on empty response",
-    where: "SDK · OpenAI-only format",
+    title: "Reintento por respuesta vacía",
+    where: "SDK · Solo formato OpenAI",
     trigger:
-      "HTTP 200, finish_reason Normal stop, but the whole response has no content block; gateway empty frame, missing thinking field, or sampling hiccup cause this.",
-    skips: "Responses cut off by max_tokens are ignored (increase the output limit to fix; retry will just hit the same limit).).",
-    desc: "Resend the entire prompt, which is expensive for long contexts; keep the retry count low.",
-    attemptsLabel: "Retry count",
+      "HTTP 200 y finish_reason con cierre normal, pero la respuesta no trae ningún bloque de contenido; lo causan tramas vacías del gateway, la falta del campo thinking o fallos puntuales de muestreo.",
+    skips:
+      "Se ignoran las respuestas cortadas por max_tokens (se corrige subiendo el límite de salida; reintentar volvería a chocar con el mismo límite).",
+    desc: "Reenvía el prompt completo, algo costoso en contextos largos; usa pocos reintentos.",
+    attemptsLabel: "Cantidad de reintentos",
     defAttempts: 2,
-    defInterval: "0.5s→1s→2s Exponential (capped 8s)",
-    offHint: "-1 = Return empty response as-is",
+    defInterval: "0.5s→1s→2s exponencial (tope 8 s)",
+    offHint: "-1 = Devolver la respuesta vacía tal cual",
   },
   stream: {
-    title: "Retry within the same provider’s safety window",
-    where: "This project · Before any output is delivered",
+    title: "Reintento seguro con el mismo proveedor",
+    where: "Este proyecto · Antes de entregar contenido",
     trigger:
-      "Issues occurring after the stream is established (200 received): mid-stream disconnection, provider overload, 429/5xx errors inside the stream; no token delivered to the caller yet.",
+      "Fallos posteriores a establecer el flujo (200 recibido): cortes a mitad de transmisión, proveedor sobrecargado o errores 429/5xx dentro del flujo, cuando aún no se entregó ningún token.",
     skips:
-      "Quota exhausted (402/insufficient_quota → rotate config), context too long (413/context length → compress), deterministic rejections (400/401/403/404/422) are never retried.",
-    desc: "Replay the same request on the same configuration. Since no output has been delivered, replay won’t duplicate model output or tool execution.",
-    attemptsLabel: "Retry count",
+      "Nunca se reintentan la cuota agotada (402/insufficient_quota → cambia de configuración), el contexto demasiado largo (413/context length → comprime) ni los rechazos definitivos (400/401/403/404/422).",
+    desc: "Repite la misma solicitud con la misma configuración. Como aún no se entregó nada, no se duplican ni la salida del modelo ni la ejecución de herramientas.",
+    attemptsLabel: "Cantidad de reintentos",
     defAttempts: 2,
-    defInterval: "0.5s→1s Exponential (capped 4s)",
-    offHint: "-1 = When the stream breaks, hand the intent over to the outer layer for a full rerun.",
+    defInterval: "0.5s→1s exponencial (tope 4 s)",
+    offHint: "-1 = Si el flujo se corta, la intención pasa a la capa externa para repetirse completa.",
   },
   breaker: {
-    title: "Polling circuit-break",
-    where: "This project · Process-level, single global instance",
+    title: "Corte de circuito en la rotación",
+    where: "Este proyecto · A nivel de proceso, una sola instancia global",
     trigger:
-      "Instant failures (429, 5xx, network errors) trigger circuit-break once they accumulate to the threshold; deterministic failures like insufficient balance (402), invalid key (401/403), or missing model (404) break immediately without threshold.",
-    skips: "A successful call resets the counter, so occasional glitches won’t gradually trigger circuit-break.",
-    desc: "After circuit-break, enter cooldown; during cooldown polling skips this configuration. State is persisted; restart does not lose it.",
-    attemptsLabel: "Circuit-break after several consecutive failures",
+      "Los fallos transitorios (429, 5xx, errores de red) abren el circuito al acumularse hasta el umbral; los definitivos, como saldo insuficiente (402), clave no válida (401/403) o modelo inexistente (404), lo abren de inmediato.",
+    skips:
+      "Una llamada correcta reinicia el contador, por lo que los fallos ocasionales no acaban abriendo el circuito.",
+    desc: "Con el circuito abierto empieza un periodo de espera en el que la rotación omite esta configuración. El estado se guarda y no se pierde al reiniciar.",
+    attemptsLabel: "Abrir el circuito tras varios fallos seguidos",
     defAttempts: 3,
-    defInterval: "1min→5min→30min Gradient",
-    offHint: "-1 = Instant failures never trigger circuit-break (deterministic failures still do)",
+    defInterval: "1min→5min→30min escalonado",
+    offHint: "-1 = Los fallos transitorios nunca abren el circuito (los definitivos sí)",
   },
   intent: {
-    title: "Intent rerun",
-    where: "This project · Process-level, single global instance",
+    title: "Repetición de la intención",
+    where: "Este proyecto · A nivel de proceso, una sola instancia global",
     trigger:
-      "Previous layers didn’t catch it: worker ends with 'model_error'; inner retries exhausted, or the stream broke after output started (rewind unsafe, must rerun whole request).).",
-    skips: "Quota exhaustion is handled by config rotation, not rerun here; when a task is paused/terminated/completing, yield immediately without using backoff time.",
-    desc: "Rerun the entire intent from the beginning. It’s the outermost layer; a single rerun multiplies the retry counts of inner layers.",
-    attemptsLabel: "Rerun count",
+      "Las capas anteriores no lo resolvieron: el worker termina con 'model_error' porque se agotaron los reintentos internos o el flujo se cortó después de empezar la salida (no es seguro retomarla; hay que repetir la solicitud completa).",
+    skips:
+      "La cuota agotada se resuelve cambiando de configuración, no aquí; si la tarea se pausa, termina o está finalizando, se sale de inmediato sin esperar.",
+    desc: "Repite toda la intención desde el principio. Es la capa más externa: cada repetición multiplica los reintentos de las capas internas.",
+    attemptsLabel: "Cantidad de repeticiones",
     defAttempts: 2,
-    defInterval: "Fixed 3s",
-    offHint: "-1 = Do not rerun; the intent is considered resolved blocked",
+    defInterval: "Fijo 3 s",
+    offHint: "-1 = No repetir; la intención queda bloqueada",
   },
 } satisfies Record<string, LayerMeta>;
 
 type LayerKey = keyof typeof RETRY_LAYERS;
 
-/** 毫秒的人话，只用于在输入框旁边回显，免得数零。 */
+/** Milisegundos en lenguaje claro; solo se muestra junto al cuadro de entrada, para no tener que contar ceros. */
 function humanMs(ms: number) {
   if (!Number.isFinite(ms) || ms <= 0) return "";
   if (ms < 1000) return `${ms}ms`;
@@ -124,7 +130,7 @@ function humanMs(ms: number) {
   return `${Number((ms / 60_000).toFixed(2))}min`;
 }
 
-/** 受控数字输入：空串 ↔ 0，中间态（"-"、"1e"）原样留在本地，不打扰父级。 */
+/** Entrada numérica controlada: cadena vacía ↔ 0; los estados intermedios ("-", "1e") se quedan tal cual en local, sin molestar al padre. */
 function NumField({
   id,
   value,
@@ -139,8 +145,8 @@ function NumField({
   min: number;
 }) {
   const [text, setText] = React.useState(value === 0 ? "" : String(value));
-  // 父级换了一整套值（读取到策略、切换配置）时跟上；自己敲字时不会走到这里，
-  // 因为那时 value 已经等于本地文本 parse 后的结果。
+  // Se pone al día cuando el padre cambia todos los valores (al leer la estrategia o cambiar de configuración);
+  // al escribir no se llega aquí, porque en ese momento value ya es igual al resultado de aplicar parse al texto local.
   React.useEffect(() => {
     const incoming = value === 0 ? "" : String(value);
     setText((cur) => (Number(cur || 0) === value ? cur : incoming));
@@ -162,7 +168,7 @@ function NumField({
   );
 }
 
-/** 一层重试的两个旋钮。idPrefix 用来在同一页出现多次时保住 label 的 htmlFor。 */
+/** Los dos controles de una capa de reintento. idPrefix conserva el htmlFor del label cuando aparece varias veces en la misma página. */
 export function RetryRuleFields({
   layer,
   idPrefix,
@@ -174,7 +180,7 @@ export function RetryRuleFields({
   idPrefix: string;
   value: LLMRetryRule;
   onChange: (r: LLMRetryRule) => void;
-  /** true = 配置抽屉里的紧凑版：省掉展开说明，只留「什么错误会走到这层」这一句 */
+  /** true = versión compacta para el panel lateral de configuración: omite la explicación desplegable y deja solo la frase de «qué errores llegan a esta capa» */
   compact?: boolean;
 }) {
   const meta = RETRY_LAYERS[layer];
@@ -186,13 +192,13 @@ export function RetryRuleFields({
           <Label className="text-sm">{meta.title}</Label>
           <span className="text-muted-foreground text-xs">{meta.where}</span>
         </div>
-        {/* 哪些错误会走到这层，具体到状态码——填了旋钮却看不到效果，多半是错误压根不落在这层。 */}
+        {/* Qué errores llegan a esta capa, con el código de estado concreto: si se ajusta un control y no se ve ningún efecto, lo más probable es que el error no caiga en esta capa. */}
         <p className="text-muted-foreground text-xs">
-          <span className="font-medium text-foreground">Trigger</span>: {meta.trigger}
+          <span className="font-medium text-foreground">Se activa con</span>: {meta.trigger}
         </p>
         {!compact && meta.skips && (
           <p className="text-muted-foreground text-xs">
-            <span className="font-medium text-foreground">Skip this layer</span>: {meta.skips}
+            <span className="font-medium text-foreground">Omitir esta capa</span>: {meta.skips}
           </p>
         )}
         {!compact && <p className="text-muted-foreground text-xs">{meta.desc}</p>}
@@ -206,30 +212,30 @@ export function RetryRuleFields({
             id={`${idPrefix}-${layer}-n`}
             min={-1}
             value={value.attempts}
-            placeholder={`Default ${meta.defAttempts}`}
+            placeholder={`Predeterminado ${meta.defAttempts}`}
             onChange={(n) => onChange({ ...value, attempts: n })}
           />
         </div>
         <div className="flex items-center gap-2">
           <Label htmlFor={`${idPrefix}-${layer}-ms`} className="text-muted-foreground text-xs">
-            Interval ms
+            Intervalo ms
           </Label>
           <NumField
             id={`${idPrefix}-${layer}-ms`}
             min={0}
             value={value.interval_ms}
-            placeholder="Default backoff"
+            placeholder="Espera predeterminada"
             onChange={(n) => onChange({ ...value, interval_ms: n })}
           />
-          <span className="text-muted-foreground text-xs">{human ? `Fixed ${human}` : meta.defInterval}</span>
+          <span className="text-muted-foreground text-xs">{human ? `Fijo ${human}` : meta.defInterval}</span>
         </div>
       </div>
-      {!compact && <p className="text-muted-foreground text-xs">Leave blank = use default; {meta.offHint}.</p>}
+      {!compact && <p className="text-muted-foreground text-xs">Vacío = valor predeterminado; {meta.offHint}.</p>}
     </div>
   );
 }
 
-/** 模型配置抽屉里的三层覆盖（跟着端点走的那三层）。 */
+/** Las tres capas que se pueden reemplazar en el panel lateral de configuración del modelo (las tres que van con el endpoint). */
 export function ProfileRetryFields({
   value,
   onChange,
@@ -240,10 +246,12 @@ export function ProfileRetryFields({
   return (
     <div className="grid gap-3 rounded-lg border p-3">
       <div className="grid gap-0.5">
-        <Label className="text-sm">Retry override</Label>
+        <Label className="text-sm">Reintentos propios</Label>
         <p className="text-muted-foreground text-xs">
-          Applies only to this configuration, overriding the global default in “Retry and Backoff”. Leave a field blank to follow global; set attempts to -1 to disable this retry layer.
-          If interval is set, use fixed interval instead of exponential backoff. Circuit breaker and intent retry are process-level, adjustable only on the global page.
+          Solo se aplica a esta configuración y reemplaza los valores globales de “Reintentos y esperas”. Deja un campo
+          vacío para usar el global; pon los intentos en -1 para desactivar esa capa. Si defines un intervalo, se usa
+          fijo en lugar de la espera exponencial. El corte de circuito y la repetición de intenciones son a nivel de
+          proceso y solo se ajustan en la página global.
         </p>
       </div>
       {(["connect", "empty", "stream"] as const).map((k) => (
@@ -261,7 +269,7 @@ export function ProfileRetryFields({
   );
 }
 
-/** 「重试与退避」tab：五层的全局默认值。 */
+/** Pestaña «Reintentos y esperas»: valores globales predeterminados de las cinco capas. */
 export function RetryPolicyPanel() {
   const [policy, setPolicy] = React.useState<LLMRetryPolicy>(ZERO_POLICY);
   const [loading, setLoading] = React.useState(true);
@@ -273,7 +281,7 @@ export function RetryPolicyPanel() {
       const p = await api.llmRetryPolicy();
       setPolicy({ ...ZERO_POLICY, ...p });
     } catch (e) {
-      toast.error(`Failed to read retry policy: ${(e as Error).message}`);
+      toast.error(`No se pudo leer la política de reintentos: ${(e as Error).message}`);
     } finally {
       setLoading(false);
     }
@@ -287,12 +295,12 @@ export function RetryPolicyPanel() {
     if (saving) return;
     setSaving(true);
     try {
-      // 后端会把越界值夹回区间并回传，直接用回传值刷新，所见即所存。
+      // El backend ajusta al rango los valores fuera de límite y los devuelve; se actualiza directamente con lo devuelto, así lo que se ve es lo que se guardó.
       const saved = await api.saveLLMRetryPolicy(policy);
       setPolicy({ ...ZERO_POLICY, ...saved });
-      toast.success("Saved, takes effect immediately (current in-progress call still uses old parameters)");
+      toast.success("Guardado; se aplica de inmediato (la llamada en curso sigue con los parámetros anteriores)");
     } catch (e) {
-      toast.error(`Save failed: ${(e as Error).message}`);
+      toast.error(`No se pudo guardar: ${(e as Error).message}`);
     } finally {
       setSaving(false);
     }
@@ -303,7 +311,7 @@ export function RetryPolicyPanel() {
   if (loading) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-dashed p-10 text-muted-foreground text-sm">
-        <Loader2Icon className="size-4 animate-spin" /> Read retry policy…
+        <Loader2Icon className="size-4 animate-spin" /> Leyendo política de reintentos…
       </div>
     );
   }
@@ -311,12 +319,16 @@ export function RetryPolicyPanel() {
   return (
     <div className="grid gap-4">
       <div className="rounded-lg border bg-muted/30 p-3 text-muted-foreground text-xs leading-relaxed">
-        A model call failure goes through five retry layers sequentially, from inner to outer:
-        <span className="text-foreground"> Establish connection → Empty response → Same provider security window → Polling circuit-break → Intent rerun</span>
-        . Outer layer is reached only after inner layer exhausts, so count is
-        <span className="text-foreground">Multiplicative</span>
-        ; max out each layer; a single jitter can consume dozens of requests.
-        Leave all fields empty to use current defaults, matching behavior when this page is absent. The first three layers can be overridden individually in each model config.
+        Un fallo en la llamada al modelo pasa por cinco capas de reintento, de dentro hacia fuera:{" "}
+        <span className="text-foreground">
+          {" "}
+          Conexión → Respuesta vacía → Reintento seguro con el mismo proveedor → Corte de circuito → Repetición de la
+          intención
+        </span>
+        . Solo se llega a la capa externa cuando se agota la interna, así que los intentos{" "}
+        <span className="text-foreground">se multiplican</span>: con todo al máximo, un solo fallo puede consumir
+        decenas de solicitudes. Deja todo vacío para usar los valores predeterminados, igual que si esta página no
+        existiera. Las tres primeras capas se pueden ajustar por separado en cada modelo.
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -327,11 +339,10 @@ export function RetryPolicyPanel() {
 
       <div className="flex gap-2">
         <Button onClick={save} disabled={saving}>
-          {saving ? <Loader2Icon className="animate-spin" /> : <SaveIcon />}
-          Save
+          {saving ? <Loader2Icon className="animate-spin" /> : <SaveIcon />}Guardar
         </Button>
         <Button variant="outline" onClick={() => setPolicy(ZERO_POLICY)} disabled={saving}>
-          Restore all defaults
+          Restaurar todo
         </Button>
       </div>
     </div>

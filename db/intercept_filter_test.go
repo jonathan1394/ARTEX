@@ -44,7 +44,8 @@ func TestInterceptApprovalFilters(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					// Legacy source fields and tied timestamps must filter/page consistently.
+					// Los campos de origen heredados y las marcas de tiempo empatadas deben filtrarse/paginarse de forma
+					// coherente.
 					if i == 0 {
 						if _, err = d.Exec(`UPDATE intercept_pending SET decision_source='' WHERE id=$1`, id); err != nil {
 							t.Fatal(err)
@@ -116,12 +117,12 @@ func TestInterceptApprovalFilters(t *testing.T) {
 	if err != nil || total != baseline+4 {
 		t.Fatalf("global filter count=%d want=%d err=%v", total, baseline+4, err)
 	}
-	// Values must remain SQL parameters even for direct store callers.
+	// Los valores deben seguir siendo parámetros SQL incluso para quienes llaman directamente al almacén.
 	rows, total, err = d.ListTaskInterceptsPage(scope, 1, 20, InterceptApprovalFilter{Status: "denied' OR 1=1 --"})
 	if err != nil || total != 0 || len(rows) != 0 {
 		t.Fatalf("invalid value escaped filter: %d %v", total, err)
 	}
-	// A rule's persisted source survives deletion of its associated rule.
+	// El origen persistido de una regla sobrevive al borrado de su regla asociada.
 	_, err = d.Exec(`UPDATE intercept_pending SET decision_source='rule' WHERE task_id=$1 AND rule_id=$2`, scope, rule.ID)
 	if err != nil {
 		t.Fatal(err)

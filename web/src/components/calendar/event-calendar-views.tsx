@@ -19,7 +19,7 @@ const getShortDayCellBottomClass = (info: DayCellInfo) => cn(
 
 const dayRowCommonClasses: CalendarOptions = {
 
-  /* Day Row > List-Item Event
+  /* Fila de día > Evento tipo elemento de lista
   ----------------------------------------------------------------------------------------------- */
 
   listItemEventClass: (info) => cn(
@@ -45,7 +45,7 @@ const dayRowCommonClasses: CalendarOptions = {
     info.timeText && 'text-ellipsis',
   ),
 
-  /* Day Row > Row Event
+  /* Fila de día > Evento de fila
   ----------------------------------------------------------------------------------------------- */
 
   rowEventClass: (info) => cn(
@@ -54,7 +54,7 @@ const dayRowCommonClasses: CalendarOptions = {
   ),
   rowEventInnerClass: (info) => cn(info.isNarrow ? 'py-px' : 'py-0.5'),
 
-  /* Day Row > More-Link
+  /* Fila de día > Enlace «más»
   ----------------------------------------------------------------------------------------------- */
 
   rowMoreLinkClass: (info) => cn(
@@ -72,7 +72,7 @@ const dayRowCommonClasses: CalendarOptions = {
 
 export type EventCalendarViewProps =
   CalendarOptions &
-  Required<Pick<CalendarOptions, 'popoverCloseContent'>> // ensure callers define icons
+  Required<Pick<CalendarOptions, 'popoverCloseContent'>> // asegura que quien lo use defina los iconos
 
 export function EventCalendarViews({
   height,
@@ -83,7 +83,7 @@ export function EventCalendarViews({
     <FullCalendar
       height={height}
 
-        /* Abstract Event
+        /* Evento abstracto
         ----------------------------------------------------------------------------------------- */
 
         eventShortHeight={50}
@@ -96,7 +96,7 @@ export function EventCalendarViews({
           'outline-ring/50',
         )}
 
-        /* Background Event
+        /* Evento de fondo
         ----------------------------------------------------------------------------------------- */
 
         backgroundEventColor='var(--chart-3)'
@@ -108,12 +108,12 @@ export function EventCalendarViews({
             : 'p-2 text-xs',
         )}
 
-        /* List-Item Event
+        /* Evento tipo elemento de lista
         ----------------------------------------------------------------------------------------- */
 
         listItemEventTimeClass='text-muted-foreground'
 
-        /* Block Event
+        /* Evento de bloque
         ----------------------------------------------------------------------------------------- */
 
         blockEventClass={(info) => cn(
@@ -125,7 +125,7 @@ export function EventCalendarViews({
         blockEventTimeClass='whitespace-nowrap overflow-hidden shrink-1'
         blockEventTitleClass='whitespace-nowrap overflow-hidden shrink-100'
 
-        /* Row Event
+        /* Evento de fila
         ----------------------------------------------------------------------------------------- */
 
         rowEventClass={(info) => cn(
@@ -157,7 +157,7 @@ export function EventCalendarViews({
           'font-medium',
         )}
 
-        /* Column Event
+        /* Evento de columna
         ----------------------------------------------------------------------------------------- */
 
         columnEventClass={(info) => cn(
@@ -192,7 +192,7 @@ export function EventCalendarViews({
           'font-medium',
         )}
 
-        /* More-Link
+        /* Enlace «más»
         ----------------------------------------------------------------------------------------- */
 
         moreLinkClass="focus-visible:outline-3 outline-ring/50"
@@ -204,7 +204,7 @@ export function EventCalendarViews({
             : 'p-1 text-xs',
         )}
 
-        /* Day Header
+        /* Encabezado de día
         ----------------------------------------------------------------------------------------- */
 
         dayHeaderClass={(info) => cn(
@@ -251,7 +251,7 @@ export function EventCalendarViews({
           )
         )}
 
-        /* Day Cell
+        /* Celda de día
         ----------------------------------------------------------------------------------------- */
 
         dayCellClass={(info) => cn(
@@ -309,13 +309,13 @@ export function EventCalendarViews({
         )}
         dayCellInnerClass={(info) => cn(info.inPopover && 'p-2')}
 
-        /* Popover
+        /* Ventana emergente (popover)
         ----------------------------------------------------------------------------------------- */
 
         popoverClass='border rounded-md overflow-hidden shadow-lg m-1 bg-popover text-popover-foreground min-w-55'
         popoverCloseClass="group absolute top-1.5 end-1.5 p-0.5 rounded-sm hover:bg-foreground/5 focus-visible:outline-3 outline-ring/50"
 
-        /* Lane
+        /* Carril
         ----------------------------------------------------------------------------------------- */
 
         dayLaneClass={(info) => cn(
@@ -333,7 +333,7 @@ export function EventCalendarViews({
           info.isMinor && 'border-dotted',
         )}
 
-        /* List Day
+        /* Día de la lista
         ----------------------------------------------------------------------------------------- */
 
         listDayClass={(info) => cn(
@@ -353,7 +353,7 @@ export function EventCalendarViews({
         )}
         listDayBodyClass='mt-px px-1.5 py-2 gap-2'
 
-        /* Single Month (in Multi-Month)
+        /* Mes individual (dentro de la vista de varios meses)
         ----------------------------------------------------------------------------------------- */
 
         singleMonthClass={(info) => cn(
@@ -369,7 +369,7 @@ export function EventCalendarViews({
           info.hasNavLink && 'hover:bg-foreground/5',
         )}
 
-        /* Misc Table
+        /* Tabla: varios
         ----------------------------------------------------------------------------------------- */
 
         tableBodyClass='bg-background'
@@ -380,7 +380,7 @@ export function EventCalendarViews({
         slotHeaderRowClass='border'
         slotHeaderInnerClass='text-muted-foreground'
 
-        /* Misc Content
+        /* Contenido: varios
         ----------------------------------------------------------------------------------------- */
 
         navLinkClass="focus-visible:outline-3 outline-ring/50"
@@ -396,7 +396,7 @@ export function EventCalendarViews({
         nowIndicatorLineClass='-m-px border-1 border-destructive'
         nowIndicatorDotClass="-m-[6px] border-6 border-destructive size-0 rounded-full ring-2 ring-background"
 
-        /* View-Specific Options
+        /* Opciones específicas de cada vista
         ----------------------------------------------------------------------------------------- */
 
         views={{
@@ -429,7 +429,7 @@ export function EventCalendarViews({
             ),
             dayCellBottomClass: tallDayCellBottomClass,
 
-            /* TimeGrid > Week Number Header
+            /* TimeGrid > Encabezado del número de semana
             ------------------------------------------------------------------------------------- */
 
             weekNumberHeaderClass: 'items-center justify-end',
@@ -439,7 +439,7 @@ export function EventCalendarViews({
               info.hasNavLink && 'hover:bg-foreground/5',
             ),
 
-            /* TimeGrid > All-Day Header
+            /* TimeGrid > Encabezado de todo el día
             ------------------------------------------------------------------------------------- */
 
             allDayHeaderClass: 'items-center',
@@ -449,7 +449,7 @@ export function EventCalendarViews({
             ),
             allDayDividerClass: 'border-b border-foreground/20 not-print:shadow-sm',
 
-            /* TimeGrid > Slot Header
+            /* TimeGrid > Encabezado de franja horaria
             ------------------------------------------------------------------------------------- */
 
             slotHeaderClass: 'justify-end',
@@ -466,7 +466,7 @@ export function EventCalendarViews({
           },
           list: {
 
-            /* List-View > List-Item Event
+            /* Vista de lista > Evento tipo elemento de lista
             ------------------------------------------------------------------------------------- */
 
             listItemEventClass: (info) => cn(
@@ -481,7 +481,7 @@ export function EventCalendarViews({
               info.event.url && 'group-hover:underline',
             ),
 
-            /* No-Events Screen
+            /* Pantalla sin eventos
             ------------------------------------------------------------------------------------- */
 
             noEventsClass: 'grow flex flex-col items-center justify-center',

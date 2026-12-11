@@ -9,16 +9,20 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
-// 总览「目标管理」的人工 CRUD 接口。与 agent 侧的 set_goals 工具写同一批 goal 节点,
-// 但入口是人类在 UI 上直接增删改;新增/修改后复用「复活任务」逻辑(admitTask resume:
-// 终态→running、解除暂停、必要时排队),删除不复活(按产品决策)。每个变更 handler 都走
-// beginTaskOperation/decInflight,避免与任务删除竞态(与意图 CRUD 一致)。
+// Interfaz CRUD manual de «Gestión de objetivos» en la vista general. Escribe el mismo conjunto de nodos
+// goal que la herramienta set_goals del lado del agente, pero el punto de entrada es una persona que
+// agrega, borra o modifica directamente en la interfaz; tras agregar o modificar se reutiliza la lógica de
+// «revivir la tarea» (admitTask resume: estado final→running, quitar la pausa y encolar si hace falta); el
+// borrado no la revive (decisión de producto). Cada handler que modifica pasa por
+// beginTaskOperation/decInflight para evitar condiciones de carrera con el borrado de la tarea (igual que
+// el CRUD de intenciones).
 
-// listGoals 返回本任务的全部目标(text/vulnclass/state 拆好),供目标管理卡片渲染。
+// listGoals devuelve todos los objetivos de esta tarea (con text/vulnclass/state ya separados) para que
+// los muestre la tarjeta de gestión de objetivos.
 func (s *Server) listGoals(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
-		writeErr(w, 404, "task not found")
+		writeErr(w, 404, "La tarea no existe")
 		return
 	}
 	goals, err := t.Store.ListByKind(db.KindGoal, 10000)
@@ -29,16 +33,17 @@ func (s *Server) listGoals(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"goals": goalDTOs(goals)})
 }
 
-// addGoal 人工新增一个目标:落库(挂到任务根 spawns 下)→ 记一条「新增了目标」触发唤醒
-// planner → 复活任务,让规划者据新目标重判是否达成。
+// addGoal agrega un objetivo a mano: lo guarda en la BD (colgado de la raíz de la tarea con spawns) →
+// registra un disparador «se agregó un objetivo» que despierta al planner → revive la tarea para que el
+// planificador vuelva a evaluar, según el objetivo nuevo, si ya se cumplió.
 func (s *Server) addGoal(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
-		writeErr(w, 404, "task not found")
+		writeErr(w, 404, "La tarea no existe")
 		return
 	}
 	if !s.engine.beginTaskOperation(t.ID) {
-		writeErr(w, 409, "任务正在删除,无法新增目标")
+		writeErr(w, 409, "La tarea se está eliminando; no se pueden agregar objetivos")
 		return
 	}
 	defer s.engine.decInflight(t.ID)
@@ -53,7 +58,7 @@ func (s *Server) addGoal(w http.ResponseWriter, r *http.Request) {
 	}
 	text := strings.TrimSpace(body.Text)
 	if text == "" {
-		writeErr(w, 400, "目标内容不能为空")
+		writeErr(w, 400, "El contenido del objetivo no puede estar vacío")
 		return
 	}
 	payload := map[string]any{"text": text}
@@ -66,35 +71,36 @@ func (s *Server) addGoal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if of, _ := t.Store.OriginFactID(); of > 0 && id > 0 {
-		_ = t.Store.Link(of, db.RelSpawns, id) // goal descends from the task root (origin fact)
+		_ = t.Store.Link(of, db.RelSpawns, id) // goal desciende de la raíz de la tarea (hecho de origen)
 	}
-	t.NotifyGoal([]string{text}) // 记「人新增了目标:…」触发并唤醒 planner
-	s.reviveTask(t)              // 把已完成/暂停的任务拉回运行态继续跑
+	t.NotifyGoal([]string{text}) // registra el disparador «la persona agregó un objetivo: …» y despierta al planner
+	s.reviveTask(t)              // devuelve a ejecución una tarea terminada o en pausa para que siga
 	node, _ := t.Store.GetNode(id)
 	if node == nil {
-		writeErr(w, 500, "目标写入后读取失败")
+		writeErr(w, 500, "No se pudo leer el objetivo después de guardarlo")
 		return
 	}
 	writeJSON(w, 200, goalDTO(node))
 }
 
-// editGoal 人工修改一个目标文本(及 vulnclass):改库 → 记「用户修改了目标由 old 变为 new」
-// 触发唤醒 planner → 复活任务,让规划者据新目标调整方向。
+// editGoal modifica a mano el texto (y vulnclass) de un objetivo: actualiza la BD → registra el disparador
+// «el usuario cambió el objetivo de old a new» que despierta al planner → revive la tarea para que el
+// planificador ajuste el rumbo según el objetivo nuevo.
 func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
-		writeErr(w, 404, "task not found")
+		writeErr(w, 404, "La tarea no existe")
 		return
 	}
 	if !s.engine.beginTaskOperation(t.ID) {
-		writeErr(w, 409, "任务正在删除,无法修改目标")
+		writeErr(w, 409, "La tarea se está eliminando; no se pueden modificar objetivos")
 		return
 	}
 	defer s.engine.decInflight(t.ID)
 
 	gid, err := strconv.ParseInt(r.PathValue("gid"), 10, 64)
 	if err != nil || gid <= 0 {
-		writeErr(w, 400, "bad goal id")
+		writeErr(w, 400, "El id del objetivo no es válido")
 		return
 	}
 	var body struct {
@@ -107,7 +113,7 @@ func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 	}
 	text := strings.TrimSpace(body.Text)
 	if text == "" {
-		writeErr(w, 400, "目标内容不能为空")
+		writeErr(w, 400, "El contenido del objetivo no puede estar vacío")
 		return
 	}
 	node, err := t.Store.GetNode(gid)
@@ -116,7 +122,7 @@ func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if node == nil || node.Kind != db.KindGoal {
-		writeErr(w, 404, "目标不存在")
+		writeErr(w, 404, "El objetivo no existe")
 		return
 	}
 	oldText := goalDTO(node).Text
@@ -124,33 +130,34 @@ func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	t.NotifyGoalEdited(oldText, text) // 记「人修改了目标由 old 变为 new」触发并唤醒 planner
-	s.reviveTask(t)                   // 与新增一致:复活任务据新目标重判
+	t.NotifyGoalEdited(oldText, text) // registra el disparador «la persona cambió el objetivo de old a new» y despierta al planner
+	s.reviveTask(t)                   // igual que al agregar: revive la tarea para reevaluarla según el objetivo nuevo
 	updated, _ := t.Store.GetNode(gid)
 	if updated == nil {
-		writeErr(w, 500, "目标更新后读取失败")
+		writeErr(w, 500, "No se pudo leer el objetivo después de actualizarlo")
 		return
 	}
 	writeJSON(w, 200, goalDTO(updated))
 }
 
-// deleteGoal 人工删除一个目标(硬删除,级联删边/锚点):删库 → 记「用户删除了该目标 X」
-// 触发唤醒 planner 据此重判剩余目标。按产品决策,删除【不】复活任务。
+// deleteGoal borra a mano un objetivo (borrado físico, con borrado en cascada de aristas y anclas): lo
+// borra de la BD → registra el disparador «el usuario eliminó el objetivo X» y despierta al planner para
+// que reevalúe los objetivos restantes. Por decisión de producto, el borrado [NO] revive la tarea.
 func (s *Server) deleteGoal(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
-		writeErr(w, 404, "task not found")
+		writeErr(w, 404, "La tarea no existe")
 		return
 	}
 	if !s.engine.beginTaskOperation(t.ID) {
-		writeErr(w, 409, "任务正在删除,无法删除目标")
+		writeErr(w, 409, "La tarea se está eliminando; no se pueden eliminar objetivos")
 		return
 	}
 	defer s.engine.decInflight(t.ID)
 
 	gid, err := strconv.ParseInt(r.PathValue("gid"), 10, 64)
 	if err != nil || gid <= 0 {
-		writeErr(w, 400, "bad goal id")
+		writeErr(w, 400, "El id del objetivo no es válido")
 		return
 	}
 	node, err := t.Store.GetNode(gid)
@@ -159,7 +166,7 @@ func (s *Server) deleteGoal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if node == nil || node.Kind != db.KindGoal {
-		writeErr(w, 404, "目标不存在")
+		writeErr(w, 404, "El objetivo no existe")
 		return
 	}
 	text := goalDTO(node).Text
@@ -167,6 +174,6 @@ func (s *Server) deleteGoal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	t.NotifyGoalDeleted(text) // 记「人删除了该目标:…」触发并唤醒 planner(不复活任务)
+	t.NotifyGoalDeleted(text) // registra el disparador «la persona eliminó este objetivo: …» y despierta al planner (no revive la tarea)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
