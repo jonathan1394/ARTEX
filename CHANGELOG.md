@@ -4,6 +4,12 @@ Los cambios importantes de este proyecto se registran en este archivo; el format
 
 ## [Unreleased]
 
+### Versión en español
+
+- **Capturas de pantalla en español**: se rehicieron las 14 imágenes de los README (interfaz y datos de demostración en español) corriendo el modo demo (`NEXT_PUBLIC_MOCK=1`) de ARTEX 0.3.16. La imagen de contacto de WeChat (`wx.png`, solo en el README en inglés) no se tocó.
+- **Datos de demostración en español**: se tradujeron las ~470 cadenas de texto de `web/src/lib/mock/` (nombres de tareas, hallazgos, cadena de exploración, etc.). Comandos, dominios, IPs, cargas útiles y marcadores de plantilla no cambian.
+- **Registro de validación traducido**: `sidequestion/validation-2026-09-10.json` pasó del chino al español; el título de la página de prueba se conserva en su idioma original por ser un valor literal.
+
 ## [0.3.16] - 2026-12-11
 
 ### Versión en español

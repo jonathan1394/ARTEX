@@ -4,7 +4,7 @@ Fecha: 2026-09-10. Rama: `codex/btw-side-question`. Línea base: `8dae851b9b622f
 
 Se usaron una base de pruebas PostgreSQL y un directorio de datos independientes; las credenciales de los modelos reales solo se inyectaron en el entorno de pruebas independiente, no se escribieron en el código ni en este registro, y tampoco se cambió el modelo predeterminado del producto. Go 1.26.3, norma v0.3.6, Next.js 16.2.9.
 
-Las conversaciones con modelos reales, los objetos devueltos, las aserciones de ingeniería y el texto original de la revisión de Qwen se guardan en [validation-2026-09-10.json](validation-2026-09-10.json), que no contiene credenciales de API.
+Las conversaciones con modelos reales, los objetos devueltos, las aserciones de ingeniería y el texto original de la revisión de Qwen se guardan en [validation-2026-09-10.json](validation-2026-09-10.json), que no contiene credenciales de API. El registro está traducido al español; el original en chino está en el repositorio de origen.
 
 ## Comprobaciones de ingeniería
 
