@@ -4,6 +4,8 @@ Los cambios importantes de este proyecto se registran en este archivo; el format
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-11
+
 ### Versión en español
 
 - **Skills integradas en español**: se tradujeron `api-recon`, `scopesentry` y `playwright-cli` (con sus nueve referencias). Los comandos, opciones, rutas y nombres de herramientas no cambian.
