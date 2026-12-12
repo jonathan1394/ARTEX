@@ -2020,7 +2020,7 @@ func (t *Traffic) Tools() []actool.CoreTool {
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"host":          map[string]any{"type": "string", "description": "Filtra por host (obligatorio; p. ej., '107.172.96.177', '107.172.96.177:8082' o 'http://107.172.96.177:8082/path')"},
+				"host":          map[string]any{"type": "string", "description": "Filtra por host (obligatorio; p. ej., '203.0.113.42', '203.0.113.42:8082' o 'http://203.0.113.42:8082/path')"},
 				"contains":      map[string]any{"type": "string", "description": "Filtra por subcadena de la URL (opcional, p. ej., 'api' / 'login')"},
 				"body_contains": map[string]any{"type": "string", "description": "Búsqueda en el texto completo (opcional, mínimo 3 caracteres) de las cabeceras y cuerpos de solicitudes/respuestas, p. ej., 'password' / 'root:x:0' / 'prueba interna'"},
 				"limit":         map[string]any{"type": "integer", "description": "Resultados por página, 3 por defecto, máximo 10"},
