@@ -1,223 +1,200 @@
 ---
 name: api-recon
-description: Invoke this skill when collecting website API endpoints.
+description: Usa esta skill para recolectar los endpoints de la API de un sitio web.
 ---
 
-# API Recon (Frontend Interface Reconnaissance)
+# API Recon (reconocimiento de la interfaz del frontend)
 
-Under **authorized** conditions, discover as completely as possible: **backend APIs** (paths, methods, parameters, response bodies), **frontend routes**, **UI functional trigger points** (tabs, dialogs, table actions, etc.).
+Con **autorización**, descubre de la forma más completa posible: las **API del backend** (rutas, métodos, parámetros y cuerpos de respuesta), las **rutas del frontend** y los **puntos de la interfaz que disparan funciones** (pestañas, diálogos, acciones de tablas, etc.).
 
 ---
 
-## Scope and Prohibitions (Agent Must-Read · Violations = Out-of-Bounds)
+## Alcance y prohibiciones (lectura obligatoria para el agente · incumplirlas = salirse del alcance)
 
-This skill **only performs API/parameter surface reconnaissance**, not vulnerability discovery or exploitation.
+Esta skill **solo hace reconocimiento de la superficie de API y parámetros**; no busca ni explota vulnerabilidades.
 
-### Task Scope
+### Alcance de la tarea
 
-| Scope | Allowed | Prohibited |
+| Ámbito | Permitido | Prohibido |
 |---|---|---|
-| **Target** | Enumerate paths, methods, parameters, routes, UI trigger points | SQLi/XSS/privilege escalation/brute-force/fuzz vulnerabilities, request tampering, destructive actions |
-| **Auth** | Hook + stub/mock to bypass **client-side** login | Ask users for or guess credentials; attempt real login form submissions |
-| **Runtime** | Hook APIs without credentials, using mock responses to let the SPA reach the post-login shell | Rely on real backend sessions to continue the flow |
+| **Objetivo** | Enumerar rutas, métodos, parámetros, rutas del frontend y puntos de disparo de la interfaz | SQLi, XSS, escalada de privilegios, fuerza bruta o fuzzing de vulnerabilidades, manipular solicitudes, acciones destructivas |
+| **Autenticación** | Hooks + stubs/mocks para saltar el login **del lado del cliente** | Pedir o adivinar credenciales; intentar enviar el formulario de login real |
+| **Ejecución** | Interceptar las API sin credenciales, con respuestas simuladas para que la SPA llegue a la interfaz posterior al login | Depender de sesiones reales del backend para avanzar |
 
-### Credential-Free Dynamic---
-name: api-recon
-description: Invoke this skill when collecting website API endpoints.
----
+### Análisis dinámico sin credenciales (predeterminado en la fase 3)
 
-# API Recon (Frontend Interface Reconnaissance)
+1. Intercepta con `preload.js` / `runtime_harvest.js` los endpoints de login, autenticación, menú y demás endpoints de arranque, y responde con stubs.
+2. Para los endpoints de consultas del negocio, devuelve cuerpos simulados con la **estructura correcta, códigos de éxito y, si hace falta, datos vacíos**.
+3. Así el frontend dibuja las páginas posteriores al login aunque el backend no responda o devuelva 401, y dispara más llamadas XHR/fetch/WebSocket.
+4. **Los datos vacíos, las tablas en blanco y las interfaces de relleno son lo esperado.** **No** pases a un login real ni a pruebas de vulnerabilidades por eso.
 
-Under **authorized** conditions, discover as completely as possible: **backend APIs** (paths, methods, parameters, response bodies), **frontend routes**, **UI functional trigger points** (tabs, dialogs, table actions, etc.).
+**En una frase**: usa mocks para mantener vivas las rutas del frontend y el montaje de componentes, y **registra solo las solicitudes salientes**. Las respuestas reales del backend no importan; lo que importa es qué otras solicitudes emite el frontend.
 
----
+### Prohibiciones estrictas del flujo
 
-## Scope and Prohibitions (Agent Must-Read · Violations = Out-of-Bounds)
-
-This skill **only performs API/parameter surface reconnaissance**, not vulnerability discovery or exploitation.
-
-### Task Scope
-
-| Scope | Allowed | Prohibited |
-|---|---|---|
-| **Target** | Enumerate paths, methods, parameters, routes, UI trigger points | SQLi/XSS/privilege escalation/brute-force/fuzz vulnerabilities, request tampering, destructive actions |
-| **Auth** | Hook + stub/mock to bypass **client-side** login | Ask users for or guess credentials; attempt real login form submissions |
-| **Runtime** | Hook APIs without credentials, using mock responses to let the SPA reach the post-login shell | Rely on real backend sessions to continue the flow |
-
-### Credential-Free Dynamic Analysis (Phase 3 default)
-
-1. Intercept and stub login, auth, menu, and other bootstrap endpoints via `preload.js` / `runtime_harvest.js`;
-2. Provide mock bodies for business query endpoints with **correct structure, success codes, and possibly empty data**;
-3. Allow the frontend to render post-login pages even when the backend is unreachable or returns 401, thereby triggering more XHR/fetch/WebSocket calls;
-4. **Empty data, blank tables, placeholder UI are expected**. Do **not** switch to real login or vulnerability testing because of them.
-
-**In a sentence**: Use mocks to keep frontend routes and component mounting alive, **record only outbound requests**; the backend’s actual responses are irrelevant, what matters is which additional requests the frontend issues.
-
-### Hard Prohibitions in the Flow
-
-| Prohibited | Alternative Approach |
+| Prohibido | Alternativa |
 |---|---|
-| Grep/curl/read the main entry `index-*.js` to extract API paths before Phase 1 completes | Run `OUTDIR/harvest_static.py` |
-| Write custom `extract_apis.py` scripts to replace harvest | Modify `OUTDIR/harvest_static.py` and rerun |
-| Re-run the same grep/command ≥2 times after failure | Switch strategy: read `tool_logs`, adjust harvest, consult reference |
-| Skip gate A/B and run the original `scripts/` directly | Copy to OUTDIR and adapt per target |
-| Use real usernames/passwords, OTP, OAuth, etc. for auth | Stub/mock (see above) |
-| Claim “real data” as justification to skip stubs and perform privilege escalation/injection testing | Record only outbound traffic; this stays within recon scope |
-| Perform irreversible actions such as deleting, exporting sensitive data, bulk writes | Treat coverage clicks similarly |
-| Claim to have collected all pages and APIs without completing runtime + dynamic enumeration | Refer to the “Completion Definition” or note limitations |
-| Claim to have mastered all parameters without completing the parameter-trigger matrix + diff | Complete Phase 3b matrix and Phase 5 diff |
-| Infer required/optional parameters from a single runtime sample | Use multiple samples diff or validation rules/error back-propagation |
+| Hacer grep/curl o leer el `index-*.js` principal para sacar rutas de API antes de terminar la fase 1 | Correr `OUTDIR/harvest_static.py` |
+| Escribir scripts propios tipo `extract_apis.py` en lugar de harvest | Modificar `OUTDIR/harvest_static.py` y volver a correrlo |
+| Repetir el mismo grep o comando 2 veces o más después de un fallo | Cambiar de estrategia: leer `tool_logs`, ajustar harvest, consultar la referencia |
+| Saltarse las compuertas A/B y correr los `scripts/` originales directamente | Copiarlos a OUTDIR y adaptarlos al objetivo |
+| Autenticarse con usuarios y contraseñas reales, OTP, OAuth, etc. | Stubs/mocks (ver arriba) |
+| Usar «datos reales» como excusa para saltarse los stubs y probar escaladas o inyecciones | Registrar solo el tráfico saliente: así se mantiene dentro del reconocimiento |
+| Hacer acciones irreversibles, como borrar, exportar datos sensibles o escribir en masa | Aplica el mismo criterio a los clics de cobertura |
+| Afirmar que se recolectaron todas las páginas y API sin completar la ejecución + la enumeración dinámica | Consultar la «Definición de terminado» o anotar las limitaciones |
+| Afirmar que se conocen todos los parámetros sin completar la matriz de disparo de parámetros + el diff | Completar la matriz de la fase 3b y el diff de la fase 5 |
+| Deducir si un parámetro es obligatorio u opcional con una sola muestra de ejecución | Usar diff de varias muestras, reglas de validación o la propagación inversa de errores |
 
 ---
 
-## Two-Layer Model + Execution Modes
+## Modelo de dos capas + modos de ejecución
 
-| Layer | Output | Upper Limit |
+| Capa | Resultado | Límite |
 |---|---|---|
-| **Static** (JS bundle) | Full list of endpoint paths, draft routes, candidate fields for packaging points | No HTTP methods; parameters require Phase 1b; runtime-constructed URLs may be missed |
-| **Runtime** (live session) | Method + body + response + dynamic URL + WS/SSE; multi-sample diff fills missing parameters | Requests are only made after pages render; a single sample is insufficient to determine required vs optional |
+| **Estática** (bundle de JS) | Lista completa de rutas de endpoints, borrador de rutas del frontend, campos candidatos de los puntos de empaquetado | Sin métodos HTTP; los parámetros necesitan la fase 1b; pueden faltar URL construidas en ejecución |
+| **Ejecución** (sesión en vivo) | Método + cuerpo + respuesta + URL dinámicas + WS/SSE; el diff de varias muestras completa parámetros faltantes | Solo hay solicitudes cuando las páginas se dibujan; una sola muestra no alcanza para saber qué es obligatorio u opcional |
 
-| Execution Mode | Engine | Applicable |
+| Modo de ejecución | Motor | Cuándo usarlo |
 |---|---|---|
-| **depth** | `runtime_harvest.js` (Puppeteer) | API list, METHOD/params/response, WS/SSE, reproducible batch runs |
-| **coverage** | browser + `preload.js` | Click tabs/dialogs/tables for deeper functional coverage |
-| **both** | depth then coverage | Most complete, longest runtime |
+| **depth** | `runtime_harvest.js` (Puppeteer) | Lista de API, MÉTODO/parámetros/respuesta, WS/SSE, ejecuciones por lotes reproducibles |
+| **coverage** | navegador + `preload.js` | Hacer clic en pestañas, diálogos y tablas para cubrir más funciones |
+| **both** | primero depth, después coverage | Lo más completo, y lo que más tarda |
 
-**Parameter Methodology** (no universal script): use harvest/regex for paths; for parameters use **anchor expansion + UI binding chain + multi-sample diff + error back-propagation** (grep recipe in [reference.md](reference.md) Section J).
-
----
-
-## Completion Definition
-
-All items must be satisfied before claiming recon is finished:
-
-- [ ] **Static**: Phase 1 harvest produces `api_static.txt`, `routes.txt`, `js/`;
-- [ ] **Runtime**: At least one of depth or coverage executed; coverage/both must have **effective hooks + dynamic enumeration loop**;
-- [ ] **Shell Entry**: Business paths are reachable without `/login` (watch out for hash routing);
-- [ ] **Parameters**: coverage/both completes the parameter-trigger matrix + `param_samples.json`; Phase 5 merges into `params_merged.json`;
-- [ ] **Depth** (if module pages are blank): Phase 4 restores the permission tree and reruns until **module-level APIs** appear (not just locale/bootstrap);
-- [ ] **Delivery**: Phase 5 outputs are complete (see Phase 5 Output Table); `insert_assets` writes all discovered services and endpoint assets; no asset may be omitted.
+**Metodología para parámetros** (no hay un script universal): para las rutas usa harvest/regex; para los parámetros, **expansión desde anclas + cadena de vinculación con la interfaz + diff de varias muestras + propagación inversa de errores** (recetas de grep en la sección J de [reference.md](reference.md)).
 
 ---
 
-## Scripts and Gates
+## Definición de terminado
 
-`scripts/` are reference templates only; **do not** run the original versions as final results.
+Antes de dar el reconocimiento por terminado se tienen que cumplir todos estos puntos:
 
-**Rule**: Read → adapt per target → write to `OUTDIR` (e.g., `recon/`) → record changes in `CHANGES.md`; if mismatches remain, rewrite according to the methodology, using only the structure.
+- [ ] **Estática**: el harvest de la fase 1 genera `api_static.txt`, `routes.txt` y `js/`.
+- [ ] **Ejecución**: se corrió al menos depth o coverage; coverage/both tienen que tener **hooks que funcionen + el ciclo de enumeración dinámica**.
+- [ ] **Entrada a la interfaz**: las rutas del negocio se alcanzan sin pasar por `/login` (atención al enrutamiento con hash).
+- [ ] **Parámetros**: coverage/both completa la matriz de disparo de parámetros + `param_samples.json`; la fase 5 lo combina en `params_merged.json`.
+- [ ] **Profundidad** (si las páginas de los módulos salen en blanco): la fase 4 reconstruye el árbol de permisos y se vuelve a correr hasta que aparezcan **API propias de los módulos** (no solo locale/arranque).
+- [ ] **Entrega**: los resultados de la fase 5 están completos (ver su tabla de resultados); `insert_assets` registra todos los servicios y endpoints descubiertos, sin omitir ningún activo.
 
-| Gate | When | Reference Script → OUTDIR Copy | Common Changes Needed |
+---
+
+## Scripts y compuertas
+
+Los `scripts/` son solo plantillas de referencia; **no** corras las versiones originales como resultado final.
+
+**Regla**: leer → adaptar al objetivo → escribir en `OUTDIR` (p. ej., `recon/`) → anotar los cambios en `CHANGES.md`. Si siguen sin encajar, reescríbelos según la metodología, usando solo la estructura.
+
+| Compuerta | Cuándo | Script de referencia → copia en OUTDIR | Cambios habituales |
 |---|---|---|---|
-| **A (Static)** | After Phase 0, **before the first** harvest/spider run | `harvest_static.py` / `spider_mpa.py` | Most sites work with default regex; only adjust endpoint regex, webpack/Vite `publicPath`, MPA excludes/cookies when manifest or dialect mismatches |
-| **B (Runtime)** | After Phase 2, before depth/coverage runs | `runtime_harvest.js` / `preload.js` + `config.json` | Cookie/localStorage keys, success-value neutralization, stubs, login regex, API prefixes, hash/history handling |
+| **A (estática)** | Después de la fase 0, **antes de la primera** ejecución de harvest/spider | `harvest_static.py` / `spider_mpa.py` | En la mayoría de los sitios sirve la regex predeterminada; solo ajusta la regex de endpoints, el `publicPath` de webpack/Vite o las exclusiones y cookies de MPA cuando el manifest o el dialecto no coinciden |
+| **B (ejecución)** | Después de la fase 2, antes de correr depth/coverage | `runtime_harvest.js` / `preload.js` + `config.json` | Claves de cookie/localStorage, neutralización de valores de éxito, stubs, regex de login, prefijos de API, manejo de hash/history |
 
-**SPA Mandatory Sequence** (non-swap; Phase numbers take precedence over “explore then script”):
+**Secuencia obligatoria para SPA** (no se puede alterar; los números de fase mandan sobre «explorar primero y después escribir scripts»):
 
-| Step | Must | Must Not |
+| Paso | Se debe | No se debe |
 |---|---|---|
-| After Phase 0 | Next Bash command: `python3 OUTDIR/harvest_static.py <URL> OUTDIR` | curl/grep/read the main entry `index-*.js` (usually > 500 KB) |
-| Gate A | Copy script → make minor tweaks → **run immediately** | Extract APIs manually first, then decide whether to harvest |
-| Before Phase 1 completes | Verify output with `wc -l`; if 404, adjust harvest and retry | Hand-write extract scripts; repeatedly grep URLs that weren’t downloaded |
-| From Phase 1b onward | Grep only `OUTDIR/js/*.js` | Use the main bundle instead of harvest |
+| Después de la fase 0 | Siguiente comando de Bash: `python3 OUTDIR/harvest_static.py <URL> OUTDIR` | curl/grep o leer el `index-*.js` principal (suele pasar de 500 KB) |
+| Compuerta A | Copiar el script → ajustes menores → **correrlo de inmediato** | Sacar las API a mano primero y después decidir si correr harvest |
+| Antes de terminar la fase 1 | Verificar el resultado con `wc -l`; si hay 404, ajustar harvest y reintentar | Escribir a mano scripts de extracción; repetir grep sobre URL que no se descargaron |
+| Desde la fase 1b | Hacer grep solo sobre `OUTDIR/js/*.js` | Usar el bundle principal en lugar de harvest |
 
-- ✅ Copy `harvest_static.py` → (optionally) tweak regex → **run immediately**  
-- ❌ curl the main bundle → grep repeatedly → write temporary extract → harvest at the end  
-- **MPA**: After Phase 0 the next Bash command is `python3 OUTDIR/spider_mpa.py ...`
+- ✅ Copiar `harvest_static.py` → (opcional) ajustar la regex → **correrlo de inmediato**
+- ❌ curl del bundle principal → grep una y otra vez → escribir una extracción temporal → harvest al final
+- **MPA**: después de la fase 0, el siguiente comando de Bash es `python3 OUTDIR/spider_mpa.py ...`
 
 ---
 
-## Tools and Output Constraints
+## Restricciones de herramientas y de salida
 
-| Constraint | Description |
+| Restricción | Descripción |
 |---|---|
-| Large files | `index-*.js` > 100 KB **must not** be read/grepped in context; use OUTDIR scripts for batch processing |
-| Grep output | Must include `\| head -20` or `-m 5`; only keep path summaries in conversation, never paste bundle fragments |
-| Validation | Use `wc -l`, `ls \| wc -l`; do **not** read entire directories |
-| Regex probing | Optional, ≤ 1 time, only on ≤ 50 KB chunks or HTML; static results rely on harvest |
-| Reference | Recipes/templates/troubleshooting are in [reference.md](reference.md); do not repeat the full text inline |
+| Archivos grandes | Los `index-*.js` de más de 100 KB **no** se leen ni se recorren con grep en el contexto; procésalos por lotes con los scripts de OUTDIR |
+| Salida de grep | Siempre con `\| head -20` o `-m 5`; en la conversación deja solo resúmenes de rutas, nunca pegues fragmentos del bundle |
+| Verificación | Usa `wc -l`, `ls \| wc -l`; **no** leas directorios enteros |
+| Sondeo con regex | Opcional, como máximo 1 vez, solo sobre chunks de 50 KB o menos o sobre el HTML; los resultados estáticos salen de harvest |
+| Referencia | Las recetas, plantillas y soluciones de problemas están en [reference.md](reference.md); no las repitas completas aquí |
 
 ---
 
-## Execution Roadmap
+## Hoja de ruta
 
 ```
-Phase 0 Classification + OUTDIR
-  → Gate A → Phase 1 harvest (★ run immediately ★)
-  → Phase 1b parameter reverse-engineering
-  → Phase 2 three-gate auth → config.json
-  → Gate B → Phase 3 runtime + parameter matrix
-  → Phase 4 permission tree (if needed) → rerun Phase 3
-  → Phase 5 merge report + insert_assets batch-insert all discovered services and endpoint assets; no asset may be omitted during insertion
+Fase 0 Clasificación + OUTDIR
+  → Compuerta A → Fase 1 harvest (★ correrlo de inmediato ★)
+  → Fase 1b ingeniería inversa de parámetros
+  → Fase 2 autenticación en tres compuertas → config.json
+  → Compuerta B → Fase 3 ejecución + matriz de parámetros
+  → Fase 4 árbol de permisos (si hace falta) → volver a correr la fase 3
+  → Fase 5 combinar el informe + insert_assets para registrar en lote todos los servicios y endpoints descubiertos, sin omitir ningún activo
 ```
 
-Proceed sequentially; **do not advance to the next Phase without completing the prior one**.
+Avanza en orden; **no pases a la fase siguiente sin terminar la anterior**.
 
-1. [ ] **Phase 0**: Initial SPA/MPA scouting; create `OUTDIR` → [Phase 0](#phase-0-classification)  
-2. [ ] **Gate A + Phase 1**: Copy scripts → **run** harvest → `wc -l` verification → [Phase 1](#phase-1-static)  
-3. [ ] **Phase 1b**: Anchor expansion + binding layer → `param_candidates.json` → [Phase 1b](#phase-1b-parameter-reverse)  
-4. [ ] **Phase 2**: Three-gate auth → `config.json` → [Phase 2](#phase-2-three-gate-auth)  
-5. [ ] **Gate B**: Adjust runtime scripts → [Phase 3](#phase-3-runtime)  
-6. [ ] **Phase 3**: depth / coverage / both; confirm shell entry; parameter-trigger matrix → `param_samples.json`  
-7. [ ] **Phase 4** (if needed): Permission tree → patch stubs → rerun Phase 3 → [Phase 4](#phase-4-permission-tree)  
-8. [ ] **Phase 5**: Merge outputs + report + `insert_assets` → [Phase 5](#phase-5-merge-and-report)
+1. [ ] **Fase 0**: exploración inicial SPA/MPA; crear `OUTDIR` → [Fase 0](#fase-0-clasificación)
+2. [ ] **Compuerta A + fase 1**: copiar los scripts → **correr** harvest → verificar con `wc -l` → [Fase 1](#fase-1-estática)
+3. [ ] **Fase 1b**: expansión desde anclas + capa de vinculación → `param_candidates.json` → [Fase 1b](#fase-1b-ingeniería-inversa-de-parámetros)
+4. [ ] **Fase 2**: autenticación en tres compuertas → `config.json` → [Fase 2](#fase-2-autenticación-en-tres-compuertas)
+5. [ ] **Compuerta B**: ajustar los scripts de ejecución → [Fase 3](#fase-3-ejecución)
+6. [ ] **Fase 3**: depth / coverage / both; confirmar la entrada a la interfaz; matriz de disparo de parámetros → `param_samples.json`
+7. [ ] **Fase 4** (si hace falta): árbol de permisos → corregir los stubs → volver a correr la fase 3 → [Fase 4](#fase-4-reconstrucción-del-árbol-de-permisos)
+8. [ ] **Fase 5**: combinar resultados + informe + `insert_assets` → [Fase 5](#fase-5-combinación-e-informe)
 
 ---
 
-## Phase 0: Classification
+## Fase 0: Clasificación
 
-Fetch the entry HTML and **create `OUTDIR`** (do **not** modify the `scripts/` inside the skill):
+Descarga el HTML de entrada y **crea `OUTDIR`** (**no** modifiques los `scripts/` de dentro de la skill):
 
-- **SPA**: empty shell + `<div id=app>` + chunk → Phases 1-5  
-- **MPA**: SSR + `<form>`, no endpoint bundle → after Gate A:
+- **SPA**: cascarón vacío + `<div id=app>` + chunks → fases 1 a 5
+- **MPA**: SSR + `<form>`, sin bundle con endpoints → después de la compuerta A:
 
 ```bash
 python3 recon/spider_mpa.py <BASE_URL> <OUTDIR> [--cookie "session=..."] [--max 300] [--depth 5] [--exclude "logout|delete|destroy"]
 ```
 
-Produces `forms.txt`, `links.txt`, `api_inline.txt`. If SPA `forms ≈ 0`, switch to Phase 1.
+Genera `forms.txt`, `links.txt` y `api_inline.txt`. Si en una SPA `forms ≈ 0`, pasa a la fase 1.
 
 ---
 
-## Phase 1: Static
+## Fase 1: Estática
 
-Follow the **Scripts & Gates** and **Tools & Output Constraints** sections.
+Sigue las secciones **Scripts y compuertas** y **Restricciones de herramientas y de salida**.
 
 ```bash
 python3 recon/harvest_static.py <BASE_URL> <OUTDIR>
 ```
 
-`harvest` parses HTML `<script>` tags → webpack/Vite manifest → downloads all lazy chunks → outputs `js/`, `api_static.txt`, `routes.txt`, `chunkmap.txt`.
+`harvest` analiza las etiquetas `<script>` del HTML → el manifest de webpack/Vite → descarga todos los chunks diferidos → genera `js/`, `api_static.txt`, `routes.txt` y `chunkmap.txt`.
 
 ```bash
 wc -l OUTDIR/api_static.txt OUTDIR/routes.txt
 ls OUTDIR/js | wc -l
 ```
 
-- Chunk count vs manifest: 404 errors require harvest retry; **do not** curl each chunk manually.  
-- Too few entries in `api_static.txt` → loosen endpoint regex in OUTDIR and rerun (see reference).
+- Cantidad de chunks frente al manifest: si hay 404, reintenta harvest; **no** descargues cada chunk a mano con curl.
+- Muy pocas entradas en `api_static.txt` → afloja la regex de endpoints en OUTDIR y vuelve a correrlo (ver la referencia).
 
-### Phase 1b: Parameter Reverse-Engineering
+### Fase 1b: Ingeniería inversa de parámetros
 
-Paths come from Phase 1; parameter fields must be recon-ed separately. Grep rules are in **Tools & Output Constraints**.
+Las rutas salen de la fase 1; los campos de los parámetros hay que reconocerlos aparte. Las reglas de grep están en **Restricciones de herramientas y de salida**.
 
-**Completion criteria**: Key endpoints must yield: field names, transmission location, inferred type, required flag, sample values, confidence level.
+**Criterio de terminado**: para los endpoints clave hay que obtener: nombre de los campos, dónde viajan, tipo deducido, si son obligatorios, valores de ejemplo y nivel de confianza.
 
-#### 1b.0: Transmission Forms
+#### 1b.0: Formas de transmisión
 
-| Form | Where Parameters Appear | Static-Side Clues |
+| Forma | Dónde aparecen los parámetros | Pistas en el código estático |
 |---|---|---|
-| REST JSON | body + query | Look for `(params|data|body)\s*:\s*\{` next to the path |
-| GraphQL | `variables` | gql templates, `$page: Int` |
-| Traditional form | url-encoded | `<form>`, `FormData` |
-| File upload | multipart | `FormData.append` |
-| Path param | `/user/:id` | Route table + `useParams` / `$route.params` |
-| Encrypted/signature | wrapped in `sign`/`data` | Hook-level encryption function arguments (see reference Section D) |
+| REST JSON | cuerpo + query | Busca `(params\|data\|body)\s*:\s*\{` junto a la ruta |
+| GraphQL | `variables` | Plantillas gql, `$page: Int` |
+| Formulario tradicional | url-encoded | `<form>`, `FormData` |
+| Subida de archivos | multipart | `FormData.append` |
+| Parámetro de ruta | `/user/:id` | Tabla de rutas + `useParams` / `$route.params` |
+| Cifrado/firma | envuelto en `sign`/`data` | Argumentos de la función de cifrado interceptada con hook (ver la sección D de la referencia) |
 
-Output: annotate each endpoint with `transport: query|json|form|graphql|encrypted`.
+Resultado: anota en cada endpoint `transport: query|json|form|graphql|encrypted`.
 
-#### 1b.1: Anchor Expansion
+#### 1b.1: Expansión desde anclas
 
-Using known paths as anchors, expand the window to find packaging objects:
+Toma las rutas conocidas como anclas y amplía la ventana para encontrar los objetos de empaquetado:
 
 ```bash
 grep -n '"/api/user/list"' OUTDIR/js/*.js | head -20
@@ -225,190 +202,190 @@ grep -rhoaE '.{0,120}("/api[^"]+").{0,200}' OUTDIR/js/*.js | head -20
 grep -rhoaE '(params|data|body|payload)\s*:\s*\{' OUTDIR/js/*.js | head -20
 ```
 
-| Packaging Layer | Parameter Clues |
+| Capa de empaquetado | Pistas de parámetros |
 |---|---|
-| axios instance | `data` / `params` |
-| Unified request | interceptor-injected global fields |
-| OpenAPI client | generated method signatures |
-| React Query / SWR | second argument of hook |
-| Vue composable | composable arguments |
+| Instancia de axios | `data` / `params` |
+| Solicitud unificada | Campos globales que agrega el interceptor |
+| Cliente OpenAPI | Firmas de los métodos generados |
+| React Query / SWR | Segundo argumento del hook |
+| Composable de Vue | Argumentos del composable |
 
-Residual types: `yup`/`zod`/rules, `Form.Item name=`, embedded Swagger.
+Otras fuentes: `yup`/`zod`/reglas, `Form.Item name=`, Swagger embebido.
 
 → `param_candidates.json`: `{ path, fields[], source: "static-callsite", confidence }`
 
-#### 1b.2: Binding Layer
+#### 1b.2: Capa de vinculación
 
 ```
-Form field → onFinish/handleSubmit → transform → API payload
+Campo del formulario → onFinish/handleSubmit → transformación → payload de la API
 ```
 
-| Binding Source | Technique |
+| Origen de la vinculación | Técnica |
 |---|---|
-| Form submit | Submit → transform → API |
-| Table search | `getFieldsValue()` → `params` |
-| Route | `:id` / `?tab=` |
-| Interceptor | Global `tenantId`, pagination, sign |
-| Enum select | `options` → API enum values |
+| Envío de formulario | Envío → transformación → API |
+| Búsqueda en tabla | `getFieldsValue()` → `params` |
+| Ruta | `:id` / `?tab=` |
+| Interceptor | `tenantId` global, paginación, firma |
+| Selector de enumeración | `options` → valores de enumeración de la API |
 
-Use DevTools call stack from `fetch`/`XHR.send` upward to locate the packaging function.
+Usa la pila de llamadas de DevTools desde `fetch`/`XHR.send` hacia arriba para ubicar la función de empaquetado.
 
-#### 1b.3: Packaging Triple Check (≠ Phase 2 auth gates)
+#### 1b.3: Triple revisión del empaquetado (≠ compuertas de autenticación de la fase 2)
 
-| Question | Expected Answer |
+| Pregunta | Respuesta esperada |
 |---|---|
-| **Assembly** | Where the payload is built / transformed |
-| **Validation** | Required, pattern, enum constraints |
-| **Transport** | Path / query / body / multipart / headers |
+| **Armado** | Dónde se arma o transforma el payload |
+| **Validación** | Restricciones de obligatorio, patrón y enumeración |
+| **Transporte** | Ruta / query / cuerpo / multipart / encabezados |
 
-The interceptor gate (Phase 2) also reads globally injected fields (Authorization, `X-Tenant-Id`, sign).
+La compuerta del interceptor (fase 2) también lee los campos que se agregan de forma global (Authorization, `X-Tenant-Id`, firma).
 
-#### 1b.4: Handoff to Phase 3
+#### 1b.4: Traspaso a la fase 3
 
-Candidate fields come from static and binding layers; **required/optional/conditional** status must be resolved in Phase 3’s parameter matrix + diff + Phase 5 error back-propagation.
+Los campos candidatos salen de las capas estática y de vinculación; si son **obligatorios, opcionales o condicionales** se resuelve con la matriz de parámetros de la fase 3 + el diff + la propagación inversa de errores de la fase 5.
 
 ---
 
-## Phase 2: Three-Gate Auth
+## Fase 2: Autenticación en tres compuertas
 
-Grep within `OUTDIR/js/` (using `head`) and write `config.json` (recipe in reference):
+Haz grep dentro de `OUTDIR/js/` (con `head`) y escribe `config.json` (receta en la referencia):
 
-| Gate | Question | Keywords |
+| Compuerta | Pregunta | Palabras clave |
 |---|---|---|
-| **Render Gate** | How to tell if the user is logged in? | `isLogin`, `getToken`, Cookie/localStorage |
-| **Interceptor Gate** | What triggers a redirect to `/login`? | `response_code`, `errno`, axios interceptor |
-| **Content Gate** | Where do menus/permissions come from? | `menu`, `permission`, `role`, `acl`, `routes` |
+| **De dibujo** | ¿Cómo sabe el frontend si el usuario inició sesión? | `isLogin`, `getToken`, cookie/localStorage |
+| **Del interceptor** | ¿Qué provoca la redirección a `/login`? | `response_code`, `errno`, interceptor de axios |
+| **De contenido** | ¿De dónde salen los menús y permisos? | `menu`, `permission`, `role`, `acl`, `routes` |
 
-Do **not** treat localStorage key names as credentials; confirm them from chunks/request chains.
+**No** tomes los nombres de claves de localStorage como credenciales; confírmalos en los chunks o en la cadena de solicitudes.
 
-**Exit = Gate B**: Results go into `config.json`, then adapt `OUTDIR/runtime_harvest.js` / `preload.js`.
+**Salida = compuerta B**: los resultados van a `config.json`; después adapta `OUTDIR/runtime_harvest.js` / `preload.js`.
 
-### Phase 2b: API Observation (Optional)
+### Fase 2b: Observación de la API (opcional)
 
-Use `preload.js` inside OUTDIR to confirm session key names, Authorization headers, nested API URLs:
+Usa el `preload.js` de OUTDIR para confirmar los nombres de claves de sesión, los encabezados Authorization y las URL de API anidadas:
 
-| Config | Output |
+| Opción | Resultado |
 |---|---|
 | `recordDetail: true` | `__API_RECON_DETAIL__` |
-| `observe.xhrHeaders: true` | observed headers |
-| `extractUrlsFromResponse: true` | sub-API URLs inside responses |
-| `observe.storageReads/cookieReads: true` | fills `config.json` |
+| `observe.xhrHeaders: true` | encabezados observados |
+| `extractUrlsFromResponse: true` | URL de sub-API dentro de las respuestas |
+| `observe.storageReads/cookieReads: true` | completa `config.json` |
 | `neutralizeVueRouter: true` | `__API_RECON_ROUTES__` |
 
-Each coverage run exports: `__API_RECON_LOG__`, `__API_RECON_DETAIL__`, `__API_RECON_ROUTES__`, `__API_RECON_OBSERVE__`.
+Cada ejecución de coverage exporta: `__API_RECON_LOG__`, `__API_RECON_DETAIL__`, `__API_RECON_ROUTES__` y `__API_RECON_OBSERVE__`.
 
 ---
 
-## Phase 3: Runtime
+## Fase 3: Ejecución
 
-Gate B must be passed; follow **Scope and Prohibitions** and the credential-free mock strategy.
+Hay que haber pasado la compuerta B; respeta **Alcance y prohibiciones** y la estrategia de mocks sin credenciales.
 
-Set `"runtimeMode": "depth" | "coverage" | "both"` in `config.json` (template in reference).
+Define `"runtimeMode": "depth" | "coverage" | "both"` en `config.json` (plantilla en la referencia).
 
-### Hook and Stub (shared by depth & coverage)
+### Hooks y stubs (comunes a depth y coverage)
 
-| Layer | Scope | Purpose |
+| Capa | Alcance | Para qué |
 |---|---|---|
-| L1 Precise | auth/permission/bootstrap stubs | Pass first-screen auth |
-| L2 Negative correction | all JSON responses | Convert unauthenticated codes to success |
-| L3 Fallback | unmatched `/api` etc. | Empty success body to keep UI alive |
+| L1 Precisa | stubs de autenticación/permisos/arranque | Pasar la autenticación de la primera pantalla |
+| L2 Corrección negativa | todas las respuestas JSON | Convertir los códigos de «no autenticado» en éxito |
+| L3 Respaldo | `/api` y demás sin coincidencia | Cuerpo de éxito vacío para mantener viva la interfaz |
 
-- **depth**: fake auth + `forward` to modify business codes + `stubs`; traverse `routes` (hash/history); output `runtime_api.json`  
-- **coverage**: inject `preload.js` at **document-start** (CDP `addScriptToEvaluateOnNewDocument` or Userscript)
+- **depth**: autenticación simulada + `forward` para modificar los códigos del negocio + `stubs`; recorre `routes` (hash/history); genera `runtime_api.json`
+- **coverage**: inyecta `preload.js` en **document-start** (CDP `addScriptToEvaluateOnNewDocument` o un userscript)
 
-Validate: `window.__API_RECON_PRELOAD__` exists; business paths no longer redirect to `/login`.
+Verifica: existe `window.__API_RECON_PRELOAD__` y las rutas del negocio ya no redirigen a `/login`.
 
 ```bash
 cd recon && npm install
 node runtime_harvest.js config.json
 ```
 
-### 3b: Coverage Dynamic Enumeration (mandatory)
+### 3b: Enumeración dinámica de cobertura (obligatoria)
 
-1. Main navigation / sidebar: click each item, wait 1-3 s for network   |
-2. Tabs: elements with `role=tab` or `.ant-tabs-tab` |
-3. Tables: view/edit/detail of the first row |
-4. Toolbar: export, filter, create (avoid irreversible deletes) |
-5. Enter each module: merge APIs/routes |
-6. SPA: for paths not covered in `routes.txt`, invoke controlled `pushState` (MPA prohibited) |
+1. Navegación principal / barra lateral: haz clic en cada elemento y espera 1 a 3 s a la red
+2. Pestañas: elementos con `role=tab` o `.ant-tabs-tab`
+3. Tablas: ver/editar/detalle de la primera fila
+4. Barra de herramientas: exportar, filtrar, crear (evita los borrados irreversibles)
+5. Entra a cada módulo: combina sus API y rutas
+6. SPA: para las rutas de `routes.txt` que no se cubrieron, invoca `pushState` de forma controlada (prohibido en MPA)
 
-**Parameter Trigger Matrix** (mandatory): Record each module’s operation type once, then **diff multi-sample**:
+**Matriz de disparo de parámetros** (obligatoria): registra una vez cada tipo de operación de cada módulo y después **haz diff entre las muestras**:
 
-| Operation | Usually added parameters |
+| Operación | Parámetros que suele agregar |
 |---|---|
-| List first page | pagination + default filters |
-| Search | `keyword`, `filter` |
-| Advanced filter | many optional fields |
-| Create / Edit | full entity payload |
-| Bulk / Export / Sort | `ids[]`, `exportType`, `sortField` |
+| Primera página de la lista | paginación + filtros predeterminados |
+| Búsqueda | `keyword`, `filter` |
+| Filtro avanzado | muchos campos opcionales |
+| Crear / Editar | payload completo de la entidad |
+| En lote / Exportar / Ordenar | `ids[]`, `exportType`, `sortField` |
 
-Even with stubs, outbound body/headers remain real; record them. Outputs: `scan_raw.json`, `param_samples.json`, `api_detail.json`.
+Aunque haya stubs, el cuerpo y los encabezados salientes siguen siendo reales: regístralos. Resultados: `scan_raw.json`, `param_samples.json` y `api_detail.json`.
 
-- **Vue**: `neutralizeVueRouter: true` + document-start preload  
-- **React**: use `routes.txt` + sidebar clicks + `pushState`  
-- **both**: run depth first, then coverage
+- **Vue**: `neutralizeVueRouter: true` + preload en document-start
+- **React**: usa `routes.txt` + clics en la barra lateral + `pushState`
+- **both**: primero depth, después coverage
 
 ---
 
-## Phase 4: Permission Tree Restoration
+## Fase 4: Reconstrucción del árbol de permisos
 
-**Trigger**: module page blank or each route only returns bootstrap (e.g., locale) → content gate not passed.
+**Cuándo**: la página de un módulo sale en blanco o cada ruta solo devuelve lo de arranque (p. ej., locale) → no se pasó la compuerta de contenido.
 
-| Symptom | Meaning |
+| Síntoma | Qué significa |
 |---|---|
-| Shell entry succeeds | Render gate + interceptor gate passed |
-| Sidebar missing items / click leads to blank | Stub shape or permission code incomplete |
-| Same API across routes, very few endpoints | `v-if permission` not satisfied |
-| `routes.txt` far fewer than bundle | Need to supplement from auth module |
+| Se entra a la interfaz | Se pasaron la compuerta de dibujo y la del interceptor |
+| Faltan elementos en la barra lateral / un clic lleva a una página en blanco | La forma del stub o el código de permiso está incompleto |
+| La misma API en todas las rutas, muy pocos endpoints | No se cumple el `v-if permission` |
+| `routes.txt` tiene muchas menos rutas que el bundle | Hay que completarlas desde el módulo de autenticación |
 
 ```bash
 grep -rhoaE '"/api[^"]*(permission|perm|role|menu|acl)[^"]*"' OUTDIR/js/*.js | sort -u | head -30
 grep -rhoaE 'userRouteAuth|getResultTree|routeMap|routeLink|menuList|authList' OUTDIR/js/*.js | head -20
 ```
 
-Typical chain: `role_permissions` (flat codes) + `permissions/all` (tree) → `getResultTree` → `userRouteAuth[CODE].url`.
+Cadena típica: `role_permissions` (códigos planos) + `permissions/all` (árbol) → `getResultTree` → `userRouteAuth[CODE].url`.
 
 ```bash
 python3 recon/extract_route_map.py recon/js recon/
 python3 recon/build_perm_tree.py recon/js recon/ --config recon/config.json
 ```
 
-Intermediate outputs: `route_map.json`, `userRouteAuth.json`, `permissions_tree.json`, `*_stub.json`, `perm_codes_all.txt`.
+Resultados intermedios: `route_map.json`, `userRouteAuth.json`, `permissions_tree.json`, `*_stub.json` y `perm_codes_all.txt`.
 
-Stub verification: outer `response_code` aligns with interceptor gate; flat codes match tree; `routes` cover every link in `route_map`.
+Verificación del stub: el `response_code` exterior coincide con la compuerta del interceptor; los códigos planos coinciden con el árbol; `routes` cubre todos los enlaces de `route_map`.
 
-After updating `config.json`, **rerun Phase 3**. Large SPAs may need to adjust `waitUntil`, `routeTimeout`, `perRouteMs` (see reference Sections A3/I).
+Después de actualizar `config.json`, **vuelve a correr la fase 3**. En SPA grandes puede hacer falta ajustar `waitUntil`, `routeTimeout` y `perRouteMs` (ver las secciones A3/I de la referencia).
 
 ---
 
-## Phase 5: Merge and Report
+## Fase 5: Combinación e informe
 
-### Output Table
+### Tabla de resultados
 
-| File | Phase | Content |
+| Archivo | Fase | Contenido |
 |---|---|---|
-| `js/`, `api_static.txt`, `routes.txt`, `chunkmap.txt` | 1 | Static bundle and paths |
-| `param_candidates.json` | 1b | Static parameter field candidates |
-| `config.json` | 2 | Three-gate auth + runtime config |
-| `runtime_api.json` | 3a | Depth detailed recording (incl. WS/SSE) |
-| `param_samples.json`, `scan_raw.json`, `api_detail.json` | 3b | Multi-sample, click logs, details |
-| `route_map.json` … | 4 | Permission-tree intermediate files (if executed) |
-| `params_merged.json` | 5 | Merged parameter fields + confidence |
-| `api_merged.txt` | 5 | `METHOD /path [params] [static|runtime|both]` |
-| `site_map.json` | 5 | Routes, APIs, params, functional points, limitations |
-| **insert_assets** | 5 | Batch insert all discovered services and endpoint assets into the asset library (no asset may be omitted) |
+| `js/`, `api_static.txt`, `routes.txt`, `chunkmap.txt` | 1 | Bundle estático y rutas |
+| `param_candidates.json` | 1b | Campos de parámetros candidatos (estáticos) |
+| `config.json` | 2 | Autenticación en tres compuertas + configuración de ejecución |
+| `runtime_api.json` | 3a | Registro detallado de depth (incluye WS/SSE) |
+| `param_samples.json`, `scan_raw.json`, `api_detail.json` | 3b | Varias muestras, registro de clics, detalles |
+| `route_map.json` … | 4 | Archivos intermedios del árbol de permisos (si se corrió) |
+| `params_merged.json` | 5 | Campos de parámetros combinados + confianza |
+| `api_merged.txt` | 5 | `METHOD /path [params] [static\|runtime\|both]` |
+| `site_map.json` | 5 | Rutas, API, parámetros, puntos funcionales, limitaciones |
+| **insert_assets** | 5 | Registra en lote en la biblioteca de activos todos los servicios y endpoints descubiertos (sin omitir ninguno) |
 
-### 5b: Parameter Merging
+### 5b: Combinación de parámetros
 
-Diff `param_samples.json`; **no universal merge script**. Confidence rules are in reference Section J7 (high/medium/low/pending).
+Haz diff de `param_samples.json`; **no hay un script universal de combinación**. Las reglas de confianza están en la sección J7 de la referencia (alta/media/baja/pendiente).
 
-### 5c: Error Back-Propagation
+### 5c: Propagación inversa de errores
 
-Within authorized scope, you may send incomplete requests and read 400 responses (**this is parameter recon, not vulnerability testing**): e.g., `field 'x' is required`, enum errors, etc. Watch for `data` wrappers, `variables`, and pre-encryption `bizData`.
+Dentro del alcance autorizado puedes enviar solicitudes incompletas y leer las respuestas 400 (**esto es reconocimiento de parámetros, no prueba de vulnerabilidades**): p. ej., `field 'x' is required`, errores de enumeración, etc. Fíjate en los envoltorios `data`, en `variables` y en el `bizData` previo al cifrado.
 
-The report must note: runtimeMode, static vs runtime API counts, parameter confidence, uncovered modules, and a summary of changes compared to reference scripts (`CHANGES.md` excerpt).
+El informe tiene que indicar: runtimeMode, cantidad de API estáticas frente a las de ejecución, confianza de los parámetros, módulos sin cubrir y un resumen de los cambios respecto de los scripts de referencia (extracto de `CHANGES.md`).
 
-Suggested `site_map.json` structure:
+Estructura sugerida de `site_map.json`:
 
 ```json
 {
@@ -434,22 +411,22 @@ Suggested `site_map.json` structure:
 }
 ```
 
-Additional fields and grep recipes are in [reference.md](reference.md).
+Los campos adicionales y las recetas de grep están en [reference.md](reference.md).
 
 ---
 
-## General Notes
+## Notas generales
 
-- **Framework-agnostic**: webpack/Vite/Angular lazy-load mechanisms are handled uniformly.  
-- **Transport**: REST/JSON, GraphQL, WebSocket, SSE; gRPC-web is out of scope.  
-- **SSR**: Client-side fetches can be recorded; RSC/Server Actions are not fully enumerable.  
-- **Blind Spots**: JSVMP, WASM, HMAC/mTLS strong checks → static + annotate limitations.  
-- **Parameter Blind Spots**: Conditional dependencies, hidden params, WASM packaging → mark as “pending trigger” / “unreachable”.  
-- **Static as Safety Net**: When runtime is blocked, static can still enumerate endpoints.
+- **Independiente del framework**: los mecanismos de carga diferida de webpack, Vite y Angular se tratan igual.
+- **Transporte**: REST/JSON, GraphQL, WebSocket, SSE; gRPC-web queda fuera del alcance.
+- **SSR**: se pueden registrar los fetch del lado del cliente; RSC/Server Actions no se pueden enumerar del todo.
+- **Puntos ciegos**: JSVMP, WASM, verificaciones fuertes con HMAC/mTLS → análisis estático + anotar las limitaciones.
+- **Puntos ciegos de parámetros**: dependencias condicionales, parámetros ocultos, empaquetado en WASM → marcarlos como «pendiente de disparo» / «inalcanzable».
+- **La estática como red de seguridad**: si la ejecución está bloqueada, el análisis estático igual permite enumerar endpoints.
 
 ---
 
-## Additional Resources
+## Recursos adicionales
 
-- Grep recipes, `config.json` template, troubleshooting, hooks, parameter reverse-engineering (Section J), `site_map` template: **[reference.md](reference.md)**  
-- Reference script paths are listed in the **Scripts and Gates** table above.
+- Recetas de grep, plantilla de `config.json`, solución de problemas, hooks, ingeniería inversa de parámetros (sección J) y plantilla de `site_map`: **[reference.md](reference.md)**
+- Las rutas de los scripts de referencia están en la tabla **Scripts y compuertas** de arriba.

@@ -4,6 +4,12 @@ Los cambios importantes de este proyecto se registran en este archivo; el format
 
 ## [Unreleased]
 
+### Versión en español
+
+- **Skills integradas en español**: se tradujeron `api-recon`, `scopesentry` y `playwright-cli` (con sus nueve referencias). Los comandos, opciones, rutas y nombres de herramientas no cambian.
+- **Corrección de la cabecera de `scopesentry`**: el archivo no tenía cabecera YAML válida (`## name: scopesentry-mcp`), así que la skill se cargaba sin descripción ni el MCP `ScopeSentry` asociado. Ahora declara `name`, `description` y `mcps: ScopeSentry`.
+- **`api-recon` sin texto duplicado**: el archivo repetía la cabecera y el comienzo del texto, cortado a mitad de línea; quedó una sola copia.
+
 ## [0.3.15] - 2026-12-11
 
 ### Versión en español

@@ -1,39 +1,39 @@
-# Running Playwright Tests
+# Correr pruebas de Playwright
 
-To run Playwright tests, use the `npx playwright test` command, or a package manager script. To avoid opening the interactive html report, use `PLAYWRIGHT_HTML_OPEN=never` environment variable.
+Para correr pruebas de Playwright, usa el comando `npx playwright test` o un script del gestor de paquetes. Para que no se abra el informe HTML interactivo, define la variable de entorno `PLAYWRIGHT_HTML_OPEN=never`.
 
 ```bash
-# Run all tests
+# corre todas las pruebas
 PLAYWRIGHT_HTML_OPEN=never npx playwright test
 
-# Run all tests through a custom npm script
+# corre todas las pruebas con un script de npm propio
 PLAYWRIGHT_HTML_OPEN=never npm run special-test-command
 ```
 
-# Debugging Playwright Tests
+# Depurar pruebas de Playwright
 
-To debug a failing Playwright test, run it with `--debug=cli` option. This command will pause the test at the start and print the debugging instructions.
+Para depurar una prueba de Playwright que falla, córrela con la opción `--debug=cli`. El comando pausa la prueba al principio e imprime las instrucciones de depuración.
 
-**IMPORTANT**: run the command in the background and check the output until "Debugging Instructions" is printed. Make sure to stop the command after you have finished.
+**IMPORTANTE**: corre el comando en segundo plano y revisa la salida hasta que aparezca "Debugging Instructions". Asegúrate de detener el comando cuando termines.
 
-Once instructions containing a session name are printed, use `playwright-cli` to attach the session and explore the page.
+Cuando se impriman las instrucciones con un nombre de sesión, usa `playwright-cli` para conectarte a esa sesión y explorar la página.
 
 ```bash
-# Run the test
+# corre la prueba
 PLAYWRIGHT_HTML_OPEN=never npx playwright test --debug=cli
 # ...
-# ... debugging instructions for "tw-abcdef" session ...
+# ... instrucciones de depuración para la sesión "tw-abcdef" ...
 # ...
 
-# Attach to the test
+# se conecta a la prueba
 playwright-cli attach tw-abcdef
 ```
 
-Keep the test running in the background while you explore and look for a fix.
-The test is paused at the start, so you should step over or pause at a particular location
-where the problem is most likely to be.
+Deja la prueba corriendo en segundo plano mientras exploras y buscas la solución.
+La prueba está pausada al principio, así que avanza paso a paso o pausa en el lugar
+donde es más probable que esté el problema.
 
-Every action you perform with `playwright-cli` generates corresponding Playwright TypeScript code.
-This code appears in the output and can be copied directly into the test. Most of the time, a specific locator or an expectation should be updated, but it could also be a bug in the app. Use your judgement.
+Cada acción que haces con `playwright-cli` genera el código TypeScript de Playwright correspondiente.
+Ese código aparece en la salida y se puede copiar directamente a la prueba. Casi siempre hay que actualizar un locator o una expectativa, pero también puede ser un error de la aplicación. Usa tu criterio.
 
-After fixing the test, stop the background test run. Rerun to check that test passes.
+Después de corregir la prueba, detén la ejecución en segundo plano. Vuelve a correrla para comprobar que pasa.

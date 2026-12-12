@@ -1,44 +1,46 @@
 ---
 name: playwright-cli
-description: Automate browser interactions, test web pages and work with Playwright tests.
+description: Automatiza interacciones con el navegador, prueba páginas web y trabaja con pruebas de Playwright.
 allowed-tools: Bash(playwright-cli:*) Bash(npx:*) Bash(npm:*)
 ---
 
-# Browser Automation with playwright-cli
+<!-- Traducción al español del skill oficial de Playwright (Microsoft). Al actualizarlo, traduce los cambios. -->
 
-## Quick start
+# Automatización del navegador con playwright-cli
+
+## Inicio rápido
 
 ```bash
-# open new browser
+# abre un navegador nuevo
 playwright-cli open
-# navigate to a page
+# navega a una página
 playwright-cli goto https://playwright.dev
-# interact with the page using refs from the snapshot
+# interactúa con la página usando las refs del snapshot
 playwright-cli click e15
 playwright-cli type "page.click"
 playwright-cli press Enter
-# take a screenshot (rarely used, as snapshot is more common)
+# toma una captura de pantalla (se usa poco: lo habitual es el snapshot)
 playwright-cli screenshot
-# close the browser
+# cierra el navegador
 playwright-cli close
 ```
 
-## Commands
+## Comandos
 
-### Core
+### Básicos
 
 ```bash
 playwright-cli open
-# open and navigate right away
+# abre y navega de inmediato
 playwright-cli open https://example.com/
 playwright-cli goto https://playwright.dev
-playwright-cli type "search query"
+playwright-cli type "texto de búsqueda"
 playwright-cli click e3
 playwright-cli dblclick e7
-# --submit presses Enter after filling the element
+# --submit pulsa Enter después de completar el elemento
 playwright-cli fill e5 "user@example.com"  --submit
 playwright-cli drag e2 e8
-# drop files or data onto an element (from outside the page)
+# suelta archivos o datos sobre un elemento (desde fuera de la página)
 playwright-cli drop e4 --path=./image.png
 playwright-cli drop e4 --data="text/plain=hello world"
 playwright-cli hover e4
@@ -47,24 +49,24 @@ playwright-cli upload ./document.pdf
 playwright-cli check e12
 playwright-cli uncheck e12
 playwright-cli snapshot
-# search the snapshot for text or a regexp, returns matching nodes with surrounding context
+# busca un texto o una regexp en el snapshot; devuelve los nodos que coinciden con su contexto
 playwright-cli find "Sign in"
 playwright-cli find --regex "Sign (in|up)"
-# wrap the regexp in slashes to add flags, e.g. /i for case-insensitive
+# encierra la regexp entre barras para agregar flags, p. ej., /i para ignorar mayúsculas
 playwright-cli find --regex "/sign (in|up)/i"
 playwright-cli eval "document.title"
 playwright-cli eval "el => el.textContent" e5
-# get element id, class, or any attribute not visible in the snapshot
+# obtiene el id, la clase o cualquier atributo que no se ve en el snapshot
 playwright-cli eval "el => el.id" e5
 playwright-cli eval "el => el.getAttribute('data-testid')" e5
 playwright-cli dialog-accept
-playwright-cli dialog-accept "confirmation text"
+playwright-cli dialog-accept "texto de confirmación"
 playwright-cli dialog-dismiss
 playwright-cli resize 1920 1080
 playwright-cli close
 ```
 
-### Navigation
+### Navegación
 
 ```bash
 playwright-cli go-back
@@ -72,7 +74,7 @@ playwright-cli go-forward
 playwright-cli reload
 ```
 
-### Keyboard
+### Teclado
 
 ```bash
 playwright-cli press Enter
@@ -92,7 +94,7 @@ playwright-cli mouseup right
 playwright-cli mousewheel 0 100
 ```
 
-### Save as
+### Guardar como
 
 ```bash
 playwright-cli screenshot
@@ -102,7 +104,7 @@ playwright-cli screenshot --hires
 playwright-cli pdf --filename=page.pdf
 ```
 
-### Tabs
+### Pestañas
 
 ```bash
 playwright-cli tab-list
@@ -113,7 +115,7 @@ playwright-cli tab-close 2
 playwright-cli tab-select 0
 ```
 
-### Storage
+### Almacenamiento
 
 ```bash
 playwright-cli state-save
@@ -144,7 +146,7 @@ playwright-cli sessionstorage-delete step
 playwright-cli sessionstorage-clear
 ```
 
-### Network
+### Red
 
 ```bash
 playwright-cli route "**/*.jpg" --status=404
@@ -166,30 +168,30 @@ playwright-cli run-code --filename=script.js
 playwright-cli tracing-start
 playwright-cli tracing-stop
 playwright-cli video-start video.webm
-playwright-cli video-chapter "Chapter Title" --description="Details" --duration=2000
+playwright-cli video-chapter "Título del capítulo" --description="Detalles" --duration=2000
 playwright-cli video-stop
 
-# annotate each subsequent action (click, type, ...) with a callout naming the action and highlighting the target
+# anota cada acción siguiente (click, type…) con un globo que la nombra y resalta el elemento
 playwright-cli video-show-actions --duration=600 --position=top-right
 playwright-cli video-hide-actions
 
-# launch the dashboard for UI review / design feedback — user annotates the page, you receive the annotated screenshot, snapshot, and notes
+# abre el panel para revisión de interfaz o comentarios de diseño: el usuario anota la página y tú recibes la captura anotada, el snapshot y las notas
 playwright-cli show --annotate
 
-# generate a Playwright locator for an element from its ref or selector
+# genera un locator de Playwright para un elemento a partir de su ref o selector
 playwright-cli generate-locator e5 --raw
 
-# show a persistent highlight overlay for an element, optionally with a custom style
+# muestra un resaltado persistente sobre un elemento, con un estilo propio si quieres
 playwright-cli highlight e5
 playwright-cli highlight e5 --style="outline: 3px dashed red"
-# hide a single element highlight, or all page highlights when no target is given
+# oculta el resaltado de un elemento, o todos los de la página si no indicas uno
 playwright-cli highlight e5 --hide
 playwright-cli highlight --hide
 ```
 
-## Raw output
+## Salida sin formato
 
-The global `--raw` option strips page status, generated code, and snapshot sections from the output, returning only the result value. Use it to pipe command output into other tools. Commands that don't produce output return nothing.
+La opción global `--raw` quita de la salida el estado de la página, el código generado y el snapshot, y devuelve solo el valor del resultado. Úsala para pasar la salida de un comando a otras herramientas. Los comandos que no producen salida no devuelven nada.
 
 ```bash
 playwright-cli --raw eval "JSON.stringify(performance.timing)" | jq '.loadEventEnd - .navigationStart'
@@ -202,55 +204,56 @@ TOKEN=$(playwright-cli --raw cookie-get session_id)
 playwright-cli --raw localstorage-get theme
 ```
 
-For structured output wrapping every reply as JSON, pass `--json`
+Para obtener cada respuesta envuelta en JSON, usa `--json`:
 
 ```bash
 playwright-cli list --json
 ```
 
-## Open parameters
+## Parámetros de open
+
 ```bash
-# Use specific browser when creating session
+# usa un navegador concreto al crear la sesión
 playwright-cli open --browser=chrome
 playwright-cli open --browser=firefox
 playwright-cli open --browser=webkit
 playwright-cli open --browser=msedge
 
-# Emulate a generic mobile device (Pixel 10 for Chromium, iPhone 17 for WebKit).
-# Prefer this when a mobile layout is acceptable: mobile pages are usually
-# lighter, so snapshots are smaller and cheaper.
+# emula un dispositivo móvil genérico (Pixel 10 en Chromium, iPhone 17 en WebKit).
+# Prefiérelo cuando sirva la versión móvil: las páginas móviles suelen ser
+# más livianas, así que los snapshots son más chicos y más baratos.
 playwright-cli open --mobile
 playwright-cli open --device="iPhone 15"
 
-# Use persistent profile (by default profile is in-memory)
+# usa un perfil persistente (por defecto el perfil vive en memoria)
 playwright-cli open --persistent
-# Use persistent profile with custom directory
+# usa un perfil persistente en un directorio propio
 playwright-cli open --profile=/path/to/profile
 
-# Connect to browser via Playwright Extension
+# se conecta al navegador mediante la extensión de Playwright
 playwright-cli attach --extension=chrome
 
-# Connect to a running Chrome or Edge by channel name
+# se conecta a un Chrome o Edge en ejecución por nombre de canal
 playwright-cli attach --cdp=chrome
 playwright-cli attach --cdp=msedge
 
-# Connect to a running browser via CDP endpoint
+# se conecta a un navegador en ejecución mediante un endpoint CDP
 playwright-cli attach --cdp=http://localhost:9222
 
-# Start with config file
+# arranca con un archivo de configuración
 playwright-cli open --config=my-config.json
 
-# Close the browser
+# cierra el navegador
 playwright-cli close
-# Detach from an attached browser (leaves the external browser running)
+# se desconecta de un navegador conectado (el navegador externo sigue abierto)
 playwright-cli -s=msedge detach
-# Delete user data for the default session
+# borra los datos de usuario de la sesión predeterminada
 playwright-cli delete-data
 ```
 
-## URLs with `&` on Windows
+## URL con `&` en Windows
 
-On Windows, `cmd.exe` and PowerShell treat `&` as a command separator, so URLs with multiple query parameters get truncated before `playwright-cli` runs. Escape `&` with `^&` in `cmd.exe`, or use `--%` in PowerShell:
+En Windows, `cmd.exe` y PowerShell toman `&` como separador de comandos, así que las URL con varios parámetros de query se cortan antes de que corra `playwright-cli`. Escapa `&` con `^&` en `cmd.exe`, o usa `--%` en PowerShell:
 
 ```batch
 playwright-cli goto "https://example.com/?a=1^&b=2"
@@ -262,7 +265,7 @@ playwright-cli --% goto "https://example.com/?a=1&b=2"
 
 ## Snapshots
 
-After each command, playwright-cli provides a snapshot of the current browser state.
+Después de cada comando, playwright-cli entrega un snapshot del estado actual del navegador.
 
 ```bash
 > playwright-cli goto https://example.com
@@ -273,89 +276,89 @@ After each command, playwright-cli provides a snapshot of the current browser st
 [Snapshot](.playwright-cli/page-2026-02-14T19-22-42-679Z.yml)
 ```
 
-You can also take a snapshot on demand using `playwright-cli snapshot` command. All the options below can be combined as needed.
+También puedes pedir un snapshot cuando quieras con el comando `playwright-cli snapshot`. Las opciones de abajo se pueden combinar.
 
 ```bash
-# default - save to a file with timestamp-based name
+# predeterminado: guarda en un archivo con nombre según la hora
 playwright-cli snapshot
 
-# save to file, use when snapshot is a part of the workflow result
+# guarda en un archivo; úsalo cuando el snapshot es parte del resultado del flujo
 playwright-cli snapshot --filename=after-click.yaml
 
-# snapshot an element instead of the whole page
+# snapshot de un elemento en vez de toda la página
 playwright-cli snapshot "#main"
 
-# limit snapshot depth for efficiency, take a partial snapshot afterwards
+# limita la profundidad para ahorrar, y después toma un snapshot parcial
 playwright-cli snapshot --depth=4
 playwright-cli snapshot e34
 
-# include each element's bounding box as [box=x,y,width,height]
+# incluye la caja de cada elemento como [box=x,y,ancho,alto]
 playwright-cli snapshot --boxes
 
-# search a large snapshot instead of capturing it all — returns matching nodes
-# with 3 lines of context around each match (like grep -C)
+# busca en un snapshot grande en vez de capturarlo entero: devuelve los nodos que coinciden
+# con 3 líneas de contexto alrededor de cada coincidencia (como grep -C)
 playwright-cli find "Add to cart"
 playwright-cli find --regex "\\$[0-9]+\\.[0-9]{2}"
 ```
 
-## Targeting elements
+## Cómo apuntar a los elementos
 
-By default, use refs from the snapshot to interact with page elements.
+Por defecto, usa las refs del snapshot para interactuar con los elementos de la página.
 
 ```bash
-# get snapshot with refs
+# obtiene el snapshot con refs
 playwright-cli snapshot
 
-# interact using a ref
+# interactúa usando una ref
 playwright-cli click e15
 ```
 
-You can also use CSS selectors or Playwright locators.
+También puedes usar selectores CSS o locators de Playwright.
 
 ```bash
-# css selector
+# selector CSS
 playwright-cli click "#main > button.submit"
 
-# role locator
+# locator por rol
 playwright-cli click "getByRole('button', { name: 'Submit' })"
 
 # test id
 playwright-cli click "getByTestId('submit-button')"
 ```
 
-## Browser Sessions
+## Sesiones del navegador
 
 ```bash
-# create new browser session named "mysession" with persistent profile
+# crea una sesión de navegador llamada "mysession" con perfil persistente
 playwright-cli -s=mysession open example.com --persistent
-# same with manually specified profile directory (use when requested explicitly)
+# lo mismo, con el directorio del perfil indicado a mano (úsalo solo si te lo piden)
 playwright-cli -s=mysession open example.com --profile=/path/to/profile
 playwright-cli -s=mysession click e6
-playwright-cli -s=mysession close  # stop a named browser
-playwright-cli -s=mysession delete-data  # delete user data for persistent session
+playwright-cli -s=mysession close  # detiene un navegador con nombre
+playwright-cli -s=mysession delete-data  # borra los datos de usuario de la sesión persistente
 
 playwright-cli list
-# Close all browsers
+# cierra todos los navegadores
 playwright-cli close-all
-# Forcefully kill all browser processes
+# mata a la fuerza todos los procesos del navegador
 playwright-cli kill-all
 ```
 
-## Installation
+## Instalación
 
-If global `playwright-cli` command is not available, try a local version via `npx playwright cli`:
+Si el comando global `playwright-cli` no está disponible, prueba con una versión local mediante `npx playwright cli`:
 
 ```bash
 npx --no-install playwright --version
 ```
 
-When local version is available, use `npx playwright cli` in all commands. Otherwise, install `playwright-cli` as a global command:
+Si hay una versión local, usa `npx playwright cli` en todos los comandos. Si no, instala `playwright-cli` como comando global:
 
 ```bash
 npm install -g @playwright/cli@latest
 ```
 
-## Example: Form submission
+## Ejemplo: envío de un formulario
 
 ```bash
 playwright-cli open https://example.com/form
@@ -368,7 +371,7 @@ playwright-cli snapshot
 playwright-cli close
 ```
 
-## Example: Multi-tab workflow
+## Ejemplo: flujo con varias pestañas
 
 ```bash
 playwright-cli open https://example.com
@@ -379,7 +382,7 @@ playwright-cli snapshot
 playwright-cli close
 ```
 
-## Example: Debugging with DevTools
+## Ejemplo: depuración con DevTools
 
 ```bash
 playwright-cli open https://example.com
@@ -399,23 +402,23 @@ playwright-cli tracing-stop
 playwright-cli close
 ```
 
-## Example: Interactive session
+## Ejemplo: sesión interactiva
 
-Ask the user for UI review or design feedback. The user draws boxes on the live page and types comments; you receive the annotated screenshot, the snapshot of the marked region, and the user's notes. Use this whenever the user asks for "UI review", "design feedback", or to "ask the user what they think / want / mean":
+Pide al usuario una revisión de la interfaz o comentarios de diseño. El usuario dibuja recuadros sobre la página en vivo y escribe comentarios; tú recibes la captura anotada, el snapshot de la zona marcada y las notas del usuario. Úsalo cuando el usuario pida una «revisión de interfaz», «comentarios de diseño» o que le preguntes «qué opina, qué quiere o a qué se refiere»:
 
 ```bash
 playwright-cli open https://example.com
 playwright-cli show --annotate
 ```
 
-## Specific tasks
+## Tareas específicas
 
-* **Running and Debugging Playwright tests** [references/playwright-tests.md](references/playwright-tests.md)
-* **Request mocking** [references/request-mocking.md](references/request-mocking.md)
-* **Running Playwright code** [references/running-code.md](references/running-code.md)
-* **Browser session management** [references/session-management.md](references/session-management.md)
-* **Storage state (cookies, localStorage)** [references/storage-state.md](references/storage-state.md)
-* **Test generation (plan / generate / heal)** [references/test-generation.md](references/test-generation.md)
-* **Tracing** [references/tracing.md](references/tracing.md)
-* **Video recording** [references/video-recording.md](references/video-recording.md)
-* **Inspecting element attributes** [references/element-attributes.md](references/element-attributes.md)
+* **Correr y depurar pruebas de Playwright** [references/playwright-tests.md](references/playwright-tests.md)
+* **Simular solicitudes** [references/request-mocking.md](references/request-mocking.md)
+* **Ejecutar código de Playwright** [references/running-code.md](references/running-code.md)
+* **Administrar sesiones del navegador** [references/session-management.md](references/session-management.md)
+* **Estado de almacenamiento (cookies, localStorage)** [references/storage-state.md](references/storage-state.md)
+* **Generación de pruebas (planificar / generar / reparar)** [references/test-generation.md](references/test-generation.md)
+* **Trazas (tracing)** [references/tracing.md](references/tracing.md)
+* **Grabación de video** [references/video-recording.md](references/video-recording.md)
+* **Inspeccionar atributos de elementos** [references/element-attributes.md](references/element-attributes.md)

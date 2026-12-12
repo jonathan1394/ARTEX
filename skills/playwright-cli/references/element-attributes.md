@@ -1,23 +1,23 @@
-# Inspecting Element Attributes
+# Inspeccionar atributos de elementos
 
-When the snapshot doesn't show an element's `id`, `class`, `data-*` attributes, or other DOM properties, use `eval` to inspect them.
+Cuando el snapshot no muestra el `id`, la `class`, los atributos `data-*` u otras propiedades del DOM de un elemento, usa `eval` para consultarlos.
 
-## Examples
+## Ejemplos
 
 ```bash
 playwright-cli snapshot
-# snapshot shows a button as e7 but doesn't reveal its id or data attributes
+# el snapshot muestra un botón como e7, pero no su id ni sus atributos data
 
-# get the element's id
+# obtiene el id del elemento
 playwright-cli eval "el => el.id" e7
 
-# get all CSS classes
+# obtiene todas las clases CSS
 playwright-cli eval "el => el.className" e7
 
-# get a specific attribute
+# obtiene un atributo concreto
 playwright-cli eval "el => el.getAttribute('data-testid')" e7
 playwright-cli eval "el => el.getAttribute('aria-label')" e7
 
-# get a computed style property
+# obtiene una propiedad de estilo calculada
 playwright-cli eval "el => getComputedStyle(el).display" e7
 ```

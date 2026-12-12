@@ -1,225 +1,225 @@
-# Browser Session Management
+# Administrar sesiones del navegador
 
-Run multiple isolated browser sessions concurrently with state persistence.
+Corre varias sesiones de navegador aisladas al mismo tiempo, con estado persistente.
 
-## Named Browser Sessions
+## Sesiones de navegador con nombre
 
-Use `-s` flag to isolate browser contexts:
+Usa la opción `-s` para aislar los contextos del navegador:
 
 ```bash
-# Browser 1: Authentication flow
+# navegador 1: flujo de autenticación
 playwright-cli -s=auth open https://app.example.com/login
 
-# Browser 2: Public browsing (separate cookies, storage)
+# navegador 2: navegación pública (cookies y almacenamiento separados)
 playwright-cli -s=public open https://example.com
 
-# Commands are isolated by browser session
+# los comandos quedan aislados por sesión de navegador
 playwright-cli -s=auth fill e1 "user@example.com"
 playwright-cli -s=public snapshot
 ```
 
-## Browser Session Isolation Properties
+## Qué aísla cada sesión
 
-Each browser session has independent:
+Cada sesión de navegador tiene, por separado:
 - Cookies
 - LocalStorage / SessionStorage
 - IndexedDB
-- Cache
-- Browsing history
-- Open tabs
+- Caché
+- Historial de navegación
+- Pestañas abiertas
 
-## Browser Session Commands
+## Comandos de sesiones
 
 ```bash
-# List all browser sessions
+# lista todas las sesiones de navegador
 playwright-cli list
 
-# Stop a browser session (close the browser)
-playwright-cli close                # stop the default browser
-playwright-cli -s=mysession close   # stop a named browser
+# detiene una sesión (cierra el navegador)
+playwright-cli close                # detiene el navegador predeterminado
+playwright-cli -s=mysession close   # detiene un navegador con nombre
 
-# Stop all browser sessions
+# detiene todas las sesiones
 playwright-cli close-all
 
-# Forcefully kill all daemon processes (for stale/zombie processes)
+# mata a la fuerza todos los procesos daemon (para procesos colgados o zombis)
 playwright-cli kill-all
 
-# Delete browser session user data (profile directory)
-playwright-cli delete-data                # delete default browser data
-playwright-cli -s=mysession delete-data   # delete named browser data
+# borra los datos de usuario de la sesión (directorio del perfil)
+playwright-cli delete-data                # borra los datos del navegador predeterminado
+playwright-cli -s=mysession delete-data   # borra los datos de un navegador con nombre
 ```
 
-## Environment Variable
+## Variable de entorno
 
-Set a default browser session name via environment variable:
+Define un nombre de sesión predeterminado con una variable de entorno:
 
 ```bash
 export PLAYWRIGHT_CLI_SESSION="mysession"
-playwright-cli open example.com  # Uses "mysession" automatically
+playwright-cli open example.com  # usa "mysession" automáticamente
 ```
 
-## Common Patterns
+## Patrones habituales
 
-### Concurrent Scraping
+### Extracción en paralelo
 
 ```bash
 #!/bin/bash
-# Scrape multiple sites concurrently
+# extrae datos de varios sitios en paralelo
 
-# Start all browsers
+# arranca todos los navegadores
 playwright-cli -s=site1 open https://site1.com &
 playwright-cli -s=site2 open https://site2.com &
 playwright-cli -s=site3 open https://site3.com &
 wait
 
-# Take snapshots from each
+# toma un snapshot de cada uno
 playwright-cli -s=site1 snapshot
 playwright-cli -s=site2 snapshot
 playwright-cli -s=site3 snapshot
 
-# Cleanup
+# limpieza
 playwright-cli close-all
 ```
 
-### A/B Testing Sessions
+### Sesiones para pruebas A/B
 
 ```bash
-# Test different user experiences
+# prueba distintas experiencias de usuario
 playwright-cli -s=variant-a open "https://app.com?variant=a"
 playwright-cli -s=variant-b open "https://app.com?variant=b"
 
-# Compare
+# compara
 playwright-cli -s=variant-a screenshot
 playwright-cli -s=variant-b screenshot
 ```
 
-### Persistent Profile
+### Perfil persistente
 
-By default, browser profile is kept in memory only. Use `--persistent` flag on `open` to persist the browser profile to disk:
+Por defecto, el perfil del navegador vive solo en memoria. Usa la opción `--persistent` en `open` para guardarlo en disco:
 
 ```bash
-# Use persistent profile (auto-generated location)
+# usa un perfil persistente (ubicación generada automáticamente)
 playwright-cli open https://example.com --persistent
 
-# Use persistent profile with custom directory
+# usa un perfil persistente en un directorio propio
 playwright-cli open https://example.com --profile=/path/to/profile
 ```
 
-## Attaching to a Running Browser
+## Conectarse a un navegador en ejecución
 
-Use `attach` to connect to a browser that is already running, instead of launching a new one.
+Usa `attach` para conectarte a un navegador que ya está abierto, en vez de lanzar uno nuevo.
 
-### Attach by channel name
+### Conexión por nombre de canal
 
-Connect to a running Chrome or Edge instance by its channel name. The browser must have remote debugging enabled — navigate to `chrome://inspect/#remote-debugging` in the target browser and check "Allow remote debugging for this browser instance".
+Conéctate a una instancia de Chrome o Edge en ejecución por su nombre de canal. El navegador tiene que tener habilitada la depuración remota: abre `chrome://inspect/#remote-debugging` en ese navegador y marca "Allow remote debugging for this browser instance".
 
 ```bash
-# Attach to Chrome
+# se conecta a Chrome
 playwright-cli attach --cdp=chrome
 
-# Attach to Chrome Canary
+# se conecta a Chrome Canary
 playwright-cli attach --cdp=chrome-canary
 
-# Attach to Microsoft Edge
+# se conecta a Microsoft Edge
 playwright-cli attach --cdp=msedge
 
-# Attach to Edge Dev
+# se conecta a Edge Dev
 playwright-cli attach --cdp=msedge-dev
 ```
 
-Supported channels: `chrome`, `chrome-beta`, `chrome-dev`, `chrome-canary`, `msedge`, `msedge-beta`, `msedge-dev`, `msedge-canary`.
+Canales admitidos: `chrome`, `chrome-beta`, `chrome-dev`, `chrome-canary`, `msedge`, `msedge-beta`, `msedge-dev`, `msedge-canary`.
 
-When `--session` is not provided, the session is named after the channel (e.g. `--cdp=msedge` creates a session called `msedge`), so parallel attaches to Chrome and Edge don't collide on `default`. Pass `--session=<name>` to override.
+Si no indicas `--session`, la sesión toma el nombre del canal (p. ej., `--cdp=msedge` crea una sesión llamada `msedge`), así las conexiones en paralelo a Chrome y Edge no chocan en `default`. Usa `--session=<nombre>` para cambiarlo.
 
-### Attach via CDP endpoint
+### Conexión mediante un endpoint CDP
 
-Connect to a browser that exposes a Chrome DevTools Protocol endpoint:
+Conéctate a un navegador que expone un endpoint del Chrome DevTools Protocol:
 
 ```bash
 playwright-cli attach --cdp=http://localhost:9222
 ```
 
-### Attach via browser extension
+### Conexión mediante la extensión del navegador
 
-Connect to a browser with the Playwright extension installed:
+Conéctate a un navegador que tiene instalada la extensión de Playwright:
 
 ```bash
 playwright-cli attach --extension
 ```
 
-### Detach
+### Desconectarse
 
-Tear down an attached session without affecting the external browser:
+Cierra una sesión conectada sin afectar al navegador externo:
 
 ```bash
-# Detach the default attached session
+# se desconecta de la sesión conectada predeterminada
 playwright-cli detach
 
-# Detach a specific attached session
+# se desconecta de una sesión conectada concreta
 playwright-cli -s=msedge detach
 ```
 
-`detach` only works on sessions created via `attach`. For sessions created via `open`, use `close`.
+`detach` solo funciona con sesiones creadas con `attach`. Para las creadas con `open`, usa `close`.
 
-## Default Browser Session
+## Sesión de navegador predeterminada
 
-When `-s` is omitted, commands use the default browser session:
+Si omites `-s`, los comandos usan la sesión predeterminada:
 
 ```bash
-# These use the same default browser session
+# todos usan la misma sesión predeterminada
 playwright-cli open https://example.com
 playwright-cli snapshot
-playwright-cli close  # Stops default browser
+playwright-cli close  # detiene el navegador predeterminado
 ```
 
-## Browser Session Configuration
+## Configuración de la sesión
 
-Configure a browser session with specific settings when opening:
+Configura una sesión con opciones concretas al abrirla:
 
 ```bash
-# Open with config file
+# abre con un archivo de configuración
 playwright-cli open https://example.com --config=.playwright/my-cli.json
 
-# Open with specific browser
+# abre con un navegador concreto
 playwright-cli open https://example.com --browser=firefox
 
-# Open in headed mode
+# abre con ventana visible (headed)
 playwright-cli open https://example.com --headed
 
-# Open with persistent profile
+# abre con perfil persistente
 playwright-cli open https://example.com --persistent
 ```
 
-## Best Practices
+## Buenas prácticas
 
-### 1. Name Browser Sessions Semantically
+### 1. Pon nombres con significado a las sesiones
 
 ```bash
-# GOOD: Clear purpose
+# BIEN: propósito claro
 playwright-cli -s=github-auth open https://github.com
 playwright-cli -s=docs-scrape open https://docs.example.com
 
-# AVOID: Generic names
+# EVITA: nombres genéricos
 playwright-cli -s=s1 open https://github.com
 ```
 
-### 2. Always Clean Up
+### 2. Limpia siempre al terminar
 
 ```bash
-# Stop browsers when done
+# detén los navegadores al terminar
 playwright-cli -s=auth close
 playwright-cli -s=scrape close
 
-# Or stop all at once
+# o detenlos todos juntos
 playwright-cli close-all
 
-# If browsers become unresponsive or zombie processes remain
+# si los navegadores dejan de responder o quedan procesos zombis
 playwright-cli kill-all
 ```
 
-### 3. Delete Stale Browser Data
+### 3. Borra los datos de navegador viejos
 
 ```bash
-# Remove old browser data to free disk space
+# borra datos viejos del navegador para liberar espacio en disco
 playwright-cli -s=oldsession delete-data
 ```

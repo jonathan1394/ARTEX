@@ -1,93 +1,93 @@
-# Tracing
+# Trazas (tracing)
 
-Capture detailed execution traces for debugging and analysis. Traces include DOM snapshots, screenshots, network activity, and console logs.
+Captura trazas detalladas de la ejecución para depurar y analizar. Las trazas incluyen snapshots del DOM, capturas de pantalla, actividad de red y mensajes de la consola.
 
-## Basic Usage
+## Uso básico
 
 ```bash
-# Start trace recording
+# empieza a grabar la traza
 playwright-cli tracing-start
 
-# Perform actions
+# haz las acciones
 playwright-cli open https://example.com
 playwright-cli click e1
 playwright-cli fill e2 "test"
 
-# Stop trace recording
+# detiene la grabación de la traza
 playwright-cli tracing-stop
 ```
 
-## Trace Output Files
+## Archivos que genera la traza
 
-When you start tracing, Playwright creates a `traces/` directory with several files:
+Al empezar una traza, Playwright crea un directorio `traces/` con varios archivos:
 
 ### `trace-{timestamp}.trace`
 
-**Action log** - The main trace file containing:
-- Every action performed (clicks, fills, navigations)
-- DOM snapshots before and after each action
-- Screenshots at each step
-- Timing information
-- Console messages
-- Source locations
+**Registro de acciones**: el archivo principal de la traza, que contiene:
+- Cada acción realizada (clics, completado de campos, navegaciones)
+- Snapshots del DOM antes y después de cada acción
+- Capturas de pantalla de cada paso
+- Información de tiempos
+- Mensajes de la consola
+- Ubicaciones en el código fuente
 
 ### `trace-{timestamp}.network`
 
-**Network log** - Complete network activity:
-- All HTTP requests and responses
-- Request headers and bodies
-- Response headers and bodies
-- Timing (DNS, connect, TLS, TTFB, download)
-- Resource sizes
-- Failed requests and errors
+**Registro de red**: toda la actividad de red:
+- Todas las solicitudes y respuestas HTTP
+- Encabezados y cuerpos de las solicitudes
+- Encabezados y cuerpos de las respuestas
+- Tiempos (DNS, conexión, TLS, TTFB, descarga)
+- Tamaño de los recursos
+- Solicitudes fallidas y errores
 
 ### `resources/`
 
-**Resources directory** - Cached resources:
-- Images, fonts, stylesheets, scripts
-- Response bodies for replay
-- Assets needed to reconstruct page state
+**Directorio de recursos**: recursos en caché:
+- Imágenes, fuentes, hojas de estilo, scripts
+- Cuerpos de respuesta para reproducir
+- Recursos necesarios para reconstruir el estado de la página
 
-## What Traces Capture
+## Qué capturan las trazas
 
-| Category | Details |
+| Categoría | Detalle |
 |----------|---------|
-| **Actions** | Clicks, fills, hovers, keyboard input, navigations |
-| **DOM** | Full DOM snapshot before/after each action |
-| **Screenshots** | Visual state at each step |
-| **Network** | All requests, responses, headers, bodies, timing |
-| **Console** | All console.log, warn, error messages |
-| **Timing** | Precise timing for each operation |
+| **Acciones** | Clics, completado de campos, hover, teclado, navegaciones |
+| **DOM** | Snapshot completo del DOM antes y después de cada acción |
+| **Capturas** | Estado visual en cada paso |
+| **Red** | Todas las solicitudes, respuestas, encabezados, cuerpos y tiempos |
+| **Consola** | Todos los mensajes console.log, warn y error |
+| **Tiempos** | Tiempo preciso de cada operación |
 
-## Use Cases
+## Casos de uso
 
-### Debugging Failed Actions
+### Depurar acciones que fallan
 
 ```bash
 playwright-cli tracing-start
 playwright-cli open https://app.example.com
 
-# This click fails - why?
+# este clic falla: ¿por qué?
 playwright-cli click e5
 
 playwright-cli tracing-stop
-# Open trace to see DOM state when click was attempted
+# abre la traza para ver el estado del DOM cuando se intentó el clic
 ```
 
-### Analyzing Performance
+### Analizar el rendimiento
 
 ```bash
 playwright-cli tracing-start
 playwright-cli open https://slow-site.com
 playwright-cli tracing-stop
 
-# View network waterfall to identify slow resources
+# mira la cascada de red para encontrar los recursos lentos
 ```
 
-### Capturing Evidence
+### Capturar evidencia
 
 ```bash
-# Record a complete user flow for documentation
+# graba un flujo de usuario completo para documentarlo
 playwright-cli tracing-start
 
 playwright-cli open https://app.example.com/checkout
@@ -97,43 +97,43 @@ playwright-cli fill e3 "123"
 playwright-cli click e4
 
 playwright-cli tracing-stop
-# Trace shows exact sequence of events
+# la traza muestra la secuencia exacta de eventos
 ```
 
-## Trace vs Video vs Screenshot
+## Traza, video o captura de pantalla
 
-| Feature | Trace | Video | Screenshot |
+| Característica | Traza | Video | Captura |
 |---------|-------|-------|------------|
-| **Format** | .trace file | .webm video | .png/.jpeg image |
-| **DOM inspection** | Yes | No | No |
-| **Network details** | Yes | No | No |
-| **Step-by-step replay** | Yes | Continuous | Single frame |
-| **File size** | Medium | Large | Small |
-| **Best for** | Debugging | Demos | Quick capture |
+| **Formato** | archivo .trace | video .webm | imagen .png/.jpeg |
+| **Inspección del DOM** | Sí | No | No |
+| **Detalle de red** | Sí | No | No |
+| **Reproducción paso a paso** | Sí | Continua | Un solo cuadro |
+| **Tamaño** | Mediano | Grande | Chico |
+| **Ideal para** | Depurar | Demostraciones | Capturas rápidas |
 
-## Best Practices
+## Buenas prácticas
 
-### 1. Start Tracing Before the Problem
+### 1. Empieza la traza antes del problema
 
 ```bash
-# Trace the entire flow, not just the failing step
+# traza todo el flujo, no solo el paso que falla
 playwright-cli tracing-start
 playwright-cli open https://example.com
-# ... all steps leading to the issue ...
+# ... todos los pasos que llevan al problema ...
 playwright-cli tracing-stop
 ```
 
-### 2. Clean Up Old Traces
+### 2. Borra las trazas viejas
 
-Traces can consume significant disk space:
+Las trazas pueden ocupar mucho espacio en disco:
 
 ```bash
-# Remove traces older than 7 days
+# borra las trazas de más de 7 días
 find .playwright-cli/traces -mtime +7 -delete
 ```
 
-## Limitations
+## Limitaciones
 
-- Traces add overhead to automation
-- Large traces can consume significant disk space
-- Some dynamic content may not replay perfectly
+- Las trazas hacen más lenta la automatización
+- Las trazas grandes pueden ocupar mucho espacio en disco
+- Algunos contenidos dinámicos pueden no reproducirse con exactitud

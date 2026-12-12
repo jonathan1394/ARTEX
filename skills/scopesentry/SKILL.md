@@ -1,82 +1,85 @@
-## name: scopesentry-mcp  
-description: Manage the security-scanning platform (projects, tasks, templates, assets, nodes) via the ScopeSentry MCP. Use when the user mentions ScopeSentry, MCP, API Key, scan tasks, or asset queries.  
+---
+name: scopesentry
+description: Administra la plataforma de escaneo de seguridad ScopeSentry (proyectos, tareas, plantillas, activos y nodos) a través de su MCP. Úsala cuando el usuario mencione ScopeSentry, el MCP, una API Key, tareas de escaneo o consultas de activos.
+mcps: ScopeSentry
+---
 
-# ScopeSentry MCP User Guide  
+# Guía de uso del MCP de ScopeSentry
 
-For users of a **deployed ScopeSentry instance**. Connect to the platform with Cursor (or any other MCP client) without needing local source code.  
+Para usuarios con una **instancia de ScopeSentry ya desplegada**. Permite conectarse a la plataforma desde Cursor (o cualquier otro cliente MCP) sin necesidad del código fuente.
 
-## 1. Preparation  
+## 1. Preparación
 
-### 1.1 Verify Service Accessibility  
+### 1.1 Verificar que el servicio sea accesible
 
-- Default web UI: `http://<host>`  
-- MCP endpoint: `http://<host>/mcp` (if a reverse/proxy is in front, use the actual `/mcp` address)  
+- Interfaz web predeterminada: `http://<host>`
+- Endpoint del MCP: `http://<host>/mcp` (si hay un proxy inverso delante, usa la dirección `/mcp` real)
 
-### 1.2 Create API Key  
+### 1.2 Crear una API Key
 
-1. Log in to the ScopeSentry web UI in a browser.  
-2. Open the **API Key** management page and create a key (or use the admin-provided endpoint).  
-3. Save the returned `ssk_...` string (**shown only once**).  
+1. Inicia sesión en la interfaz web de ScopeSentry desde un navegador.
+2. Abre la página de administración de **API Key** y crea una clave (o usa el endpoint que te indique el administrador).
+3. Guarda la cadena `ssk_...` que devuelve (**se muestra una sola vez**).
 
-### 1.3 Configure Cursor MCP  
+### 1.3 Configurar el MCP en Cursor
 
-Cursor → Settings → MCP → Add Server:  
+Cursor → Settings → MCP → Add Server:
 
 ```json
 {
   "mcpServers": {
     "scopesentry": {
-      "url": "http://<your-host>:8082/mcp",
+      "url": "http://<tu-host>:8082/mcp",
       "headers": {
-        "X-API-Key": "ssk_<your-key>"
+        "X-API-Key": "ssk_<tu-clave>"
       }
     }
   }
 }
 ```
 
-You can also use: `Authorization: Bearer ssk_<your-key>`  
+También puedes usar: `Authorization: Bearer ssk_<tu-clave>`
 
-After configuring, restart or reload MCP in Cursor and verify that tools such as `list_projects`, `list_assets`, etc., appear in the tool list.  
+Después de configurarlo, reinicia o recarga el MCP en Cursor y comprueba que en la lista de herramientas aparezcan `list_projects`, `list_assets`, etc.
 
----  
+---
 
-## 2. Tool Overview  
+## 2. Resumen de herramientas
 
-| Tool                     | Purpose |
+| Herramienta              | Para qué sirve |
 | ------------------------ | -------------------------------------------------------------- |
-| `list_projects`          | Project tree grouped by tags (includes project IDs) |
-| `list_projects_data`     | Paginated project list, searchable by name |
-| `get_project`            | Project details |
-| `create_project`         | Create a new project |
-| `list_tasks`             | Scan task list |
-| `get_task`               | Task details |
-| `list_scan_templates`    | Scan template list |
-| `get_scan_template`      | Template details |
-| `list_plugin_modules`    | Scan pipeline module names |
-| `list_plugins`           | Available plugins (includes hash and default parameters) |
-| `create_scan_template`   | Create a scan template |
-| `create_scan_task`       | Create a scan task |
-| `list_assets`            | Query various assets (paginated list) |
-| `count_assets`           | Count assets (`/api/assets/common/total`) |
-| `get_asset_detail`       | Asset or vulnerability details |
-| `add_asset_tag`          | Add a tag to an asset |
-| `list_nodes`             | Scan node list |
+| `list_projects`          | Árbol de proyectos agrupados por etiqueta (incluye los ID) |
+| `list_projects_data`     | Lista paginada de proyectos, con búsqueda por nombre |
+| `get_project`            | Detalle de un proyecto |
+| `create_project`         | Crea un proyecto |
+| `list_tasks`             | Lista de tareas de escaneo |
+| `get_task`               | Detalle de una tarea |
+| `list_scan_templates`    | Lista de plantillas de escaneo |
+| `get_scan_template`      | Detalle de una plantilla |
+| `list_plugin_modules`    | Nombres de los módulos del flujo de escaneo |
+| `list_plugins`           | Plugins disponibles (incluye el hash y los parámetros predeterminados) |
+| `create_scan_template`   | Crea una plantilla de escaneo |
+| `create_scan_task`       | Crea una tarea de escaneo |
+| `list_assets`            | Consulta activos de distintos tipos (lista paginada) |
+| `count_assets`           | Cuenta activos (`/api/assets/common/total`) |
+| `get_asset_detail`       | Detalle de un activo o una vulnerabilidad |
+| `add_asset_tag`          | Agrega una etiqueta a un activo |
+| `list_nodes`             | Lista de nodos de escaneo |
 
-Tool parameters follow the MCP tool schema. The `search` and `filter` syntax for `list_assets` / `count_assets` is identical; read the `list_assets` description before querying assets.  
+Los parámetros siguen el schema de cada herramienta del MCP. La sintaxis de `search` y `filter` es la misma en `list_assets` y `count_assets`: lee la descripción de `list_assets` antes de consultar activos.
 
-Use `count_assets` when you only need the total number (matches the web pagination total endpoint) instead of paging through `list_assets`.  
+Si solo necesitas el total, usa `count_assets` (coincide con el endpoint del total de la paginación web) en vez de recorrer las páginas de `list_assets`.
 
----  
+---
 
-## 3. Common Workflows  
+## 3. Flujos habituales
 
-### 3.1 Query Assets by Project  
+### 3.1 Consultar activos de un proyecto
 
-When the user or context already has a project condition, include `filter.project` to narrow the scope and avoid slow responses caused by cross-project data. If no specific project is known, the filter can be omitted.  
+Si el usuario o el contexto ya indican un proyecto, incluye `filter.project` para acotar la búsqueda y evitar respuestas lentas por datos de otros proyectos. Si no se conoce un proyecto concreto, se puede omitir el filtro.
 
-1. Use `list_projects` or `list_projects_data` to obtain the target project's **ObjectID** (`id` / `children[].value`).  
-2. Call `list_assets` with `filter.project` (**must be the ID, not the project’s Chinese name**).  
+1. Usa `list_projects` o `list_projects_data` para obtener el **ObjectID** del proyecto (`id` / `children[].value`).
+2. Llama a `list_assets` con `filter.project` (**tiene que ser el ID, no el nombre del proyecto**).
 
 ```json
 {
@@ -85,152 +88,152 @@ When the user or context already has a project condition, include `filter.projec
   "pageSize": 20,
   "search": "domain=^example.com",
   "filter": {
-    "project": ["<ProjectObjectID>"]
+    "project": ["<ObjectIDDelProyecto>"]
   }
 }
 ```
 
-### 3.2 Create a Scan Task  
+### 3.2 Crear una tarea de escaneo
 
-1. Use `list_nodes` to get the names of online nodes.  
-2. Use `list_scan_templates` or `create_scan_template` to obtain the template **ObjectID**.  
-3. Call `create_scan_task`: `name` and `node` are required; `template` must be the template ID (not the name).  
+1. Usa `list_nodes` para obtener los nombres de los nodos en línea.
+2. Usa `list_scan_templates` o `create_scan_template` para obtener el **ObjectID** de la plantilla.
+3. Llama a `create_scan_task`: `name` y `node` son obligatorios; `template` tiene que ser el ID de la plantilla (no el nombre).
 
-**Target source `targetSource` (identical to the web UI):**  
+**Origen de los objetivos, `targetSource` (igual que en la interfaz web):**
 
-| targetSource | Description | Required parameters |
+| targetSource | Descripción | Parámetros obligatorios |
 | ------------ | ----------- | ------------------- |
-| `general`    | Directly input targets | `target` |
-| `project`    | Read targets from a project | `project` (array of project ObjectIDs) |
-| `asset`      | Search the web asset library | `search`; optional `project`, `filter`, `targetNumber` |
-| `RootDomain` | Search the root-domain library | `search`; optional `project`, `filter`, `targetNumber` |
-| `subdomain`  | Search the subdomain library | `search`; optional `project`, `filter`, `targetNumber` |
-| `UrlScan`    | Search URL scan results | `search`; optional `project`, `filter`, `targetNumber` |
-| `*Source` (e.g., `subdomainSource`) | Create from asset page “selected / searched” | Use `search` when `targetTp=search`; use `targetIds` when `targetTp=select` |
+| `general`    | Objetivos escritos directamente | `target` |
+| `project`    | Lee los objetivos de un proyecto | `project` (array de ObjectID de proyectos) |
+| `asset`      | Busca en la biblioteca de activos web | `search`; opcionales `project`, `filter`, `targetNumber` |
+| `RootDomain` | Busca en la biblioteca de dominios raíz | `search`; opcionales `project`, `filter`, `targetNumber` |
+| `subdomain`  | Busca en la biblioteca de subdominios | `search`; opcionales `project`, `filter`, `targetNumber` |
+| `UrlScan`    | Busca en los resultados del escaneo de URL | `search`; opcionales `project`, `filter`, `targetNumber` |
+| `*Source` (p. ej., `subdomainSource`) | Crea desde la página de activos, con lo «seleccionado» o lo «buscado» | Con `targetTp=search` usa `search`; con `targetTp=select` usa `targetIds` |
 
-**Example: Direct root-domain scan:**  
+**Ejemplo: escaneo directo de dominios raíz:**
 
 ```json
 {
-  "name": "example-subdomain-collection",
+  "name": "ejemplo-recoleccion-subdominios",
   "node": ["node-1"],
-  "template": "<TemplateObjectID>",
+  "template": "<ObjectIDDeLaPlantilla>",
   "targetSource": "general",
   "target": "example.com\nfoo.com",
-  "project": ["<ProjectObjectID>"]
+  "project": ["<ObjectIDDelProyecto>"]
 }
 ```
 
-**Example: Follow-up scan from subdomain library (filter by previous task name):**  
+**Ejemplo: escaneo posterior sobre la biblioteca de subdominios (filtrado por el nombre de la tarea anterior):**
 
 ```json
 {
-  "name": "example-ports-and-vulns",
+  "name": "ejemplo-puertos-y-vulnerabilidades",
   "node": ["node-1"],
-  "template": "<FollowUpModuleTemplateObjectID>",
+  "template": "<ObjectIDDeLaPlantillaDeModulosPosteriores>",
   "targetSource": "subdomain",
-  "search": "task==\"example-subdomain-collection\"",
-  "project": ["<ProjectObjectID>"]
+  "search": "task==\"ejemplo-recoleccion-subdominios\"",
+  "project": ["<ObjectIDDelProyecto>"]
 }
 ```
 
-### 3.3 Full Information Gathering for a Root Domain (Recommended Two-Stage)  
+### 3.3 Recolección completa de un dominio raíz (se recomienda en dos etapas)
 
-When the input is a **root domain** and you need comprehensive data collection, split the scan into two phases rather than running the entire pipeline at once.  
+Si la entrada es un **dominio raíz** y necesitas recolectar todo, divide el escaneo en dos etapas en vez de correr el flujo completo de una vez.
 
-**Why:** Distributed tasks are dispatched per **single target**. If a node receives a root domain, the subdomains discovered on that node will also be processed by the same node, leading to load imbalance, slower speed, and higher error rates.  
+**Por qué:** las tareas distribuidas se reparten por **objetivo individual**. Si un nodo recibe un dominio raíz, los subdominios que descubra los procesa ese mismo nodo. Eso desequilibra la carga, hace todo más lento y aumenta los errores.
 
-**Best practice:**  
+**Buena práctica:**
 
-1. **Phase 1: Subdomain collection only**  
-   - `targetSource`: `general`  
-   - `target`: all root domains (one per line)  
-   - Template: enable only `SubdomainScan` and `SubdomainSecurity` (subdomain discovery + takeover)  
-   - Use `get_task` to wait for completion  
+1. **Etapa 1: solo recolección de subdominios**
+   - `targetSource`: `general`
+   - `target`: todos los dominios raíz (uno por línea)
+   - Plantilla: activa solo `SubdomainScan` y `SubdomainSecurity` (descubrimiento de subdominios + toma de control)
+   - Usa `get_task` para esperar a que termine
 
-2. **Phase 2: Subsequent modules**  
-   - `targetSource`: `subdomain`  
-   - `search`: `task=="<Phase 1 task name>"` (exact match)  
-   - Optional `project` to narrow scope  
-   - Template: port scanning, asset mapping, vulnerability scanning, etc. (may omit `SubdomainScan`)  
-   - Subdomains are distributed as independent targets across nodes, improving parallel efficiency  
+2. **Etapa 2: módulos posteriores**
+   - `targetSource`: `subdomain`
+   - `search`: `task=="<nombre de la tarea de la etapa 1>"` (coincidencia exacta)
+   - `project` opcional para acotar
+   - Plantilla: escaneo de puertos, mapeo de activos, escaneo de vulnerabilidades, etc. (puede omitir `SubdomainScan`)
+   - Los subdominios se reparten entre los nodos como objetivos independientes, lo que mejora el paralelismo
 
-The same effect can be achieved via the web UI: filter the “subdomain” asset page by task name and click “Create task from subdomains”.  
+Lo mismo se puede hacer desde la interfaz web: filtra la página de activos «subdominio» por nombre de tarea y pulsa «Crear tarea a partir de los subdominios».
 
 ```mermaid
 flowchart LR
-    A[Root-domain list] --> B[Phase 1: general + SubdomainScan]
-    B --> C[Subdomains stored]
-    C --> D[Phase 2: subdomain + task==Phase 1 task name]
-    D --> E[Port / asset / vulnerability modules]
+    A[Lista de dominios raíz] --> B[Etapa 1: general + SubdomainScan]
+    B --> C[Subdominios guardados]
+    C --> D[Etapa 2: subdomain + task==nombre de la tarea de la etapa 1]
+    D --> E[Módulos de puertos / activos / vulnerabilidades]
 ```
 
-### 3.4 Create a Scan Template  
+### 3.4 Crear una plantilla de escaneo
 
-1. Call `list_plugin_modules` → obtain module names.  
-2. Call `list_plugins` (optionally filter by `module`) → get each plugin’s `hash` and default `parameter`.  
-3. Call `create_scan_template` and use the `modules` field to specify “module → array of plugin hashes”.  
+1. Llama a `list_plugin_modules` → obtén los nombres de los módulos.
+2. Llama a `list_plugins` (opcionalmente filtrado por `module`) → obtén el `hash` y el `parameter` predeterminado de cada plugin.
+3. Llama a `create_scan_template` e indica en el campo `modules` «módulo → array de hashes de plugins».
 
----  
+---
 
-## 4. Asset Query (`list_assets` / `count_assets`)  
+## 4. Consulta de activos (`list_assets` / `count_assets`)
 
-`count_assets` shares the same `asset_type`, `search`, and `filter` fields as `list_assets` and returns `{ "total": N }`, matching the web endpoint `/api/assets/common/total`.  
+`count_assets` usa los mismos campos `asset_type`, `search` y `filter` que `list_assets` y devuelve `{ "total": N }`, igual que el endpoint web `/api/assets/common/total`.
 
 ```json
 {
   "asset_type": "subdomain",
-  "search": "task==\"SomeTaskName\"",
-  "filter": { "project": ["<ProjectObjectID>"] }
+  "search": "task==\"NombreDeUnaTarea\"",
+  "filter": { "project": ["<ObjectIDDelProyecto>"] }
 }
 ```
 
-**Performance tips (apply to both `list_assets` and `count_assets`):**  
-- When a project condition is available, always use `filter.project` to reduce the search space.  
-- In `search`, use `==` (exact) or `^` (prefix) on indexed fields (see section 4.3) rather than the fuzzy `=` operator, which bypasses indexes and can be slow on large tables.  
-- If no project context exists, do not force a project filter.  
+**Consejos de rendimiento (valen para `list_assets` y `count_assets`):**
+- Si hay un proyecto indicado, usa siempre `filter.project` para reducir el espacio de búsqueda.
+- En `search`, usa `==` (exacto) o `^` (prefijo) sobre campos indexados (ver la sección 4.3) en vez del operador aproximado `=`, que no usa índices y puede ser lento en tablas grandes.
+- Si no hay contexto de proyecto, no fuerces un filtro de proyecto.
 
-Supported `filter.project` types are listed in the table of section 4.4.  
+Los tipos que admiten `filter.project` están en la tabla de la sección 4.4.
 
-### 4.1 Asset Types (`asset_type`)  
+### 4.1 Tipos de activo (`asset_type`)
 
-- `asset`, `RootDomain`, `subdomain`, `app`, `mp`, `UrlScan`, `SensitiveResult`, `DirScanResult`, `crawler`, `vulnerability`, `PageMonitoring`, `IPAsset`, `SubdomainTakerResult`  
+- `asset`, `RootDomain`, `subdomain`, `app`, `mp`, `UrlScan`, `SensitiveResult`, `DirScanResult`, `crawler`, `vulnerability`, `PageMonitoring`, `IPAsset`, `SubdomainTakerResult`
 
-Aliases (examples): `web` → `asset`, `vuln` → `vulnerability`, `ip` → `IPAsset`, `url` → `UrlScan`.  
+Alias (ejemplos): `web` → `asset`, `vuln` → `vulnerability`, `ip` → `IPAsset`, `url` → `UrlScan`.
 
-### 4.2 Parameter Summary  
+### 4.2 Resumen de parámetros
 
-| Parameter | Meaning |
+| Parámetro | Significado |
 | --------- | --------------------------------------------------- |
-| `pageIndex` / `pageSize` | Pagination, defaults 1 / 20 |
-| `search` | Search expression (see next section) |
-| `filter` | Exact-match JSON filter (see next section) |
-| `sort` | Only supported by **UrlScan** and **DirScanResult** (sort by `length`) |
-| `sid` | Only for **SensitiveResult**: name of the sensitivity rule |
+| `pageIndex` / `pageSize` | Paginación; valores predeterminados 1 / 20 |
+| `search` | Expresión de búsqueda (ver la sección siguiente) |
+| `filter` | Filtro JSON de coincidencia exacta (ver la sección siguiente) |
+| `sort` | Solo lo admiten **UrlScan** y **DirScanResult** (orden por `length`) |
+| `sid` | Solo para **SensitiveResult**: nombre de la regla de sensibilidad |
 
-`search` and `filter` **can be used together**.  
+`search` y `filter` **se pueden usar juntos**.
 
-### 4.3 `search` Expression  
+### 4.3 Expresión `search`
 
-Custom DSL ( **not SQL** ):  
+Lenguaje propio (**no es SQL**):
 
-| Operator | Meaning | Index usage | Example |
+| Operador | Significado | Usa índice | Ejemplo |
 | -------- | ------- | ----------- | ------- |
-| `=`  | Fuzzy (regex) match | No index | `domain=example` |
-| `==` | Exact match | **Uses index** | `port==443` |
-| `!=` | Not equal | - | `port!="80"` |
-| `&&` | AND | - | `domain==example.com && port==443` |
-| `||` | OR | - | `title=admin || body=login` |
+| `=`  | Coincidencia aproximada (regex) | No | `domain=example` |
+| `==` | Coincidencia exacta | **Sí** | `port==443` |
+| `!=` | Distinto de | - | `port!="80"` |
+| `&&` | Y | - | `domain==example.com && port==443` |
+| `\|\|` | O | - | `title=admin \|\| body=login` |
 
-**Indexable fields:** `domain`, `ip`, `port`, `title`, etc. Only **`==`** or **prefix `^`** (e.g., `domain=^example.com`) can leverage indexes. The fuzzy `=` operator compiles to a regex and does **not** use indexes, which can be slow on large datasets.  
+**Campos indexables:** `domain`, `ip`, `port`, `title`, etc. Solo **`==`** o el **prefijo `^`** (p. ej., `domain=^example.com`) aprovechan los índices. El operador aproximado `=` se convierte en una regex y **no** usa índices, así que puede ser lento con muchos datos.
 
-**Common searchable fields for all types:** `tag`, `task` (task name), `rootDomain`.  
+**Campos de búsqueda comunes a todos los tipos:** `tag`, `task` (nombre de la tarea), `rootDomain`.
 
-Do **not** place `project` in `search` (it is ignored or causes errors when combined with `&&`). Use `filter.project` instead.  
+**No** pongas `project` en `search` (se ignora o da error si se combina con `&&`). Usa `filter.project`.
 
-**Typical searchable fields per asset type:**  
+**Campos de búsqueda habituales por tipo de activo:**
 
-| asset_type | Fields |
+| asset_type | Campos |
 | ---------- | ------------------------------------------------------------ |
 | asset | domain, ip, port, service, app, title, statuscode, icon, banner, type, body, header |
 | RootDomain | domain, icp, company |
@@ -246,42 +249,42 @@ Do **not** place `project` in `search` (it is ignored or causes errors when comb
 | IPAsset | ip, domain, port, service, webServer, app |
 | SubdomainTakerResult | domain, value, type, response |
 
-**Search examples:**  
+**Ejemplos de búsqueda:**
 
-- `domain==www.example.com && port==443` (exact, indexed)  
-- `domain=^example.com` (prefix, indexed)  
-- `ip==192.168.1.1`  
-- `task=="SomeTaskName"`  
-- `level==high` (vulnerability)  
-- `statuscode==200` (DirScanResult)  
+- `domain==www.example.com && port==443` (exacta, con índice)
+- `domain=^example.com` (prefijo, con índice)
+- `ip==192.168.1.1`
+- `task=="NombreDeUnaTarea"`
+- `level==high` (vulnerability)
+- `statuscode==200` (DirScanResult)
 
-Use `=` only for fuzzy containment, e.g., `title=admin` (non-indexed, combine with project filter to limit scope).  
+Usa `=` solo para buscar texto contenido, p. ej., `title=admin` (sin índice; combínalo con el filtro de proyecto para acotar).
 
-### 4.4 `filter` Exact Filtering  
+### 4.4 Filtro exacto `filter`
 
-JSON object where multiple values for the same key are **OR**, different keys are **AND**.  
+Objeto JSON: varios valores de una misma clave se combinan con **O**; claves distintas, con **Y**.
 
-**When a project condition exists, prefer `filter.project`:** obtain the ObjectID via `list_projects` / `list_projects_data`. If no project info is available, omit the filter.  
+**Si hay un proyecto indicado, prefiere `filter.project`:** obtén el ObjectID con `list_projects` / `list_projects_data`. Si no hay información del proyecto, omite el filtro.
 
-| filter key | Meaning | Value format |
+| Clave de filter | Significado | Formato del valor |
 | ---------- | ------- | ------------ |
-| `project` | Belonging project | **ObjectID** (from project list) |
-| `task` | Source task | **Task name** (from `list_tasks` `name`) |
-| `port` | Port | e.g., `"443"` |
-| `service` | Service / protocol | e.g., `"https"` |
-| `app` | Application fingerprint | e.g., `"Nginx"` |
-| `icon` | Icon hash | - |
-| `statuscode` | HTTP status code | Primarily for `asset` |
-| `status` | Status | UrlScan/DirScan HTTP code; vulnerability/sensitivity handling status |
-| `level` | Vulnerability severity | `critical` / `high` / `medium` / `low` / `info` |
-| `type` | Record type | e.g., A, CNAME for subdomains |
-| `color` | Sensitivity rule color | SensitiveResult |
-| `sname` | Sensitivity rule name | SensitiveResult |
-| `tags` | Tags | - |
+| `project` | Proyecto al que pertenece | **ObjectID** (de la lista de proyectos) |
+| `task` | Tarea de origen | **Nombre de la tarea** (campo `name` de `list_tasks`) |
+| `port` | Puerto | p. ej., `"443"` |
+| `service` | Servicio / protocolo | p. ej., `"https"` |
+| `app` | Huella de la aplicación | p. ej., `"Nginx"` |
+| `icon` | Hash del ícono | - |
+| `statuscode` | Código de estado HTTP | Sobre todo para `asset` |
+| `status` | Estado | Código HTTP en UrlScan/DirScan; estado de gestión en vulnerabilidades y sensibilidad |
+| `level` | Severidad de la vulnerabilidad | `critical` / `high` / `medium` / `low` / `info` |
+| `type` | Tipo de registro | p. ej., A o CNAME en subdominios |
+| `color` | Color de la regla de sensibilidad | SensitiveResult |
+| `sname` | Nombre de la regla de sensibilidad | SensitiveResult |
+| `tags` | Etiquetas | - |
 
-**Available filter keys per asset type:**  
+**Claves de filter disponibles por tipo de activo:**
 
-| asset_type | filter keys |
+| asset_type | Claves de filter |
 | ---------- | ------------------------------------------------------------ |
 | asset | project, port, service, app, icon, statuscode, type, task, tags |
 | RootDomain | project, tags |
@@ -295,55 +298,55 @@ JSON object where multiple values for the same key are **OR**, different keys ar
 | PageMonitoring / SubdomainTakerResult | tags |
 | IPAsset | project, port, service, app |
 
-**Filter example:**  
+**Ejemplo de filtro:**
 
 ```json
-{ "project": ["<ProjectObjectID>"], "port": ["443"] }
+{ "project": ["<ObjectIDDelProyecto>"], "port": ["443"] }
 ```
 
-**Combined query example:**  
+**Ejemplo de consulta combinada:**
 
 ```json
 {
   "asset_type": "asset",
   "search": "domain=^baidu && port==443",
-  "filter": { "project": ["<ProjectObjectID>"] },
+  "filter": { "project": ["<ObjectIDDelProyecto>"] },
   "pageIndex": 1,
   "pageSize": 10
 }
 ```
 
-**Notes:**  
+**Notas:**
 
-- Prefer `filter.project` when possible; do **not** use the project’s display name.  
-- Use `==` for known values, `^` for prefix matches; avoid heavy `=` fuzzy matches on large tables.  
-- For UrlScan HTTP status, use `filter.status`; for DirScanResult you can also filter with `search` using `statuscode==200`.  
-- For SensitiveResult, filter by rule name with `search` (`sname=RuleName`) or `filter.sname`.  
+- Siempre que puedas, usa `filter.project`; **no** uses el nombre visible del proyecto.
+- Usa `==` para valores conocidos y `^` para prefijos; evita búsquedas aproximadas `=` pesadas en tablas grandes.
+- Para el estado HTTP de UrlScan, usa `filter.status`; en DirScanResult también puedes filtrar con `search` usando `statuscode==200`.
+- En SensitiveResult, filtra por nombre de regla con `search` (`sname=NombreDeLaRegla`) o con `filter.sname`.
 
-### 4.5 Sorting (`sort`)  
+### 4.5 Orden (`sort`)
 
-Only **UrlScan** and **DirScanResult** support sorting:  
+Solo **UrlScan** y **DirScanResult** admiten orden:
 
 ```json
 { "length": "ascending" }
 ```
 
-Other asset types ignore `sort` and are ordered by creation time by default.  
+Los demás tipos ignoran `sort` y se ordenan por fecha de creación.
 
----  
+---
 
-## 5. Scan Template Module Names  
+## 5. Nombres de los módulos de las plantillas
 
-`TargetHandler`, `SubdomainScan`, `SubdomainSecurity`, `PortScanPreparation`, `PortScan`, `PortFingerprint`, `AssetMapping`, `AssetHandle`, `URLScan`, `WebCrawler`, `URLSecurity`, `DirScan`, `VulnerabilityScan`, `PassiveScan`  
+`TargetHandler`, `SubdomainScan`, `SubdomainSecurity`, `PortScanPreparation`, `PortScan`, `PortFingerprint`, `AssetMapping`, `AssetHandle`, `URLScan`, `WebCrawler`, `URLSecurity`, `DirScan`, `VulnerabilityScan`, `PassiveScan`
 
----  
+---
 
-## 6. Troubleshooting  
+## 6. Solución de problemas
 
-| Symptom | Remedy |
+| Síntoma | Solución |
 | -------- | ---------------------------------------------------- |
-| No tools in MCP | Check the URL, API Key, and that ScopeSentry is running |
-| 401 / 403 | Re-create or replace the API Key |
-| Asset not found | Ensure `filter.project` uses the ObjectID; do not place `project` in `search` |
-| Template / task creation fails | `template` must be a template ObjectID; `node` must be an online node name |
-| Query is slow / hangs | Add `filter.project` when possible; use `==` or `^` on indexed fields instead of `=`; reduce `pageSize` |
+| No aparecen herramientas en el MCP | Revisa la URL, la API Key y que ScopeSentry esté funcionando |
+| 401 / 403 | Vuelve a crear o reemplaza la API Key |
+| No se encuentra el activo | Comprueba que `filter.project` use el ObjectID; no pongas `project` en `search` |
+| Falla la creación de la plantilla o la tarea | `template` tiene que ser el ObjectID de una plantilla; `node`, el nombre de un nodo en línea |
+| La consulta es lenta o se queda colgada | Agrega `filter.project` si puedes; usa `==` o `^` sobre campos indexados en vez de `=`; reduce `pageSize` |

@@ -1,29 +1,29 @@
-# Test generation (plan → generate → heal)
+# Generación de pruebas (planificar → generar → reparar)
 
-End-to-end workflow for authoring and maintaining Playwright tests with `playwright-cli`. Every `playwright-cli` action emits the equivalent Playwright TypeScript, and that generated code is the raw material for every test. The sections below can be used independently:
+Flujo de punta a punta para escribir y mantener pruebas de Playwright con `playwright-cli`. Cada acción de `playwright-cli` emite el código TypeScript de Playwright equivalente, y ese código generado es la materia prima de cada prueba. Las secciones de abajo se pueden usar por separado:
 
-- **How generation works** — the core mechanic everything else relies on: actions become TypeScript, plus how to add assertions.
-- **Plan** — explore the app, produce a spec file describing what to test.
-- **Generate** — turn a spec into Playwright test files. Update the spec if it's vague or stale.
-- **Heal** — diagnose failing tests, fix the code, reconcile the spec with reality.
+- **Cómo funciona la generación**: el mecanismo base del que depende todo lo demás: las acciones se convierten en TypeScript, y cómo agregar aserciones.
+- **Planificar**: explorar la aplicación y producir un archivo de especificación que describa qué probar.
+- **Generar**: convertir una especificación en archivos de prueba de Playwright. Actualiza la especificación si es vaga o está desactualizada.
+- **Reparar**: diagnosticar las pruebas que fallan, corregir el código y conciliar la especificación con la realidad.
 
-Plan / generate / heal lean on the same mechanic: run `npx playwright test --debug=cli` in the background, then `playwright-cli attach tw-XXXX` to drive the paused page interactively. See [playwright-tests.md](playwright-tests.md) for the debug/attach mechanics.
+Planificar, generar y reparar se apoyan en el mismo mecanismo: corre `npx playwright test --debug=cli` en segundo plano y después `playwright-cli attach tw-XXXX` para manejar la página pausada de forma interactiva. Consulta [playwright-tests.md](playwright-tests.md) para el detalle de debug/attach.
 
 ---
 
-## 0. How generation works
+## 0. Cómo funciona la generación
 
-Every action you perform with `playwright-cli` generates corresponding Playwright TypeScript code. This code appears in the output and can be copied directly into your test files.
+Cada acción que haces con `playwright-cli` genera el código TypeScript de Playwright correspondiente. Ese código aparece en la salida y se puede copiar directamente a tus archivos de prueba.
 
 ```bash
-# Start a session
+# inicia una sesión
 playwright-cli open https://example.com/login
 
-# Take a snapshot to see elements
+# toma un snapshot para ver los elementos
 playwright-cli snapshot
-# Output shows: e1 [textbox "Email"], e2 [textbox "Password"], e3 [button "Sign In"]
+# la salida muestra: e1 [textbox "Email"], e2 [textbox "Password"], e3 [button "Sign In"]
 
-# Fill form fields - generates code automatically
+# completa los campos del formulario: genera el código automáticamente
 playwright-cli fill e1 "user@example.com"
 # Ran Playwright code:
 # await page.getByRole('textbox', { name: 'Email' }).fill('user@example.com');
@@ -37,99 +37,99 @@ playwright-cli click e3
 # await page.getByRole('button', { name: 'Sign In' }).click();
 ```
 
-### Building a test file
+### Armar un archivo de prueba
 
-Collect the generated code into a Playwright test:
+Reúne el código generado en una prueba de Playwright:
 
 ```typescript
 import { test, expect } from '@playwright/test';
 
 test('login flow', async ({ page }) => {
-  // Generated code from playwright-cli session:
+  // Código generado en la sesión de playwright-cli:
   await page.goto('https://example.com/login');
   await page.getByRole('textbox', { name: 'Email' }).fill('user@example.com');
   await page.getByRole('textbox', { name: 'Password' }).fill('password123');
   await page.getByRole('button', { name: 'Sign In' }).click();
 
-  // Add assertions
+  // Agrega las aserciones
   await expect(page).toHaveURL(/.*dashboard/);
 });
 ```
 
-### Use semantic locators
+### Usa locators semánticos
 
-The generated code uses role-based locators when possible, which are more resilient:
+El código generado usa locators por rol cuando puede, que son más resistentes:
 
 ```typescript
-// Generated (good - semantic)
+// Generado (bien: semántico)
 await page.getByRole('button', { name: 'Submit' }).click();
 
-// Avoid (fragile - CSS selectors)
+// Evitar (frágil: selectores CSS)
 await page.locator('#submit-btn').click();
 ```
 
-### Explore before recording
+### Explora antes de grabar
 
-Take snapshots to understand the page structure before recording actions:
+Toma snapshots para entender la estructura de la página antes de grabar acciones:
 
 ```bash
 playwright-cli open https://example.com
 playwright-cli snapshot
-# Review the element structure
+# revisa la estructura de elementos
 playwright-cli click e5
 ```
 
-### Add assertions manually
+### Agrega las aserciones a mano
 
-Generated code captures actions but not assertions. Add expectations in your test using one of the recommended matchers:
+El código generado captura las acciones, pero no las aserciones. Agrega las expectativas en tu prueba con alguno de los matchers recomendados:
 
-- `toBeVisible()` — element is rendered and visible
-- `toHaveText(text)` — element text content matches
-- `toHaveValue(value) / toBeEmpty()` — input/select value matches
-- `toBeChecked() / toBeUnchecked()` — checkbox state matches
-- `toMatchAriaSnapshot(snapshot)` — page (or locator) matches a partial accessibility snapshot
+- `toBeVisible()`: el elemento está dibujado y visible
+- `toHaveText(text)`: el texto del elemento coincide
+- `toHaveValue(value) / toBeEmpty()`: el valor del input/select coincide
+- `toBeChecked() / toBeUnchecked()`: el estado de la casilla coincide
+- `toMatchAriaSnapshot(snapshot)`: la página (o el locator) coincide con un snapshot parcial de accesibilidad
 
-Use `playwright-cli generate-locator <target>` to produce the locator expression for the assertion, and the snapshot/eval commands to capture the expected value.
+Usa `playwright-cli generate-locator <target>` para obtener la expresión del locator de la aserción, y los comandos snapshot/eval para capturar el valor esperado.
 
-When asserting text content, make sure that generated locator does not contain text from the element itself. `getByTestId()` or `getByLabel()` usually work well with asserting text. When locator is text-based, prefer `toBeVisible()` instead.
+Al comprobar el texto, asegúrate de que el locator generado no contenga el texto del propio elemento. `getByTestId()` o `getByLabel()` suelen funcionar bien para comprobar texto. Si el locator se basa en texto, prefiere `toBeVisible()`.
 
-Snapshot to be matched does not have to contain all the information - only capture what's necessary for the assertion. You can use regular expressions for unstable values.
+El snapshot a comparar no tiene que contener toda la información: captura solo lo necesario para la aserción. Puedes usar expresiones regulares para los valores que cambian.
 
 ```bash
-# Get a stable locator for an element ref to use in the assertion
+# obtiene un locator estable para la ref de un elemento, para usarlo en la aserción
 playwright-cli --raw generate-locator e5
 # getByRole('button', { name: 'Submit' })
 
-# Capture expected text content for toHaveText
+# captura el texto esperado para toHaveText
 playwright-cli --raw eval "el => el.textContent" e5
 
-# Capture expected input value for toHaveValue/toBeEmpty
+# captura el valor esperado del input para toHaveValue/toBeEmpty
 playwright-cli --raw eval "el => el.value" e5
 
-# Capture expected aria snapshot for toMatchAriaSnapshot/toBeChecked
-# (whole page, or use a ref to scope to a region)
+# captura el snapshot aria esperado para toMatchAriaSnapshot/toBeChecked
+# (toda la página, o usa una ref para limitarlo a una zona)
 playwright-cli --raw snapshot
 playwright-cli --raw snapshot e5
 ```
 
 ```typescript
-// Generated action
+// Acción generada
 await page.getByRole('button', { name: 'Submit' }).click();
 
-// Manual assertions using the outputs above:
+// Aserciones manuales con las salidas de arriba:
 await expect(page.getByRole('alert', { name: 'Success' })).toBeVisible();
 await expect(page.getByTestId('main-header')).toHaveText('Welcome, user');
 await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue('user@example.com');
 await expect(page.getByRole('checkbox', { name: 'Enable notifications' })).toBeChecked();
 
-// toMatchAriaSnapshot on the whole page, finds a matching region
+// toMatchAriaSnapshot sobre toda la página: encuentra una zona que coincida
 await expect(page).toMatchAriaSnapshot(`
   - heading "Welcome, user"
   - link /\\d+ new messages?/
   - button "Sign out"
 `);
 
-// toMatchAriaSnapshot scoped to a region
+// toMatchAriaSnapshot limitado a una zona
 await expect(page.getByRole('navigation')).toMatchAriaSnapshot(`
   - link "Home"
   - link /\\d+ new messages?/
@@ -139,31 +139,31 @@ await expect(page.getByRole('navigation')).toMatchAriaSnapshot(`
 
 ---
 
-## 1. Planning
+## 1. Planificar
 
-Goal: produce a spec file (e.g. `specs/<feature>.plan.md`) that enumerates the scenarios to test. **Always** write the spec to a file.
+Objetivo: producir un archivo de especificación (p. ej., `specs/<feature>.plan.md`) que enumere los escenarios a probar. **Siempre** escribe la especificación en un archivo.
 
-### 1.1 Prerequisite: workspace
+### 1.1 Requisito: espacio de trabajo
 
-Check the workspace has Playwright installed before anything else:
+Antes que nada, comprueba que el espacio de trabajo tenga Playwright instalado:
 
 ```bash
-# Either of these confirms a workspace:
+# cualquiera de estos confirma que hay un espacio de trabajo:
 test -f playwright.config.ts || test -f playwright.config.js
 npx --no-install playwright --version
 ```
 
-If there is no Playwright install, bootstrap one and let the user pick the defaults:
+Si Playwright no está instalado, instálalo y deja que el usuario elija las opciones:
 
 ```bash
 npm init playwright@latest
 ```
 
-### 1.2 Prerequisite: seed test
+### 1.2 Requisito: prueba semilla
 
-A **seed test** is a minimal test that lands the page in the state every scenario starts from: navigation to the app, any required login, feature flags, etc. Scenarios assume a fresh start *after* the seed. `--debug=cli` pauses *inside* this test, so the seed is where every planning and generation session begins.
+Una **prueba semilla** (seed) es una prueba mínima que deja la página en el estado del que parte cada escenario: navegar a la aplicación, el login si hace falta, flags de funcionalidades, etc. Los escenarios suponen un arranque limpio *después* de la semilla. `--debug=cli` pausa *dentro* de esta prueba, así que la semilla es donde empieza cada sesión de planificación y de generación.
 
-Minimum viable seed:
+Semilla mínima:
 
 ```ts
 // tests/seed.spec.ts
@@ -174,7 +174,7 @@ test('seed', async ({ page }) => {
 });
 ```
 
-Preferred — push navigation into a fixture so scenario tests reuse it:
+Preferible: lleva la navegación a un fixture para que las pruebas de escenarios la reutilicen:
 
 ```ts
 // tests/fixtures.ts
@@ -194,144 +194,144 @@ export const test = baseTest.extend({
 import { test } from './fixtures';
 
 test('seed', async ({ page }) => {
-  // Fixture already navigates. This empty body tells agents where to start.
+  // El fixture ya navega. Este cuerpo vacío indica a los agentes dónde empezar.
 });
 ```
 
-If no seed exists, create one that at least navigates to the app.
+Si no hay semilla, crea una que al menos navegue a la aplicación.
 
-### 1.3 Explore the app
+### 1.3 Explora la aplicación
 
-Launch the app via the seed in the background and attach:
+Lanza la aplicación mediante la semilla en segundo plano y conéctate:
 
 ```bash
 PLAYWRIGHT_HTML_OPEN=never npx playwright test tests/seed.spec.ts --debug=cli
-# wait for "Debugging Instructions" and the session name tw-XXXX
+# espera "Debugging Instructions" y el nombre de sesión tw-XXXX
 playwright-cli attach tw-XXXX
 ```
 
-Resume so the seed runs, then probe the app:
+Reanuda para que corra la semilla y después explora la aplicación:
 
 ```bash
-playwright-cli resume                   # resume so that seed test runs fully
-playwright-cli snapshot                 # inventory of interactive elements
-playwright-cli click e5                 # follow a flow
-playwright-cli eval "location.href"     # read URL / state
-playwright-cli show --annotate          # ask the user to point at something
+playwright-cli resume                   # reanuda para que la semilla corra completa
+playwright-cli snapshot                 # inventario de elementos interactivos
+playwright-cli click e5                 # sigue un flujo
+playwright-cli eval "location.href"     # lee la URL / el estado
+playwright-cli show --annotate          # pide al usuario que señale algo
 ```
 
-Map out:
+Haz un mapa de:
 
-- Interactive surfaces (forms, buttons, lists, filters, modals).
-- Primary user journeys end-to-end.
-- Edge cases: empty states, validation errors, very long input, boundary values.
-- Persistence: reload, local/session storage, URL fragments.
-- Navigation: which controls change the URL, back/forward behaviour.
+- Superficies interactivas (formularios, botones, listas, filtros, modales).
+- Los recorridos principales del usuario, de punta a punta.
+- Casos límite: estados vacíos, errores de validación, entradas muy largas, valores en los bordes.
+- Persistencia: recarga, almacenamiento local/de sesión, fragmentos de URL.
+- Navegación: qué controles cambian la URL, comportamiento de atrás/adelante.
 
-**Important**: Do not just open the app url with playwright-cli, always go through the test to capture any custom setup done there.
-**Important**: Stop the background test when done exploring.
+**Importante**: no abras simplemente la URL de la aplicación con playwright-cli; pasa siempre por la prueba para capturar cualquier preparación propia que haga.
+**Importante**: detén la prueba en segundo plano cuando termines de explorar.
 
-### 1.4 Write the spec file
+### 1.4 Escribe el archivo de especificación
 
-Save under `specs/<feature>.plan.md`. Use this structure:
+Guárdalo en `specs/<feature>.plan.md`. Usa esta estructura (deja tal cual las etiquetas `**Seed:**`, `**File:**`, `**Steps:**` y `- expect:`, que se usan en la generación):
 
 ```markdown
-# <Feature> Test Plan
+# Plan de pruebas de <funcionalidad>
 
-## Application Overview
+## Descripción de la aplicación
 
-<One paragraph describing what the feature does and why it matters.>
+<Un párrafo que describa qué hace la funcionalidad y por qué importa.>
 
-## Test Scenarios
+## Escenarios de prueba
 
-### 1. <Group Name>
+### 1. <Nombre del grupo>
 
 **Seed:** `tests/seed.spec.ts`
 
-#### 1.1. <kebab-case-scenario-name>
+#### 1.1. <nombre-del-escenario-en-kebab-case>
 
-**File:** `tests/<group>/<kebab-case-scenario-name>.spec.ts`
+**File:** `tests/<grupo>/<nombre-del-escenario-en-kebab-case>.spec.ts`
 
 **Steps:**
-  1. <Concrete user step>
-    - expect: <observable outcome>
-    - expect: <another observable outcome>
-  2. <Next step>
-    - expect: <outcome>
+  1. <Paso concreto del usuario>
+    - expect: <resultado observable>
+    - expect: <otro resultado observable>
+  2. <Paso siguiente>
+    - expect: <resultado>
 
-#### 1.2. <next-scenario>
+#### 1.2. <siguiente-escenario>
 ...
 
-### 2. <Next Group>
+### 2. <Siguiente grupo>
 
 **Seed:** `tests/seed.spec.ts`
 ...
 ```
 
-Guidelines:
+Pautas:
 
-- Each scenario is independent and starts from the seed's fresh state — never chain scenarios.
-- Scenario names are kebab-case and match the test file name (`should-add-single-todo` → `should-add-single-todo.spec.ts`).
-- Cover happy path, edge cases, validation, negative flows, persistence.
-- Write steps at the user level ("Type 'Buy milk' into the input"), not the API level ("call `fill`").
-- Put observable outcomes in `- expect:` bullets; each becomes an assertion during generation.
+- Cada escenario es independiente y parte del estado limpio de la semilla: nunca encadenes escenarios.
+- Los nombres de escenario van en kebab-case y coinciden con el nombre del archivo de prueba (`should-add-single-todo` → `should-add-single-todo.spec.ts`).
+- Cubre el camino feliz, los casos límite, la validación, los flujos negativos y la persistencia.
+- Escribe los pasos a nivel de usuario («Escribe 'Buy milk' en el campo»), no a nivel de API («llama a `fill`»).
+- Pon los resultados observables en viñetas `- expect:`; cada una se convierte en una aserción durante la generación.
 
 ---
 
-## 2. Generate
+## 2. Generar
 
-Goal: take a spec file and produce Playwright test files. Optionally update the spec if it has drifted.
+Objetivo: tomar un archivo de especificación y producir archivos de prueba de Playwright. Si la especificación quedó desfasada, actualízala.
 
-### 2.1 Inputs
+### 2.1 Entradas
 
-- **Spec file**, e.g. `specs/basic-operations.plan.md`.
-- **Target**: either a single scenario (e.g. `1.2`), a whole group (`1`), or all.
-- **Seed file**, read from the `**Seed:**` line of the scenario's group.
+- **Archivo de especificación**, p. ej., `specs/basic-operations.plan.md`.
+- **Objetivo**: un solo escenario (p. ej., `1.2`), un grupo entero (`1`) o todos.
+- **Archivo semilla**, que se lee de la línea `**Seed:**` del grupo del escenario.
 
-### 2.2 Generate one scenario
+### 2.2 Generar un escenario
 
-For each target scenario, in sequence (never in parallel — scenarios share the seed session):
+Para cada escenario objetivo, en orden (nunca en paralelo: los escenarios comparten la sesión de la semilla):
 
 ```bash
-PLAYWRIGHT_HTML_OPEN=never npx playwright test <seed-file> --debug=cli   # background
+PLAYWRIGHT_HTML_OPEN=never npx playwright test <seed-file> --debug=cli   # en segundo plano
 playwright-cli attach tw-XXXX
-# resume
+# reanuda
 ```
 
-**Do not** just open the app url with playwright-cli, always go through the test to capture any custom setup done there.
+**No** abras simplemente la URL de la aplicación con playwright-cli; pasa siempre por la prueba para capturar cualquier preparación propia que haga.
 
-Walk the scenario's `Steps:` one by one with `playwright-cli`, treating the spec as the plan and the live app as the source of truth. If a step is vague ("click the button" — which button?), references an element that no longer exists, or contradicts the app's actual behaviour, use your judgement: update the spec to match what the app really does, then keep going. Editing the spec mid-generation is expected.
+Recorre los `Steps:` del escenario uno por uno con `playwright-cli`, tomando la especificación como plan y la aplicación en vivo como fuente de verdad. Si un paso es vago («haz clic en el botón»: ¿cuál?), menciona un elemento que ya no existe o contradice el comportamiento real de la aplicación, usa tu criterio: actualiza la especificación para que refleje lo que la aplicación hace de verdad y sigue. Es normal editar la especificación en medio de la generación.
 
-Every action prints the equivalent Playwright TypeScript (see [How generation works](#0-how-generation-works)):
+Cada acción imprime el TypeScript de Playwright equivalente (ver [Cómo funciona la generación](#0-cómo-funciona-la-generación)):
 
 ```bash
-playwright-cli snapshot                         # find refs
+playwright-cli snapshot                         # busca las refs
 playwright-cli fill e3 "John Doe"               # -> page.getByRole('textbox', {...}).fill(...)
 playwright-cli press Enter
 playwright-cli click e7
 ```
 
-For each `- expect:` bullet, add an explicit assertion. See [How generation works](#0-how-generation-works) for details.
+Por cada viñeta `- expect:`, agrega una aserción explícita. Ver [Cómo funciona la generación](#0-cómo-funciona-la-generación) para los detalles.
 
-Collect the generated code and write the test file at the path given in the spec:
+Reúne el código generado y escribe el archivo de prueba en la ruta que indica la especificación:
 
 ```ts
 // spec: specs/basic-operations.plan.md
 // seed: tests/seed.spec.ts
-import { test, expect } from './fixtures';   // or '@playwright/test' if no fixtures file
+import { test, expect } from './fixtures';   // o '@playwright/test' si no hay archivo de fixtures
 
 test.describe('Signing in and out', () => {
   test('should sign in', async ({ page }) => {
-    // 1. Navigate to the application
-    // (handled by the seed fixture)
+    // 1. Navegar a la aplicación
+    // (lo hace el fixture de la semilla)
 
-    // 2. Type 'John Doe' into the username field
+    // 2. Escribir 'John Doe' en el campo de usuario
     await page.getByRole('textbox', { name: 'username' }).fill('John Doe');
 
-    // 3. Type password
+    // 3. Escribir la contraseña
     await page.getByRole('textbox', { name: 'password' }).fill('TestPassword');
 
-    // 4. Press Enter to submit
+    // 4. Pulsar Enter para enviar
     await page.getByRole('textbox', { name: 'password' }).press('Enter');
 
     await expect(page.getByRole('heading')).toContainText('Welcome, John Doe!');
@@ -339,95 +339,95 @@ test.describe('Signing in and out', () => {
 });
 ```
 
-Rules:
+Reglas:
 
-- **One test per file.** File path, describe name, and test name come verbatim from the spec (minus the ordinal).
-- Prefix each numbered step with a `// N. <step text>` comment before its actions.
-- Use the describe group name verbatim from the spec (no `1.` ordinal).
-- Import from `./fixtures` if the project has one; otherwise `@playwright/test`.
-- **Important**: close the CLI session and stop the background test before moving to the next scenario.
+- **Una prueba por archivo.** La ruta del archivo, el nombre del describe y el de la prueba salen textuales de la especificación (sin el número de orden).
+- Antes de las acciones de cada paso numerado, pon un comentario `// N. <texto del paso>`.
+- Usa el nombre del grupo de la especificación, textual, en el describe (sin el número `1.`).
+- Importa desde `./fixtures` si el proyecto lo tiene; si no, desde `@playwright/test`.
+- **Importante**: cierra la sesión del CLI y detén la prueba en segundo plano antes de pasar al siguiente escenario.
 
-### 2.3 Generate multiple scenarios
+### 2.3 Generar varios escenarios
 
-Loop 2.2 over the targeted scenarios one at a time, restarting the seed between each so every test starts from a clean page. This is safe to parallelise due to unique generated session names - just make sure each test run is stopped.
+Repite 2.2 sobre los escenarios objetivo de a uno, reiniciando la semilla entre cada uno para que cada prueba parta de una página limpia. Se puede paralelizar sin problema gracias a los nombres de sesión únicos que se generan; solo asegúrate de detener cada ejecución.
 
-### 2.4 Run generated tests
+### 2.4 Correr las pruebas generadas
 
-After generation, run the new tests once:
+Después de generar, corre las pruebas nuevas una vez:
 
 ```bash
 PLAYWRIGHT_HTML_OPEN=never npx playwright test tests/<group>/<scenario>.spec.ts
 ```
 
-Any failure goes to Section 3.
+Cualquier fallo pasa a la sección 3.
 
 ---
 
-## 3. Heal
+## 3. Reparar
 
-Goal: fix failing tests, and update the spec if the app's intended behaviour changed.
+Objetivo: corregir las pruebas que fallan y actualizar la especificación si cambió el comportamiento previsto de la aplicación.
 
-### 3.1 Find failing tests
+### 3.1 Encontrar las pruebas que fallan
 
 ```bash
 PLAYWRIGHT_HTML_OPEN=never npx playwright test
 ```
 
-Record the list of failing `<file>:<line>` entries and process them one at a time. Do not attempt parallel fixes — shared state and the single CLI session make that fragile.
+Anota la lista de entradas `<archivo>:<línea>` que fallan y trátalas de a una. No intentes correcciones en paralelo: el estado compartido y la única sesión del CLI lo vuelven frágil.
 
-### 3.2 Debug one failure
+### 3.2 Depurar un fallo
 
-Run the single failing test in debug mode in the background, then attach:
+Corre la prueba que falla en modo debug y en segundo plano, y después conéctate:
 
 ```bash
 PLAYWRIGHT_HTML_OPEN=never npx playwright test tests/<group>/<scenario>.spec.ts:<line> --debug=cli
-# wait for "Debugging Instructions" and the tw-XXXX session name
+# espera "Debugging Instructions" y el nombre de sesión tw-XXXX
 playwright-cli attach tw-XXXX
 ```
 
-The test is paused at the start. Step forward or run to until just before the failing action or assertion, then diagnose:
+La prueba está pausada al principio. Avanza paso a paso o corre hasta justo antes de la acción o aserción que falla, y diagnostica:
 
 ```bash
-playwright-cli snapshot                # did the element change / move / rename?
-playwright-cli console                 # app-side errors?
-playwright-cli requests                # failed request? wrong payload?
-playwright-cli show --annotate         # ask the user to point somewhere
+playwright-cli snapshot                # ¿el elemento cambió, se movió o se renombró?
+playwright-cli console                 # ¿errores en la aplicación?
+playwright-cli requests                # ¿solicitud fallida? ¿payload incorrecto?
+playwright-cli show --annotate         # pide al usuario que señale algo
 ```
 
-Common causes: selector drift, new wrapper element, label/ARIA rename, timing (transition, async load), assertion text updated in the app, test data leaking between runs.
+Causas habituales: selectores que cambiaron, un elemento envolvente nuevo, etiquetas o ARIA renombradas, tiempos (transiciones, carga asíncrona), texto de la aserción cambiado en la aplicación, datos de prueba que se filtran entre ejecuciones.
 
-Rehearse the corrected interaction with `playwright-cli` — the generated code in the output is what you paste back into the test.
+Ensaya la interacción corregida con `playwright-cli`: el código generado en la salida es lo que pegas de vuelta en la prueba.
 
-### 3.3 Apply the fix
+### 3.3 Aplicar la corrección
 
-Edit the test file: update the locator, assertion, step order, or inputs to match the corrected behaviour. Stop the background debug run. Rerun the single test to confirm green.
+Edita el archivo de prueba: actualiza el locator, la aserción, el orden de los pasos o las entradas para que coincidan con el comportamiento correcto. Detén la ejecución de debug en segundo plano. Vuelve a correr esa prueba para confirmar que pasa.
 
-Never skip hooks or add sleeps as a fix. Never use `networkidle`.
+Nunca te saltes los hooks ni agregues esperas fijas como corrección. Nunca uses `networkidle`.
 
-### 3.4 Reconcile with the spec
+### 3.4 Conciliar con la especificación
 
-Open the spec referenced by the `// spec:` header in the test file and locate the scenario that matches the test.
+Abre la especificación indicada en el encabezado `// spec:` del archivo de prueba y ubica el escenario que corresponde a la prueba.
 
-- **Fix was purely technical** (locator drift, better assertion shape) and the spec's user-level behaviour still matches the app → leave the spec alone.
-- **Fix changed user-visible steps, inputs, order, or expected outcomes** that the spec describes → update the spec to match reality. Keep the scenario id and file path stable; only the step / expect lines change.
-- **Unclear whether the app change is intentional** (spec is stale) **or a regression** (test was right, app is wrong) → **stop and ask the user**. Provide:
-  - the scenario id (e.g. `2.3`),
-  - the spec lines that no longer match,
-  - the observed app behaviour (quote a snapshot excerpt or a concrete outcome).
+- **La corrección fue puramente técnica** (locator que cambió, una aserción mejor planteada) y el comportamiento a nivel de usuario de la especificación sigue coincidiendo con la aplicación → no toques la especificación.
+- **La corrección cambió pasos, entradas, orden o resultados esperados visibles para el usuario** que la especificación describe → actualiza la especificación para que refleje la realidad. Mantén estables el id del escenario y la ruta del archivo; solo cambian las líneas de pasos / expect.
+- **No está claro si el cambio en la aplicación es intencional** (la especificación está desactualizada) **o una regresión** (la prueba tenía razón y la aplicación está mal) → **detente y pregúntale al usuario**. Indica:
+  - el id del escenario (p. ej., `2.3`),
+  - las líneas de la especificación que ya no coinciden,
+  - el comportamiento observado de la aplicación (cita un fragmento del snapshot o un resultado concreto).
 
-Only after the user answers, either update the spec (intentional change) or file/flag the test as covering a bug (regression).
+Solo cuando el usuario responda, actualiza la especificación (cambio intencional) o registra/marca la prueba como cubriendo un error (regresión).
 
-### 3.5 Iteration and giving up
+### 3.5 Iterar y saber cuándo parar
 
-- Fix failures one at a time; rerun after each.
-- If after thorough investigation you are confident the test is correct but the app is wrong *and* the user has confirmed it's a bug: mark the test `test.fixme(...)` with a comment pointing at the user's decision or issue link. Never silently skip.
+- Corrige los fallos de a uno; vuelve a correr después de cada uno.
+- Si después de investigar a fondo estás seguro de que la prueba está bien y la aplicación mal, *y* el usuario confirmó que es un error: marca la prueba con `test.fixme(...)` y un comentario que apunte a la decisión del usuario o al enlace del issue. Nunca la omitas en silencio.
 
 ---
 
-## Cross-references
+## Referencias cruzadas
 
-| For... | See |
+| Para… | Ver |
 |---|---|
-| `--debug=cli` / attach mechanics | [playwright-tests.md](playwright-tests.md) |
-| Mocking requests during exploration/generation | [request-mocking.md](request-mocking.md) |
-| Managing the CLI browser session | [session-management.md](session-management.md) |
+| Detalle de `--debug=cli` / attach | [playwright-tests.md](playwright-tests.md) |
+| Simular solicitudes al explorar o generar | [request-mocking.md](request-mocking.md) |
+| Administrar la sesión de navegador del CLI | [session-management.md](session-management.md) |

@@ -1,34 +1,34 @@
-# Storage Management
+# Administrar el almacenamiento
 
-Manage cookies, localStorage, sessionStorage, and browser storage state.
+Administra las cookies, localStorage, sessionStorage y el estado de almacenamiento del navegador.
 
-## Storage State
+## Estado de almacenamiento
 
-Save and restore complete browser state including cookies and storage.
+Guarda y restaura el estado completo del navegador, incluidas las cookies y el almacenamiento.
 
-### Save Storage State
+### Guardar el estado
 
 ```bash
-# Save to auto-generated filename (storage-state-{timestamp}.json)
+# guarda con un nombre generado automáticamente (storage-state-{timestamp}.json)
 playwright-cli state-save
 
-# Save to specific filename
+# guarda con un nombre de archivo concreto
 playwright-cli state-save my-auth-state.json
 ```
 
-### Restore Storage State
+### Restaurar el estado
 
 ```bash
-# Load storage state from file
+# carga el estado desde un archivo
 playwright-cli state-load my-auth-state.json
 
-# Reload page to apply cookies
+# recarga la página para aplicar las cookies
 playwright-cli open https://example.com
 ```
 
-### Storage State File Format
+### Formato del archivo de estado
 
-The saved file contains:
+El archivo guardado contiene:
 
 ```json
 {
@@ -58,58 +58,58 @@ The saved file contains:
 
 ## Cookies
 
-### List All Cookies
+### Listar todas las cookies
 
 ```bash
 playwright-cli cookie-list
 ```
 
-### Filter Cookies by Domain
+### Filtrar cookies por dominio
 
 ```bash
 playwright-cli cookie-list --domain=example.com
 ```
 
-### Filter Cookies by Path
+### Filtrar cookies por ruta
 
 ```bash
 playwright-cli cookie-list --path=/api
 ```
 
-### Get Specific Cookie
+### Obtener una cookie concreta
 
 ```bash
 playwright-cli cookie-get session_id
 ```
 
-### Set a Cookie
+### Crear una cookie
 
 ```bash
-# Basic cookie
+# cookie básica
 playwright-cli cookie-set session abc123
 
-# Cookie with options
+# cookie con opciones
 playwright-cli cookie-set session abc123 --domain=example.com --path=/ --httpOnly --secure --sameSite=Lax
 
-# Cookie with expiration (Unix timestamp)
+# cookie con vencimiento (marca de tiempo Unix)
 playwright-cli cookie-set remember_me token123 --expires=1893456000
 ```
 
-### Delete a Cookie
+### Borrar una cookie
 
 ```bash
 playwright-cli cookie-delete session_id
 ```
 
-### Clear All Cookies
+### Borrar todas las cookies
 
 ```bash
 playwright-cli cookie-clear
 ```
 
-### Advanced: Multiple Cookies or Custom Options
+### Avanzado: varias cookies u opciones propias
 
-For complex scenarios like adding multiple cookies at once, use `run-code`:
+Para casos complejos, como agregar varias cookies a la vez, usa `run-code`:
 
 ```bash
 playwright-cli run-code "async page => {
@@ -122,45 +122,45 @@ playwright-cli run-code "async page => {
 
 ## Local Storage
 
-### List All localStorage Items
+### Listar todos los elementos de localStorage
 
 ```bash
 playwright-cli localstorage-list
 ```
 
-### Get Single Value
+### Obtener un valor
 
 ```bash
 playwright-cli localstorage-get token
 ```
 
-### Set Value
+### Asignar un valor
 
 ```bash
 playwright-cli localstorage-set theme dark
 ```
 
-### Set JSON Value
+### Asignar un valor JSON
 
 ```bash
 playwright-cli localstorage-set user_settings '{"theme":"dark","language":"en"}'
 ```
 
-### Delete Single Item
+### Borrar un elemento
 
 ```bash
 playwright-cli localstorage-delete token
 ```
 
-### Clear All localStorage
+### Vaciar localStorage
 
 ```bash
 playwright-cli localstorage-clear
 ```
 
-### Advanced: Multiple Operations
+### Avanzado: varias operaciones
 
-For complex scenarios like setting multiple values at once, use `run-code`:
+Para casos complejos, como asignar varios valores a la vez, usa `run-code`:
 
 ```bash
 playwright-cli run-code "async page => {
@@ -174,31 +174,31 @@ playwright-cli run-code "async page => {
 
 ## Session Storage
 
-### List All sessionStorage Items
+### Listar todos los elementos de sessionStorage
 
 ```bash
 playwright-cli sessionstorage-list
 ```
 
-### Get Single Value
+### Obtener un valor
 
 ```bash
 playwright-cli sessionstorage-get form_data
 ```
 
-### Set Value
+### Asignar un valor
 
 ```bash
 playwright-cli sessionstorage-set step 3
 ```
 
-### Delete Single Item
+### Borrar un elemento
 
 ```bash
 playwright-cli sessionstorage-delete step
 ```
 
-### Clear sessionStorage
+### Vaciar sessionStorage
 
 ```bash
 playwright-cli sessionstorage-clear
@@ -206,7 +206,7 @@ playwright-cli sessionstorage-clear
 
 ## IndexedDB
 
-### List Databases
+### Listar bases de datos
 
 ```bash
 playwright-cli run-code "async page => {
@@ -217,7 +217,7 @@ playwright-cli run-code "async page => {
 }"
 ```
 
-### Delete Database
+### Borrar una base de datos
 
 ```bash
 playwright-cli run-code "async page => {
@@ -227,49 +227,49 @@ playwright-cli run-code "async page => {
 }"
 ```
 
-## Common Patterns
+## Patrones habituales
 
-### Authentication State Reuse
+### Reutilizar el estado de autenticación
 
 ```bash
-# Step 1: Login and save state
+# paso 1: inicia sesión y guarda el estado
 playwright-cli open https://app.example.com/login
 playwright-cli snapshot
 playwright-cli fill e1 "user@example.com"
 playwright-cli fill e2 "password123"
 playwright-cli click e3
 
-# Save the authenticated state
+# guarda el estado autenticado
 playwright-cli state-save auth.json
 
-# Step 2: Later, restore state and skip login
+# paso 2: más tarde, restaura el estado y sáltate el login
 playwright-cli state-load auth.json
 playwright-cli open https://app.example.com/dashboard
-# Already logged in!
+# ¡ya tienes la sesión iniciada!
 ```
 
-### Save and Restore Roundtrip
+### Guardar y restaurar de punta a punta
 
 ```bash
-# Set up authentication state
+# prepara el estado de autenticación
 playwright-cli open https://example.com
 playwright-cli eval "() => { document.cookie = 'session=abc123'; localStorage.setItem('user', 'john'); }"
 
-# Save state to file
+# guarda el estado en un archivo
 playwright-cli state-save my-session.json
 
-# ... later, in a new session ...
+# ... más tarde, en una sesión nueva ...
 
-# Restore state
+# restaura el estado
 playwright-cli state-load my-session.json
 playwright-cli open https://example.com
-# Cookies and localStorage are restored!
+# ¡se restauraron las cookies y el localStorage!
 ```
 
-## Security Notes
+## Notas de seguridad
 
-- Never commit storage state files containing auth tokens
-- Add `*.auth-state.json` to `.gitignore`
-- Delete state files after automation completes
-- Use environment variables for sensitive data
-- By default, sessions run in-memory mode which is safer for sensitive operations
+- Nunca subas al repositorio archivos de estado que contengan tokens de autenticación
+- Agrega `*.auth-state.json` al `.gitignore`
+- Borra los archivos de estado cuando termine la automatización
+- Usa variables de entorno para los datos sensibles
+- Por defecto, las sesiones corren en memoria, lo que es más seguro para operaciones sensibles

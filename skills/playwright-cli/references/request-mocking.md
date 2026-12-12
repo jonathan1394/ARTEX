@@ -1,44 +1,44 @@
-# Request Mocking
+# Simular solicitudes
 
-Intercept, mock, modify, and block network requests.
+Intercepta, simula, modifica y bloquea solicitudes de red.
 
-## CLI Route Commands
+## Comandos de rutas del CLI
 
 ```bash
-# Mock with custom status
+# simula con un estado propio
 playwright-cli route "**/*.jpg" --status=404
 
-# Mock with JSON body
+# simula con un cuerpo JSON
 playwright-cli route "**/api/users" --body='[{"id":1,"name":"Alice"}]' --content-type=application/json
 
-# Mock with custom headers
+# simula con encabezados propios
 playwright-cli route "**/api/data" --body='{"ok":true}' --header="X-Custom: value"
 
-# Remove headers from requests
+# quita encabezados de las solicitudes
 playwright-cli route "**/*" --remove-header=cookie,authorization
 
-# List active routes
+# lista las rutas activas
 playwright-cli route-list
 
-# Remove a route or all routes
+# quita una ruta o todas
 playwright-cli unroute "**/*.jpg"
 playwright-cli unroute
 ```
 
-## URL Patterns
+## Patrones de URL
 
 ```
-**/api/users           - Exact path match
-**/api/*/details       - Wildcard in path
-**/*.{png,jpg,jpeg}    - Match file extensions
-**/search?q=*          - Match query parameters
+**/api/users           - Coincidencia exacta de la ruta
+**/api/*/details       - Comodín dentro de la ruta
+**/*.{png,jpg,jpeg}    - Coincide con extensiones de archivo
+**/search?q=*          - Coincide con parámetros de query
 ```
 
-## Advanced Mocking with run-code
+## Simulación avanzada con run-code
 
-For conditional responses, request body inspection, response modification, or delays:
+Para respuestas condicionales, revisar el cuerpo de la solicitud, modificar la respuesta o agregar demoras:
 
-### Conditional Response Based on Request
+### Respuesta condicional según la solicitud
 
 ```bash
 playwright-cli run-code "async page => {
@@ -53,7 +53,7 @@ playwright-cli run-code "async page => {
 }"
 ```
 
-### Modify Real Response
+### Modificar la respuesta real
 
 ```bash
 playwright-cli run-code "async page => {
@@ -66,16 +66,16 @@ playwright-cli run-code "async page => {
 }"
 ```
 
-### Simulate Network Failures
+### Simular fallos de red
 
 ```bash
 playwright-cli run-code "async page => {
   await page.route('**/api/offline', route => route.abort('internetdisconnected'));
 }"
-# Options: connectionrefused, timedout, connectionreset, internetdisconnected
+# opciones: connectionrefused, timedout, connectionreset, internetdisconnected
 ```
 
-### Delayed Response
+### Respuesta con demora
 
 ```bash
 playwright-cli run-code "async page => {
