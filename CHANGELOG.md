@@ -10,6 +10,12 @@ Los cambios importantes de este proyecto se registran en este archivo; el format
 - **Corrección de la cabecera de `scopesentry`**: el archivo no tenía cabecera YAML válida (`## name: scopesentry-mcp`), así que la skill se cargaba sin descripción ni el MCP `ScopeSentry` asociado. Ahora declara `name`, `description` y `mcps: ScopeSentry`.
 - **`api-recon` sin texto duplicado**: el archivo repetía la cabecera y el comienzo del texto, cortado a mitad de línea; quedó una sola copia.
 
+### Seguridad
+
+- **Dependencias de Go actualizadas**: `golang.org/x/net` 0.58.0 → 0.64.0 y `github.com/klauspost/compress` 1.18.6 → 1.20.2 (con `x/crypto`, `x/text` y `x/sys`). Corrige 9 vulnerabilidades de denegación de servicio que `govulncheck` marcaba como alcanzables; ahora no queda ninguna.
+- **Interfaz web**: `npm audit fix` sube `next` a 16.5.1, `postcss` a 8.5.23, `zod` a 4.6.7 y `shadcn` a 4.24.1; `npm audit` pasa de 26 avisos a 0.
+- **Skill `api-recon`**: `puppeteer-core` 23 → 26 (`npm audit` pasa de 11 avisos altos a 0). El lockfile ahora descarga desde `registry.npmjs.org` en vez del espejo `npmmirror`. `runtime_harvest.js` usa `headless: true` y `page.createCDPSession()`, como pide la API nueva.
+
 ## [0.3.15] - 2026-12-11
 
 ### Versión en español
