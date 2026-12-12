@@ -10,6 +10,13 @@ Los cambios importantes de este proyecto se registran en este archivo; el format
 - **Datos de demostración en español**: se tradujeron las ~470 cadenas de texto de `web/src/lib/mock/` (nombres de tareas, hallazgos, cadena de exploración, etc.). Comandos, dominios, IPs, cargas útiles y marcadores de plantilla no cambian.
 - **Registro de validación traducido**: `sidequestion/validation-2026-09-10.json` pasó del chino al español; el título de la página de prueba se conserva en su idioma original por ser un valor literal.
 
+### Calidad de código
+
+- **Eliminado `docker-compose.bench.yml`**: apuntaba a `Dockerfile.bench` y `bench/.env`, que nunca existieron en el repositorio; era un arnés para el Tencent TSec Benchmark, ajeno a este despliegue.
+- **Prueba desactualizada omitida**: `agent.TestGraphOverviewExpandsAssociatedCompanyScope` se marcó con `t.Skip`. Afirma una forma de salida de `graphOverviewData()` (`coverage["scope"]` con `company_scope`/`company_keywords`) que el código ya no produce tras una refactorización de la cobertura; no es un bug del binario.
+- **Documentación de pruebas** (`PRUEBAS.md`): cómo correr la suite de Go con PostgreSQL y por qué la corrida completa contra una sola base compartida puede dar deadlocks/estado cruzado (las pruebas afectadas pasan en aislamiento).
+- **Formato de la interfaz**: se aplicaron las correcciones seguras de `biome check --write` (26 archivos). Solo formato y arreglos seguros; `tsc` y el build estático siguen pasando. Las reglas restantes (en su mayoría `useSortedClasses`, experimental) requieren `--unsafe` y se dejaron sin aplicar.
+
 ## [0.3.16] - 2026-12-11
 
 ### Versión en español

@@ -71,10 +71,20 @@ interface MockBindingSeed {
 // eligen peticiones que correspondan a la semántica de la vulnerabilidad, para que el bloque
 // «Tráfico asociado» de la página de detalle de la demo se vea real.
 const mockFindingTrafficSeeds: Record<string, MockBindingSeed[]> = {
-  "f-1": [{ traffic_id: "x-2", role: "proof", note: "parámetro q, carga de inyección: la respuesta muestra un error de MSSQL." }],
+  "f-1": [
+    {
+      traffic_id: "x-2",
+      role: "proof",
+      note: "parámetro q, carga de inyección: la respuesta muestra un error de MSSQL.",
+    },
+  ],
   "f-2": [
     { traffic_id: "x-8", role: "baseline", note: "Mi pedido id=1001 usado como control normal." },
-    { traffic_id: "x-9", role: "proof", note: "Cambiar id=1002 para leer el pedido de otro usuario con privilegios excesivos." },
+    {
+      traffic_id: "x-9",
+      role: "proof",
+      note: "Cambiar id=1002 para leer el pedido de otro usuario con privilegios excesivos.",
+    },
   ],
   "f-12": [
     { traffic_id: "x-15", role: "proof", note: "Fastjson @type carga JNDI, dispara la conexión inversa." },
@@ -84,7 +94,13 @@ const mockFindingTrafficSeeds: Record<string, MockBindingSeed[]> = {
     { traffic_id: "x-17", role: "baseline", note: "Jenkins: la consola de scripts es accesible sin autenticación." },
     { traffic_id: "x-18", role: "proof", note: "scriptText ejecuta un comando Groovy y devuelve la salida: SYSTEM." },
   ],
-  "f-17": [{ traffic_id: "x-19", role: "proof", note: "psexec: iniciar sesión en el controlador de dominio con svc_deploy: DC01." }],
+  "f-17": [
+    {
+      traffic_id: "x-19",
+      role: "proof",
+      note: "psexec: iniciar sesión en el controlador de dominio con svc_deploy: DC01.",
+    },
+  ],
 };
 
 // La demo usa cuerpos de mensaje fijos para que Request/Response no aparezcan en blanco en el detalle.
@@ -185,7 +201,8 @@ function advanceMockRetests() {
     if (Date.now() - Date.parse(retest.created_at) < 15000) continue;
     retest.status = "completed";
     retest.verdict = "inconclusive";
-    retest.summary = "El entorno de demo no hizo una verificación real; no se puede confirmar el estado actual de la vulnerabilidad.";
+    retest.summary =
+      "El entorno de demo no hizo una verificación real; no se puede confirmar el estado actual de la vulnerabilidad.";
     retest.evidence =
       "### Registro de demo\n\nVulnerabilidad original enlazada. Este entorno no tiene un agente real conectado ni hace solicitudes al objetivo; vuelve a probar en el despliegue de producción.";
     retest.finished_at = new Date().toISOString();
@@ -268,7 +285,9 @@ function mockArchiveTask(taskID: string): MockTaskArchive {
   const task = mockTasks.find((item) => item.id === taskID);
   if (!task) throw new Error("La tarea no existe");
   if (!["paused", "done", "failed", "timeout"].includes(task.status) && !task.paused) {
-    throw new Error(task.queued ? "Primero hay que pausar las tareas en cola" : "Primero hay que pausar las tareas en ejecución");
+    throw new Error(
+      task.queued ? "Primero hay que pausar las tareas en cola" : "Primero hay que pausar las tareas en ejecución",
+    );
   }
   const existing = mockTaskArchives.find((item) => item.task_id === mockArchiveTaskID(taskID));
   if (existing) throw new Error("La tarea ya está en la cola de archivado");
@@ -282,7 +301,10 @@ function mockArchiveTask(taskID: string): MockTaskArchive {
           (archive.state === "archive_queued" || archive.state === "archiving"),
       ),
   );
-  if (dependent) throw new Error(`La tarea tiene dependencias sin archivar #${dependent.id} heredadas directamente; aún no se puede archivar`);
+  if (dependent)
+    throw new Error(
+      `La tarea tiene dependencias sin archivar #${dependent.id} heredadas directamente; aún no se puede archivar`,
+    );
 
   const numericTaskID = mockArchiveTaskID(taskID);
   const assetIDs = mockAssets.filter((asset) => asset.task_ids.includes(numericTaskID)).map((asset) => asset.id);
@@ -365,7 +387,8 @@ function mockArchiveTask(taskID: string): MockTaskArchive {
 }
 
 function mockRestoreArchive(archive: MockTaskArchive): void {
-  if (archive.state !== "ready" && archive.state !== "restore_failed") throw new Error("El estado de archivado actual no se puede restaurar");
+  if (archive.state !== "ready" && archive.state !== "restore_failed")
+    throw new Error("El estado de archivado actual no se puede restaurar");
   archive.state = "restore_queued";
   archive.phase = "En espera de restaurar";
   archive.progress = 0;
@@ -399,11 +422,15 @@ function mockRestoreArchive(archive: MockTaskArchive): void {
 }
 
 function mockDeleteArchive(archive: MockTaskArchive): void {
-  if (archive.state !== "ready" && archive.state !== "delete_failed") throw new Error("El estado de archivado actual no se puede eliminar de forma permanente");
+  if (archive.state !== "ready" && archive.state !== "delete_failed")
+    throw new Error("El estado de archivado actual no se puede eliminar de forma permanente");
   const dependent = mockTaskArchives.find(
     (candidate) => candidate.id !== archive.id && candidate.source_task_ids.includes(archive.task_id),
   );
-  if (dependent) throw new Error(`El archivo todavía está referenciado por tareas #${dependent.task_id} que tienen dependencias; no se puede eliminar de forma permanente`);
+  if (dependent)
+    throw new Error(
+      `El archivo todavía está referenciado por tareas #${dependent.task_id} que tienen dependencias; no se puede eliminar de forma permanente`,
+    );
   archive.state = "delete_queued";
   archive.phase = "Pendiente de eliminación permanente";
   archive.progress = 0;
@@ -1040,7 +1067,12 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
         label: finding.name || finding.vulnclass,
         description: `${finding.severity} · ${finding.summary}`,
       })),
-      ...D.companies.map((company) => ({ kind: "company", id: company.id, label: company.name, description: "Enterprise" })),
+      ...D.companies.map((company) => ({
+        kind: "company",
+        id: company.id,
+        label: company.name,
+        description: "Enterprise",
+      })),
       ...D.assets.map((asset) => ({
         kind: asset.type,
         id: asset.id,
@@ -1172,7 +1204,9 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
         byID.set(id, { id, ok: false, queued: false, error: (error as Error).message });
       }
     }
-    return { items: requested.map((id) => byID.get(id) ?? { id, ok: false, queued: false, error: "La tarea no existe" }) };
+    return {
+      items: requested.map((id) => byID.get(id) ?? { id, ok: false, queued: false, error: "La tarea no existe" }),
+    };
   }
   if (seg[0] === "tasks" && seg[2] === "archive" && seg.length === 3 && m === "POST") {
     return publicMockTaskArchive(mockArchiveTask(seg[1]));
@@ -1321,7 +1355,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     const name = normalizedTemplateName(b.name);
     const description = String(b.description ?? "").trim();
     const goal = String(b.goal ?? "").trim();
-    if (!name || !description || !goal) throw new Error("Completa el nombre, la descripción y el objetivo de la plantilla");
+    if (!name || !description || !goal)
+      throw new Error("Completa el nombre, la descripción y el objetivo de la plantilla");
     if (
       mockTaskTemplates.some((template) => normalizedTemplateName(template.name).toLowerCase() === name.toLowerCase())
     ) {
@@ -1345,7 +1380,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     const name = typeof b.name === "string" ? normalizedTemplateName(b.name) : template.name;
     const description = typeof b.description === "string" ? b.description.trim() : template.description;
     const goal = typeof b.goal === "string" ? b.goal.trim() : template.goal;
-    if (!name || !description || !goal) throw new Error("Completa el nombre, la descripción y el objetivo de la plantilla");
+    if (!name || !description || !goal)
+      throw new Error("Completa el nombre, la descripción y el objetivo de la plantilla");
     if (
       mockTaskTemplates.some(
         (item) => item.id !== template.id && normalizedTemplateName(item.name).toLowerCase() === name.toLowerCase(),
@@ -1674,7 +1710,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       const rules: CompanyScopeRule[] = b.scope.map((candidate, index) => {
         if (typeof candidate === "string") {
           const issue = classifyCompanyScopeLine(candidate, index + 1);
-          if (!issue.rule || issue.error) throw new Error(`Página ${index + 1}: el rango no es válido: ${issue.error ?? "No se pudo reconocer"}`);
+          if (!issue.rule || issue.error)
+            throw new Error(`Página ${index + 1}: el rango no es válido: ${issue.error ?? "No se pudo reconocer"}`);
           return issue.rule;
         }
         const item = candidate as { kind?: unknown; value?: unknown };
@@ -1754,7 +1791,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     }
     const ids = [...new Set(Array.isArray(b.asset_ids) ? b.asset_ids.map(Number) : [])];
     const sourceSummary = String(b.source_summary ?? "").trim();
-    if (ids.length === 0 || ids.length > 100 || !sourceSummary) throw new Error("Selecciona un activo e indica la descripción del origen");
+    if (ids.length === 0 || ids.length > 100 || !sourceSummary)
+      throw new Error("Selecciona un activo e indica la descripción del origen");
     const requestedAssets = ids.map((id) => mockAssets.find((asset) => asset.id === id));
     if (requestedAssets.some((asset) => !asset)) throw new Error("El activo no existe");
     const mutation: TaskAssetMutation = { requested: ids.length, attached: 0, existing: 0 };
@@ -1786,11 +1824,26 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     let mappings: Array<{ intentID: string; assetID: number; summary: string }> = [];
     if (seg[1] === "t-acme-web") {
       mappings = [
-        { intentID: "i3", assetID: 6, summary: "Intención de enumeración de funciones del backend elegida a partir del descubrimiento previo de subdominios" },
-        { intentID: "i5", assetID: 3, summary: "Intención de prueba de la API de pedidos elegida a partir de los objetivos de la tarea de la API" },
+        {
+          intentID: "i3",
+          assetID: 6,
+          summary:
+            "Intención de enumeración de funciones del backend elegida a partir del descubrimiento previo de subdominios",
+        },
+        {
+          intentID: "i5",
+          assetID: 3,
+          summary: "Intención de prueba de la API de pedidos elegida a partir de los objetivos de la tarea de la API",
+        },
       ];
     } else if (seg[1] === "t-acme-api") {
-      mappings = [{ intentID: "i5", assetID: 3, summary: "Intención de prueba de la API de pedidos elegida a partir de los objetivos de la tarea de la API" }];
+      mappings = [
+        {
+          intentID: "i5",
+          assetID: 3,
+          summary: "Intención de prueba de la API de pedidos elegida a partir de los objetivos de la tarea de la API",
+        },
+      ];
     }
     const sourceTaskID = mockTaskAssetID(seg[1]) ?? 0;
     const assets: IntentAsset[] = mappings.flatMap((mapping) => {
@@ -1839,7 +1892,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     if (!company) throw new Error("La empresa no existe");
     const reset = b.reset === true;
     const scopeResult = mockScopeRows(company.id, b.scope, reset ? [] : (company.scope ?? []));
-    if (reset && scopeResult.invalid > 0) throw new Error("El alcance de la empresa tiene reglas no válidas y no cubre el alcance existente");
+    if (reset && scopeResult.invalid > 0)
+      throw new Error("El alcance de la empresa tiene reglas no válidas y no cubre el alcance existente");
     company.scope = reset ? scopeResult.rows : [...(company.scope ?? []), ...scopeResult.rows];
     return { added: scopeResult.rows.length, skipped: scopeResult.skipped, invalid: scopeResult.invalid };
   }
@@ -2249,7 +2303,11 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (path === "/settings/web-search/test") return { ok: true, count: 5, backend: D.settings.web_search_backend };
   if (path === "/settings/python/detect") return { python_interpreter: "/usr/bin/python3" };
   if (path === "/chat")
-    return { reply: "(demo) Inyecté esta sugerencia como una intención de alta prioridad; el agente de trabajo la ejecutará pronto.", mode: "hint" };
+    return {
+      reply:
+        "(demo) Inyecté esta sugerencia como una intención de alta prioridad; el agente de trabajo la ejecutará pronto.",
+      mode: "hint",
+    };
   if (path === "/gc") return { removed: 0 };
 
   // ── Historial de ejecución de herramientas ──
@@ -2395,7 +2453,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   // ── herramientas ──
   if (path === "/tools" && m === "GET") return { tools: D.tools };
   if (path === "/tools/custom" && m === "POST") return { key: String(b.key ?? "custom-tool") };
-  if (path === "/tools/custom/test") return { output: "(demo) Ejemplo de salida de ejecución de una herramienta.", is_error: false };
+  if (path === "/tools/custom/test")
+    return { output: "(demo) Ejemplo de salida de ejecución de una herramienta.", is_error: false };
 
   // ── mcp ──
   if (path === "/mcp" && m === "GET") return { servers: D.mcpServers };
@@ -2418,7 +2477,10 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (path === "/skills" && m === "POST") return { name: String(b.name ?? "new-skill") };
   if (seg[0] === "skills" && seg[2] === "files" && seg.length === 3) return { files: ["SKILL.md"] };
   if (seg[0] === "skills" && seg[2] === "files" && seg.length >= 4)
-    return { content: "# SKILL.md\n\n (demo) Este es un ejemplo del archivo de documentación de la skill.", file: seg.slice(3).join("/") };
+    return {
+      content: "# SKILL.md\n\n (demo) Este es un ejemplo del archivo de documentación de la skill.",
+      file: seg.slice(3).join("/"),
+    };
 
   // ── visibilidad ──
   if (seg[0] === "visibility" && m === "GET") return { agents: [] };
@@ -2439,7 +2501,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     const detail = mockInterceptDetails[id];
     if (detail) {
       detail.effective_action = b.decision === "allowed" ? "allow" : "deny";
-      detail.decision_reason = b.decision === "allowed" ? "Aprobación manual para continuar" : "Rechazo manual para continuar";
+      detail.decision_reason =
+        b.decision === "allowed" ? "Aprobación manual para continuar" : "Rechazo manual para continuar";
       detail.execution_status = b.decision === "allowed" ? "unknown" : "not_executed";
       detail.output = b.decision === "allowed" ? "El modo demo no ejecutó la herramienta." : "";
     }
@@ -2455,8 +2518,10 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (path === "/intercept/history" || (seg[0] === "intercept" && seg[1] === "task")) {
     const status = q.get("status") || "";
     const decisionSource = q.get("decision_source") || "";
-    if (status && !["pending", "allowed", "denied", "timeout"].includes(status)) throw new Error("Estado de aprobación no válido");
-    if (decisionSource && !["model", "rule", "unknown"].includes(decisionSource)) throw new Error("Origen de la decisión no válido");
+    if (status && !["pending", "allowed", "denied", "timeout"].includes(status))
+      throw new Error("Estado de aprobación no válido");
+    if (decisionSource && !["model", "rule", "unknown"].includes(decisionSource))
+      throw new Error("Origen de la decisión no válido");
     const filtered = mockInterceptHistory.filter((row) => {
       const source =
         row.decision_source || (row.rule_id ? "rule" : row.reason?.startsWith("[Model]") ? "model" : "unknown");
